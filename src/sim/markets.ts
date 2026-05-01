@@ -60,14 +60,18 @@ export function termPremium(
   return baseline - compression + noise;
 }
 
+/** Empirically-observed minimum on nominal yields (e.g. Bunds at ECB QE peak,
+ * JGBs under BoJ NIRP). Real markets stop pricing further negative without
+ * extreme circumstances; we cap accordingly. */
+const NOMINAL_YIELD_FLOOR = -0.01;
+
 export function priceYieldCurve(
   state: MacroState,
   config: SimConfig,
   mods: ChairModifiers = NEUTRAL_MODIFIERS,
 ): YieldPoint[] {
-  return STANDARD_TENORS_MONTHS.map((months) => ({
-    months,
-    rate:
+  return STANDARD_TENORS_MONTHS.map((months) => {
+    const raw =
       expectedAvgShortRate(state, months, mods.forwardGuidanceWeight) +
       termPremium(
         months,
@@ -76,8 +80,9 @@ export function priceYieldCurve(
         config,
         mods.qeTermPremiumMultiplier,
       ) +
-      state.levelShock,
-  }));
+      state.levelShock;
+    return { months, rate: Math.max(NOMINAL_YIELD_FLOOR, raw) };
+  });
 }
 
 export function longTermNominalRate(
@@ -86,7 +91,7 @@ export function longTermNominalRate(
   monthsAhead = 120,
   mods: ChairModifiers = NEUTRAL_MODIFIERS,
 ): number {
-  return (
+  const raw =
     expectedAvgShortRate(state, monthsAhead, mods.forwardGuidanceWeight) +
     termPremium(
       monthsAhead,
@@ -95,8 +100,8 @@ export function longTermNominalRate(
       config,
       mods.qeTermPremiumMultiplier,
     ) +
-    state.levelShock
-  );
+    state.levelShock;
+  return Math.max(NOMINAL_YIELD_FLOOR, raw);
 }
 
 export function stepEquity(

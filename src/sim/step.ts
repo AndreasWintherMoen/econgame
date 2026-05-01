@@ -249,7 +249,7 @@ export function step(
     const macropruModifier = macroprudentialModifier(p, decisions, config, mods);
     const baseCreditGrowth =
       p.creditElasticityToRate * (-laggedRealRateGap) +
-      0.0025; // small structural growth
+      0.005; // structural credit growth ≈ trend output growth (2%/yr)
     const creditGrowth = baseCreditGrowth * macropruModifier;
 
     const trendQuarterly = config.potentialGrowthAnnual / 4;
@@ -260,8 +260,10 @@ export function step(
 
     return {
       id: p.id,
-      outputGap: newSectorGap,
-      inflation: newSectorInflation,
+      // Sectoral output gaps can be deeper than aggregate (one sector can
+      // collapse without dragging the whole economy). Bound to [-80%, +50%].
+      outputGap: Math.max(-0.80, Math.min(0.50, newSectorGap)),
+      inflation: Math.max(-0.50, Math.min(0.50, newSectorInflation)),
       leverage: newLeverage,
       creditGrowth,
       employmentShare: prevSector.employmentShare,
@@ -274,8 +276,13 @@ export function step(
     return acc + w * s.outputGap;
   }, 0);
   // Provisional aggregate gap (for tier income-cycle feedback).
+  // Bound aggregate to [-50%, +30%] — beyond this is "depression" / "boom" in
+  // game terms; further extreme values are nonphysical.
   const trendQuarterly = config.potentialGrowthAnnual / 4;
-  const provisionalGap = sectoralGap + trade.netExportsContribution;
+  const provisionalGap = Math.max(
+    -0.50,
+    Math.min(0.30, sectoralGap + trade.netExportsContribution),
+  );
   // 6b. Heterogeneous-household tier dynamics (input: provisional gap, current rate)
   const newTiers = stepTiers(
     prev.tiers,
@@ -294,16 +301,26 @@ export function step(
     trendQuarterly,
   );
   // Final aggregate gap: sectors + trade + tier consumption channel.
-  const outputGap = provisionalGap + tierContribution;
-  const inflation = newSectors.reduce((acc, s, i) => {
+  // Re-clamp after tier contribution.
+  const outputGap = Math.max(
+    -0.50,
+    Math.min(0.30, provisionalGap + tierContribution),
+  );
+  const aggInflation = newSectors.reduce((acc, s, i) => {
     const w = DEFAULT_SECTOR_PARAMS[i]!.cpiWeight;
     return acc + w * s.inflation;
   }, 0);
+  const inflation = Math.max(-0.50, Math.min(0.50, aggInflation));
 
   // 7. Inflation expectations
-  const inflationExpected =
-    prev.credibility * prev.inflationTarget +
-    (1 - prev.credibility) * inflation;
+  const inflationExpected = Math.max(
+    -0.50,
+    Math.min(
+      0.50,
+      prev.credibility * prev.inflationTarget +
+        (1 - prev.credibility) * inflation,
+    ),
+  );
 
   // 8. Credibility (inflation-deviation based)
   const deviation = Math.abs(inflation - prev.inflationTarget);
@@ -311,7 +328,12 @@ export function step(
     0,
     1 - config.credibilityDeviationScale * deviation,
   );
-  const adjustSpeed = config.credibilityAdjustSpeed * mods.credibilityDecayMultiplier;
+  // Adjust speed grows with deviation magnitude — small misses decay slowly,
+  // big misses crater credibility quickly.
+  const baseSpeed =
+    config.credibilityAdjustSpeed +
+    config.credibilityDecayDeviationCoef * deviation;
+  const adjustSpeed = Math.min(0.9, baseSpeed * mods.credibilityDecayMultiplier);
   credibility =
     (1 - adjustSpeed) * credibility + adjustSpeed * targetCred;
 

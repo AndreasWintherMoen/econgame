@@ -19,6 +19,8 @@ export interface SimConfig {
   okunCoef: number;
 
   credibilityAdjustSpeed: number;
+  /** Extra adjust-speed per unit of |inflation deviation|. Big deviations decay credibility faster. */
+  credibilityDecayDeviationCoef: number;
   credibilityDeviationScale: number;
   /** Credibility delta on a forward-guidance hit (within band). */
   guidanceHitBonus: number;
@@ -139,7 +141,8 @@ export const DEFAULT_CONFIG: SimConfig = {
   okunCoef: 0.4,
 
   credibilityAdjustSpeed: 0.05,
-  credibilityDeviationScale: 10,
+  credibilityDecayDeviationCoef: 2.0,
+  credibilityDeviationScale: 15,
   guidanceHitBonus: 0.05,
   guidanceMissPenalty: 0.10,
   guidanceHitBand: 0.0025, // 25 bp
@@ -147,8 +150,8 @@ export const DEFAULT_CONFIG: SimConfig = {
   neutralRealRate: 0.0098,
   potentialGrowthAnnual: 0.02,
 
-  demandShockSigma: 0.003,
-  supplyShockSigma: 0.003,
+  demandShockSigma: 0.012,
+  supplyShockSigma: 0.008,
   sectorShockMultiplier: 1.0,
 
   cpiNoiseSigma: 0.002,
