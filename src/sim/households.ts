@@ -1,0 +1,224 @@
+import type { SimConfig } from "./config";
+
+export type TierId = "t1" | "t2" | "t3" | "t4" | "t5";
+
+export interface TierParams {
+  id: TierId;
+  /** Display name. */
+  name: string;
+  /** Share of aggregate income (sums to 1). */
+  incomeShare: number;
+  /** Debt as a fraction of annual income (DTI). */
+  initialDebtToIncome: number;
+  /** Fraction of debt that is mortgage / variable-rate exposure. */
+  variableRateExposure: number;
+  /** Marginal propensity to consume out of disposable income. */
+  mpc: number;
+  /** Steady-state savings rate (fraction of income). */
+  savingsRate: number;
+  /** Loading on aggregate output-gap dynamics (cyclicality of income). */
+  cyclicality: number;
+  /** Initial default rate (annualised fraction of debt going bad). */
+  initialDefaultRate: number;
+}
+
+/**
+ * Five income quintiles with realistic-ish DTI and rate-exposure profiles.
+ *
+ * Calibration intent (loose, US-flavoured but archetype-agnostic):
+ *  - T1 (lowest 20%): little debt, mostly non-mortgage; low savings; cyclical income.
+ *  - T2: more mortgage debt; tight cashflow; sensitive to debt service.
+ *  - T3 (median): typical mortgage borrower; high LTV; most exposed to rate moves.
+ *  - T4: moderate mortgage debt; rising savings; less rate-stressed.
+ *  - T5 (top 20%): low DTI in income terms; net interest *income* via savings;
+ *    actually benefits modestly from higher rates.
+ *
+ *  Income shares mirror the US Census quintile income shares (3% / 8% / 14% / 23% / 52%).
+ */
+export const DEFAULT_TIER_PARAMS: readonly TierParams[] = [
+  {
+    id: "t1",
+    name: "Bottom quintile",
+    incomeShare: 0.03,
+    initialDebtToIncome: 0.4,
+    variableRateExposure: 0.25,
+    mpc: 0.95,
+    savingsRate: 0.02,
+    cyclicality: 1.4,
+    initialDefaultRate: 0.05,
+  },
+  {
+    id: "t2",
+    name: "Lower middle",
+    incomeShare: 0.08,
+    initialDebtToIncome: 0.9,
+    variableRateExposure: 0.55,
+    mpc: 0.90,
+    savingsRate: 0.04,
+    cyclicality: 1.2,
+    initialDefaultRate: 0.03,
+  },
+  {
+    id: "t3",
+    name: "Middle",
+    incomeShare: 0.14,
+    initialDebtToIncome: 1.6,
+    variableRateExposure: 0.75,
+    mpc: 0.80,
+    savingsRate: 0.08,
+    cyclicality: 1.0,
+    initialDefaultRate: 0.02,
+  },
+  {
+    id: "t4",
+    name: "Upper middle",
+    incomeShare: 0.23,
+    initialDebtToIncome: 1.4,
+    variableRateExposure: 0.65,
+    mpc: 0.65,
+    savingsRate: 0.15,
+    cyclicality: 0.85,
+    initialDefaultRate: 0.012,
+  },
+  {
+    id: "t5",
+    name: "Top quintile",
+    incomeShare: 0.52,
+    initialDebtToIncome: 0.7,
+    variableRateExposure: 0.45,
+    mpc: 0.45,
+    savingsRate: 0.30,
+    cyclicality: 0.7,
+    initialDefaultRate: 0.005,
+  },
+];
+
+export interface TierState {
+  id: TierId;
+  /** Real income index (1.0 at run start). */
+  incomeIndex: number;
+  /** Current debt as a fraction of annual income. */
+  debtToIncome: number;
+  /** Quarterly debt-service-to-income ratio. */
+  debtServiceRatio: number;
+  /** Annualised default rate. */
+  defaultRate: number;
+  /** Real consumption index (1.0 at run start). */
+  consumptionIndex: number;
+}
+
+export function paramsForTier(id: TierId): TierParams {
+  const p = DEFAULT_TIER_PARAMS.find((t) => t.id === id);
+  if (!p) throw new Error(`unknown tier ${id}`);
+  return p;
+}
+
+export interface HouseholdContext {
+  policyRate: number;
+  /** Aggregate output gap (used to drive tier income via cyclicality). */
+  aggregateOutputGap: number;
+  /** Quarterly trend output growth (e.g. potential / 4). */
+  trendQuarterlyGrowth: number;
+  /** Initial policy rate (anchoring the steady-state debt service for stress calc). */
+  initialPolicyRate: number;
+}
+
+function computeDebtServiceRatio(
+  dti: number,
+  policyRate: number,
+  variableRateExposure: number,
+  config: SimConfig,
+): number {
+  // Quarterly debt service (interest-only proxy) on the variable-rate slice.
+  return (
+    dti *
+    policyRate *
+    variableRateExposure *
+    config.tierDebtServiceSensitivity *
+    0.25
+  );
+}
+
+export function stepTiers(
+  prev: readonly TierState[],
+  context: HouseholdContext,
+  config: SimConfig,
+): TierState[] {
+  return prev.map((tier, i) => {
+    const params = DEFAULT_TIER_PARAMS[i]!;
+
+    const debtServiceRatio = computeDebtServiceRatio(
+      tier.debtToIncome,
+      context.policyRate,
+      params.variableRateExposure,
+      config,
+    );
+    const initialDebtServiceRatio = computeDebtServiceRatio(
+      params.initialDebtToIncome,
+      context.initialPolicyRate,
+      params.variableRateExposure,
+      config,
+    );
+
+    const incomeGrowth =
+      context.trendQuarterlyGrowth +
+      params.cyclicality * context.aggregateOutputGap * 0.05;
+    const incomeIndex = Math.max(0.01, tier.incomeIndex * (1 + incomeGrowth));
+
+    const dDebtService = debtServiceRatio - tier.debtServiceRatio;
+    const consumptionGrowth =
+      config.tierConsumptionIncomeBeta * incomeGrowth -
+      config.tierConsumptionDebtServiceBeta * dDebtService;
+    const consumptionIndex = Math.max(
+      0.01,
+      tier.consumptionIndex * (1 + consumptionGrowth),
+    );
+
+    const stressDS = Math.max(0, debtServiceRatio - initialDebtServiceRatio);
+    const defaultRate = Math.max(
+      0,
+      Math.min(0.5, params.initialDefaultRate + config.tierDefaultStress * stressDS),
+    );
+
+    return {
+      id: tier.id,
+      incomeIndex,
+      debtToIncome: tier.debtToIncome, // slow-evolving; held flat in Phase 7 v1
+      debtServiceRatio,
+      defaultRate,
+      consumptionIndex,
+    };
+  });
+}
+
+/** Aggregate output-gap contribution from heterogeneous-household consumption.
+ * Positive when income-share-weighted consumption growth exceeds trend. */
+export function tierGapContribution(
+  newTiers: readonly TierState[],
+  prevTiers: readonly TierState[],
+  config: SimConfig,
+  trendQuarterlyGrowth: number,
+): number {
+  let weighted = 0;
+  for (let i = 0; i < newTiers.length; i++) {
+    const params = DEFAULT_TIER_PARAMS[i]!;
+    const cur = newTiers[i]!;
+    const prev = prevTiers[i]!;
+    const cGrowth = (cur.consumptionIndex - prev.consumptionIndex) / prev.consumptionIndex;
+    weighted += params.incomeShare * cGrowth;
+  }
+  return config.tierConsumptionGapElasticity * (weighted - trendQuarterlyGrowth);
+}
+
+/**
+ * Sanity check: quintile income shares should sum to 1.
+ */
+{
+  const tol = 1e-9;
+  const sum = DEFAULT_TIER_PARAMS.reduce((a, t) => a + t.incomeShare, 0);
+  if (Math.abs(sum - 1) > tol) {
+    throw new Error(
+      `Tier income shares sum to ${sum.toFixed(6)}, expected 1.0`,
+    );
+  }
+}

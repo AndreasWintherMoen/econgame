@@ -1,0 +1,112 @@
+import { DEFAULT_CONFIG, type SimConfig } from "./config";
+import { DEFAULT_TIER_PARAMS, type TierState } from "./households";
+import { computeMarkets } from "./markets";
+import { generatePeers } from "./peers";
+import { mulberry32, type RNG } from "./rng";
+import { DEFAULT_SECTOR_PARAMS } from "./sectors";
+import { combineModifiers, type ChairTraitInstance } from "./traits";
+import type { MacroState, RunState, SectorState } from "./types";
+
+export function createCalmInitialState(
+  config: SimConfig = DEFAULT_CONFIG,
+  rng: RNG = mulberry32(0),
+  initialChairTraits: readonly ChairTraitInstance[] = [],
+): MacroState {
+  const traitMods = combineModifiers(initialChairTraits);
+  const startingCredibility = Math.max(
+    0,
+    Math.min(1, config.initialCredibility + traitMods.initialCredibilityBonus),
+  );
+  const base: MacroState = {
+    quarter: 0,
+    policyRate: config.initialPolicyRate,
+    discountRate: config.initialDiscountRate,
+    reserveRatio: config.initialReserveRatio,
+    cbBalanceSheet: config.initialCbBalanceSheet,
+    housingLtvCap: config.defaultHousingLtvCap,
+    capitalRatioMin: config.defaultCapitalRatioMin,
+    inflation: config.initialInflation,
+    inflationExpected: config.initialInflation,
+    outputGap: 0,
+    realGDP: config.initialPotentialGDP,
+    potentialGDP: config.initialPotentialGDP,
+    unemployment: config.initialUnemployment,
+    naturalUnemployment: config.initialNaturalU,
+    credibility: startingCredibility,
+    inflationTarget: config.initialInflationTarget,
+    guidance: null,
+    realRateGapBuffer: new Array<number>(config.isLagQuarters).fill(0),
+    tpShock: 0,
+    levelShock: 0,
+    sectors: DEFAULT_SECTOR_PARAMS.map<SectorState>((p) => ({
+      id: p.id,
+      outputGap: 0,
+      inflation: config.initialInflation,
+      leverage: p.initialLeverage,
+      creditGrowth: 0,
+      employmentShare: p.initialEmploymentShare,
+    })),
+    peers: generatePeers(rng, config),
+    fxIndex: 1.0,
+    commodityShock: 0,
+    tiers: DEFAULT_TIER_PARAMS.map<TierState>((t) => ({
+      id: t.id,
+      incomeIndex: 1.0,
+      debtToIncome: t.initialDebtToIncome,
+      debtServiceRatio: tierDebtServiceAtRate(
+        t.initialDebtToIncome,
+        config.initialPolicyRate,
+      ),
+      defaultRate: t.initialDefaultRate,
+      consumptionIndex: 1.0,
+    })),
+    markets: {
+      yieldCurve: [],
+      termPremium: 0,
+      equityIndex: config.initialEquityIndex,
+    },
+  };
+  base.markets = computeMarkets(base, base.markets, null, null, config);
+  return base;
+}
+
+function tierDebtServiceAtRate(dti: number, annualRate: number): number {
+  // Quarterly debt service ≈ DTI × annualRate / 4 (interest-only proxy).
+  return dti * annualRate * 0.25;
+}
+
+export interface InitialRunOptions {
+  seed: number;
+  countryName?: string;
+  chairName?: string;
+  /** Trait instances for the initial chair (picked at run setup). */
+  initialChairTraits?: readonly ChairTraitInstance[];
+  config?: SimConfig;
+}
+
+export function createInitialRun(opts: InitialRunOptions): RunState {
+  const config = opts.config ?? DEFAULT_CONFIG;
+  const rng = mulberry32(opts.seed);
+  const traits = opts.initialChairTraits ?? [];
+  const initial = createCalmInitialState(config, rng, traits);
+  const chairName = opts.chairName?.trim() || "Alex Kane";
+  return {
+    countryName: opts.countryName?.trim() || "Westoria",
+    chairName,
+    chairmen: [
+      {
+        name: chairName,
+        startQuarter: 0,
+        endQuarter: null,
+        termsServed: 1,
+        traits,
+      },
+    ],
+    history: [initial],
+    releases: [],
+    events: [],
+    decisions: [],
+    rng,
+    seed: opts.seed,
+  };
+}
