@@ -759,7 +759,7 @@ export function tierSpecOf(ev: ActiveEvent): EventTierSpec | undefined {
   return templateById(ev.templateId)?.tiers.find((t) => t.tier === ev.tier);
 }
 
-function pickWeighted<T extends { weight?: number; baseWeight?: number }>(
+function pickWeighted<T>(
   rng: RNG,
   items: readonly T[],
   weightFn: (item: T) => number,
