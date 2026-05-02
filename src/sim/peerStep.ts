@@ -3,23 +3,35 @@ import {
   type ActiveEvent,
   aggregatePeerEffects,
 } from "./events";
+import { stepEquity } from "./markets";
 import { sampleNormal } from "./normal";
 import type { PeerCountry } from "./peers";
 import type { RNG } from "./rng";
+import {
+  DT,
+  arPersistWeekly,
+  arSigmaWeekly,
+  noiseSigmaWeekly,
+  partialAlphaWeekly,
+} from "./time";
 
 export interface HomeContext {
   /** Home policy rate. */
   policyRate: number;
   /** Home expected inflation (used for real-rate parity). */
   inflationExpected: number;
-  /** This-quarter global commodity shock (post-AR(1) update). */
+  /** This-tick global commodity shock (post-AR(1) update). */
   commodityShock: number;
+  /** True if this tick is the first week of a quarter. Peer central banks
+   * only re-set their policy rate on quarter boundaries (matching real
+   * decision cadence) — between quarters the rate is held constant. */
+  firstTickOfQuarter: boolean;
 }
 
 export interface PeerEventContext {
   activeEvents: readonly ActiveEvent[];
   newEvent: ActiveEvent | null;
-  currentQuarter: number;
+  currentWeek: number;
 }
 
 export function stepPeer(
@@ -30,84 +42,148 @@ export function stepPeer(
   eventCtx?: PeerEventContext,
 ): PeerCountry {
   const profile = prev.profile;
-  void config;
   const peerEv = eventCtx
     ? aggregatePeerEffects(
         eventCtx.activeEvents,
         eventCtx.newEvent,
         prev.id,
-        eventCtx.currentQuarter,
+        eventCtx.currentWeek,
       )
     : null;
 
-  // Shocks
-  const demand = sampleNormal(rng, 0, profile.demandShockSigma);
-  const supplyIdiosyncratic = sampleNormal(rng, 0, profile.supplyShockSigma);
-  const supplyFromCommodity = profile.commoditySensitivity * home.commodityShock;
-  const fxInnovation = sampleNormal(rng, 0, profile.fxShockSigma);
+  // Per-week shocks
+  const demand = sampleNormal(rng, 0, noiseSigmaWeekly(profile.demandShockSigma));
+  const supplyIdiosyncratic = sampleNormal(
+    rng,
+    0,
+    noiseSigmaWeekly(profile.supplyShockSigma),
+  );
+  // Commodity shock is a continuous AR(1) state in quarterly-amplitude units;
+  // applying it as a flow contribution to weekly inflation requires DT scaling
+  // (otherwise 13 weekly applications inflate the impact 13×).
+  const supplyFromCommodity =
+    profile.commoditySensitivity * home.commodityShock * DT;
+  const fxInnovation = sampleNormal(
+    rng,
+    0,
+    arSigmaWeekly(profile.fxShockSigma, profile.fxPersistence),
+  );
 
-  // 1) Output gap (own IS): real-rate gap drives gap
+  // 1) Output gap (own IS): real-rate gap drives gap. Persistence is AR(1)-style;
+  //    rate sensitivity is a flow rate (× dt).
   const realRate = prev.policyRate - prev.inflationExpected;
   const realRateGap = realRate - profile.neutralRealRate;
   const outputGap = Math.max(
     -0.50,
     Math.min(
       0.30,
-      profile.persistence * prev.outputGap -
-        profile.rateSensitivity * realRateGap +
+      arPersistWeekly(profile.persistence) * prev.outputGap -
+        profile.rateSensitivity * DT * realRateGap +
         demand +
         (peerEv?.triggerOutputGapShock ?? 0) +
         (peerEv?.perQuarterOutputGapShock ?? 0),
     ),
   );
 
-  // 2) Inflation (Phillips): anchored expectations + own gap + commodity supply
-  const expectationsWeight = 0.7; // peers have decent (not perfect) anchoring
+  // 2) Inflation (Phillips): partial-update on expectations + own gap (flow) +
+  //    commodity supply.
+  const expectationsAlpha = partialAlphaWeekly(0.7);
   const inflation = Math.max(
     -0.50,
     Math.min(
       0.50,
-      expectationsWeight * prev.inflationExpected +
-        (1 - expectationsWeight) * prev.inflation +
-        profile.pcSlope * prev.outputGap +
+      expectationsAlpha * prev.inflationExpected +
+        (1 - expectationsAlpha) * prev.inflation +
+        profile.pcSlope * DT * prev.outputGap +
         supplyIdiosyncratic +
         supplyFromCommodity +
         (peerEv?.triggerInflationShock ?? 0) +
         (peerEv?.perQuarterInflationShock ?? 0),
     ),
   );
-  const inflationExpected = 0.6 * prev.inflationTarget + 0.4 * inflation;
-
-  // 3) Taylor rule for next-quarter rate (smoothed)
-  const taylorTarget =
-    profile.neutralRealRate +
-    prev.inflationTarget +
-    profile.taylorInflationCoef * (inflation - prev.inflationTarget) +
-    profile.taylorOutputCoef * outputGap;
-  const policyRate = Math.max(
-    0,
-    profile.taylorSmoothing * prev.policyRate +
-      (1 - profile.taylorSmoothing) * taylorTarget,
+  // Inflation expectations anchor to target. The anchor strength scales with
+  // |inflation − target|: when the bank is missing badly, credibility / forward
+  // guidance / unconventional policy (none modelled explicitly) reassert the
+  // mandate and pull expectations harder toward target. Without this, expected
+  // inflation tracks realized inflation down at the ZLB, blowing up the real
+  // rate and trapping the economy in a deflationary spiral.
+  const inflationDeviation = Math.abs(inflation - prev.inflationTarget);
+  const anchorQuarterly = Math.min(
+    0.95,
+    0.6 + 4 * Math.max(0, inflationDeviation - 0.02),
   );
+  const expAlpha2 = partialAlphaWeekly(anchorQuarterly);
+  const inflationExpected =
+    expAlpha2 * prev.inflationTarget + (1 - expAlpha2) * inflation;
 
-  // 4) FX vs home: AR(1) shock + UIP-ish drift toward rate-differential implied level
-  // realRateDiff > 0 means HOME real rate is higher → home appreciates → peer FX falls vs home (peer currency depreciates → fxVsHome falls if fxVsHome means peer/home).
-  // We model fxVsHome as "1 unit of home currency in peer-currency terms" — higher = home stronger.
-  // Higher home real rate → fxVsHome rises (home appreciates).
+  // 3) Taylor rule for next-tick rate (smoothed). Peer central banks only set
+  //    a new rate at the start of each quarter; the smoothing weight is the
+  //    quarterly persistence applied directly. Between quarter boundaries the
+  //    rate is held. Cap the desired rate at a sane bound so a single bad
+  //    quarter can't push the rule into hyperinflation territory. Floor
+  //    reflects modest negative-rate willingness (SNB/ECB/BOJ), not a hard
+  //    zero.
+  const NOMINAL_FLOOR = -0.01;
+  const NOMINAL_CEILING = 0.25;
+  let policyRate = prev.policyRate;
+  if (home.firstTickOfQuarter) {
+    const taylorTarget = Math.max(
+      NOMINAL_FLOOR,
+      Math.min(
+        NOMINAL_CEILING,
+        profile.neutralRealRate +
+          prev.inflationTarget +
+          profile.taylorInflationCoef * (inflation - prev.inflationTarget) +
+          profile.taylorOutputCoef * outputGap,
+      ),
+    );
+    const desired =
+      profile.taylorSmoothing * prev.policyRate +
+      (1 - profile.taylorSmoothing) * taylorTarget;
+    // Quantise to 25 bp increments to match the player's decision granularity.
+    const RATE_STEP = 0.0025;
+    policyRate = Math.max(
+      NOMINAL_FLOOR,
+      Math.round(desired / RATE_STEP) * RATE_STEP,
+    );
+  }
+
+  // 4) FX vs home: AR(1) shock; UIP-ish drift toward rate-differential implied
+  //    target. UIP pull is a flow → × dt.
   const homeRealRate = home.policyRate - home.inflationExpected;
   const peerRealRate = policyRate - inflationExpected;
   const realRateDiff = homeRealRate - peerRealRate;
-  const uipPull = profile.fxUipStrength * realRateDiff;
+  const uipPull = profile.fxUipStrength * realRateDiff * DT;
   const fxShock =
-    profile.fxPersistence * prev.fxShock + fxInnovation;
-  // Drift fxVsHome toward (1 + cumulative UIP from start). For simplicity we
-  // additively nudge toward an implied target each quarter rather than tracking
-  // the full UIP path.
+    arPersistWeekly(profile.fxPersistence) * prev.fxShock + fxInnovation;
   const fxTargetDelta = uipPull;
   const eventFxMultiplier = peerEv?.fxVsHomeMultiplier ?? 1;
   const fxVsHomeRaw =
-    prev.fxVsHome * (1 + fxTargetDelta + fxShock - prev.fxShock) * eventFxMultiplier;
+    prev.fxVsHome *
+    (1 + fxTargetDelta + fxShock - prev.fxShock) *
+    eventFxMultiplier;
   const fxVsHome = Math.max(0.2, Math.min(5.0, fxVsHomeRaw));
+
+  // Peer equity uses the same model as home (drift + gap-beta + rate-beta +
+  // noise). With no peer yield curve we proxy "long real rate" by the short
+  // real rate; close enough since the rate channel is dominated by changes
+  // anyway.
+  const prevPeerRealRate = prev.policyRate - prev.inflationExpected;
+  const newPeerRealRate = policyRate - inflationExpected;
+  const equityFromMarket = stepEquity(
+    outputGap,
+    prev.outputGap,
+    newPeerRealRate,
+    prevPeerRealRate,
+    prev.equityIndex,
+    inflationExpected,
+    rng,
+    config,
+  );
+  const equityIndex = Math.max(
+    0.01,
+    equityFromMarket * (peerEv?.equityShockMultiplier ?? 1),
+  );
 
   return {
     ...prev,
@@ -117,27 +193,26 @@ export function stepPeer(
     policyRate,
     fxVsHome,
     fxShock,
+    equityIndex,
   };
 }
 
 export interface HomeTradeContribution {
   /** Trade-weighted FX index for home (1 = baseline). */
   fxIndex: number;
-  /** Net-export contribution to home output gap this quarter. */
+  /** Net-export contribution to home output gap this tick. */
   netExportsContribution: number;
 }
 
 /** Aggregate trade contribution to home output gap given the *new* peer states
- * and home FX intervention. Returns the fx index (used by next quarter) and
- * the additive home-gap contribution this quarter. */
+ * and home FX intervention. Trade-elasticity coefficients in `config` are
+ * per-quarter and are scaled to per-week via `DT`. */
 export function computeHomeTrade(
   peers: readonly PeerCountry[],
   prevFxIndex: number,
   fxInterventionEffect: number,
   config: SimConfig,
 ): HomeTradeContribution {
-  // Trade-weighted FX index: weighted average of fxVsHome across peers using
-  // (gdpShare × openness) as weights. Renormalised so weights sum to 1.
   let wSum = 0;
   let weighted = 0;
   for (const p of peers) {
@@ -146,19 +221,15 @@ export function computeHomeTrade(
     weighted += w * p.fxVsHome;
   }
   const tradeWeightedFx = wSum > 0 ? weighted / wSum : 1.0;
-  // Apply intervention as a fractional drag/lift on the index.
   const fxIndex = tradeWeightedFx * (1 - fxInterventionEffect);
 
-  // Net exports: each peer contributes (peer_gap × openness × gdpShare) — peers
-  // doing well buy more from home; weaker home FX (fxIndex < 1) helps exports.
   let netExportsContribution = 0;
   for (const p of peers) {
     const tradeWeight = p.profile.gdpShareVsHome * p.profile.openness;
     netExportsContribution +=
-      config.tradePeerGapElasticity * tradeWeight * p.outputGap;
+      config.tradePeerGapElasticity * DT * tradeWeight * p.outputGap;
   }
-  // FX appreciation drag (home stronger → exports cheaper for foreign? no, more expensive → drag).
-  netExportsContribution -= config.tradeFxElasticity * (fxIndex - 1.0);
+  netExportsContribution -= config.tradeFxElasticity * DT * (fxIndex - 1.0);
 
   void prevFxIndex;
   return { fxIndex, netExportsContribution };

@@ -51,14 +51,14 @@ export function EventsTab() {
       ) : (
         <div style={{ maxHeight: 600, overflowY: "auto" }}>
           {[...events].reverse().map((ev, i) => (
-            <div key={`${ev.quarter}-${i}`} style={ROW}>
+            <div key={`${ev.week}-${i}`} style={ROW}>
               <span
                 style={{
                   color: "var(--text-dim)",
                   fontVariantNumeric: "tabular-nums",
                 }}
               >
-                {quarterLabel(ev.quarter)}
+                {quarterLabel(ev.week)}
               </span>
               <span
                 style={{

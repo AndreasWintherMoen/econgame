@@ -240,7 +240,7 @@ function Row({ slot, isAutosave, onLoad, onDelete, busy }: RowProps) {
         </div>
         <div style={{ fontSize: 11, color: "var(--text-dim)" }}>
           {slot.run.countryName} · {slot.run.chairName} ·{" "}
-          {quarterLabel(slot.quarter)} · {formatTime(slot.savedAt)}
+          {quarterLabel(slot.week)} · {formatTime(slot.savedAt)}
         </div>
       </div>
       <div style={{ display: "flex", gap: 6 }}>

@@ -96,11 +96,7 @@ export function SectorsTab() {
               const initLev = initialLeverageById.get(s.id) ?? s.leverage;
               const dLev = (s.leverage - initLev) / initLev;
               const annualizedCG = s.creditGrowth * 4;
-              // Stress: combination of negative gap, rising leverage, high credit growth.
-              const stress =
-                Math.max(0, -s.outputGap) * 8 +
-                Math.max(0, dLev) * 1.5 +
-                Math.max(0, annualizedCG - 0.05) * 4;
+              const stress = s.stress;
               return (
                 <tr
                   key={s.id}

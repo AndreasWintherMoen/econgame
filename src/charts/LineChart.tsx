@@ -33,6 +33,10 @@ export interface LineChartProps {
   syncedX?: number | null;
   /** Reports current hover x in data coords (or null on leave). */
   onHoverX?: (x: number | null) => void;
+  /** When true, the y-axis fits the data range with padding instead of forcing
+   * zero into view. Useful for level series (e.g. an index) where 0 is far
+   * outside the meaningful range. */
+  yScale?: boolean;
 }
 
 const PALETTE = ["#4ea1ff", "#ffb84d", "#7ee787", "#ff7b72", "#bc8cff"];
@@ -55,6 +59,7 @@ export function LineChart({
   xInterval,
   syncedX,
   onHoverX,
+  yScale,
 }: LineChartProps) {
   const chartRef = useRef<ReactECharts | null>(null);
   const [locallyHovered, setLocallyHovered] = useState(false);
@@ -191,6 +196,7 @@ export function LineChart({
     yAxis: {
       type: "value",
       name: yName,
+      scale: yScale ?? false,
       nameTextStyle: { color: TEXT_DIM },
       axisLine: { lineStyle: { color: BORDER } },
       splitLine: { lineStyle: { color: GRID_LINE } },

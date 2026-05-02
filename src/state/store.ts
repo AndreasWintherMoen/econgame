@@ -9,6 +9,7 @@ import { createInitialRun } from "../sim/init";
 import { publishStats } from "../sim/publish";
 import { mulberry32 } from "../sim/rng";
 import { step } from "../sim/step";
+import { WEEKS_PER_QUARTER, quarterFromWeek } from "../sim/time";
 import { combineModifiers, rollTraits } from "../sim/traits";
 import {
   type Decisions,
@@ -34,10 +35,11 @@ export type BootStatus = "loading" | "setup" | "playing";
 
 export type TimeRange = "1y" | "5y" | "10y" | "max";
 
-export const TIME_RANGE_QUARTERS: Readonly<Record<TimeRange, number>> = {
-  "1y": 4,
-  "5y": 20,
-  "10y": 40,
+/** Lookback windows expressed in weeks (the simulation's primary time unit). */
+export const TIME_RANGE_WEEKS: Readonly<Record<TimeRange, number>> = {
+  "1y": 4 * WEEKS_PER_QUARTER,
+  "5y": 20 * WEEKS_PER_QUARTER,
+  "10y": 40 * WEEKS_PER_QUARTER,
   max: Number.POSITIVE_INFINITY,
 };
 
@@ -60,6 +62,9 @@ interface SetupDefaults {
   traits?: readonly import("../sim/traits").ChairTraitInstance[];
 }
 
+/** Wall-clock interval between weekly ticks during animated quarters (ms). */
+export const ANIMATION_TICK_MS = 1000;
+
 interface GameStore {
   bootStatus: BootStatus;
   run: RunState | null;
@@ -70,6 +75,11 @@ interface GameStore {
   timeRange: TimeRange;
   setTimeRange: (r: TimeRange) => void;
 
+  /** True while a quarter's weekly ticks are still being played out. */
+  animating: boolean;
+  /** Number of weekly ticks remaining in the current quarter (0 when idle). */
+  ticksRemaining: number;
+
   boot: () => Promise<void>;
   startNewRun: (opts: SetupDefaults) => Promise<void>;
   showSetup: () => void;
@@ -79,6 +89,8 @@ interface GameStore {
   patchPending: (patch: Partial<PendingDecisions>) => void;
   resetPending: () => void;
   nextQuarter: () => void;
+  /** During animation, run all remaining weekly ticks instantly. */
+  skipAnimation: () => void;
 
   saveAs: (name: string) => Promise<void>;
   loadFromSlot: (id: string) => Promise<void>;
@@ -102,7 +114,7 @@ function pendingFromMacro(m: MacroState): PendingDecisions {
     policyRate: m.policyRate,
     discountRate: m.discountRate,
     reserveRatio: m.reserveRatio,
-    qeQuarterly: 0,
+    qeQuarterly: m.qeFlowQuarterly,
     guidance: null,
     housingLtvCap: m.housingLtvCap,
     capitalRatioMin: m.capitalRatioMin,
@@ -110,10 +122,10 @@ function pendingFromMacro(m: MacroState): PendingDecisions {
   };
 }
 
-function buildDecisionsFromPending(p: PendingDecisions, atQuarter: number): Decisions {
+function buildDecisionsFromPending(p: PendingDecisions, atWeek: number): Decisions {
   const guidance: ForwardGuidance | null = p.guidance
     ? {
-        announcedAt: atQuarter,
+        announcedAtWeek: atWeek,
         horizonQuarters: p.guidance.horizonQuarters,
         targetRate: p.guidance.targetRate,
         evaluated: false,
@@ -131,7 +143,23 @@ function buildDecisionsFromPending(p: PendingDecisions, atQuarter: number): Deci
   };
 }
 
-function advance(
+/** Find the most recent macro state at the end of a completed quarter (i.e.
+ * with week % WEEKS_PER_QUARTER == 0 and ≤ priorTo). Returns undefined if the
+ * history doesn't reach a previous quarter boundary. */
+function findPriorQuarterBoundary(
+  history: readonly MacroState[],
+  priorTo: number,
+): MacroState | undefined {
+  for (let i = history.length - 1; i >= 0; i--) {
+    const s = history[i]!;
+    if (s.week < priorTo && s.week % WEEKS_PER_QUARTER === 0) return s;
+  }
+  return undefined;
+}
+
+/** Advance the run by a single weekly tick. Decisions are held constant; the
+ * step function only emits decision-change events on the quarter boundary. */
+function tickWeek(
   run: RunState,
   decisions: Decisions,
   config: SimConfig,
@@ -140,69 +168,101 @@ function advance(
   const currentChair = run.chairmen[run.chairmen.length - 1];
   const mods = combineModifiers(currentChair?.traits ?? []);
   const stepped = step(prev, decisions, run.rng, config, mods);
-  const prevPrev = run.history[run.history.length - 2];
-  const release = publishStats(prev, prevPrev, run.rng, config);
-  const releaseEvent: QuarterEvent = {
-    quarter: stepped.state.quarter,
-    kind: "release",
-    text: `Q${prev.quarter} stats released — CPI ${(release.cpi * 100).toFixed(1)}%, U ${(release.unemployment * 100).toFixed(1)}%`,
+  return {
+    ...run,
+    history: [...run.history, stepped.state],
+    events: [...run.events, ...stepped.events],
   };
-  const newHistory = [...run.history, stepped.state];
+}
 
-  // Reappointment cycle: check at every step (no-op if not at term end).
+/** Run end-of-quarter housekeeping: publish stats for the just-completed
+ * quarter, run the reappointment check, and record the player's decisions.
+ * Should be called immediately after the 13th weekly tick of a quarter. */
+function finalizeQuarter(
+  run: RunState,
+  decisions: Decisions,
+  startWeek: number,
+  config: SimConfig,
+): RunState {
+  const endState = currentMacro(run);
+  const prevQuarterBoundary = findPriorQuarterBoundary(
+    run.history,
+    startWeek + 1,
+  );
+  const release = publishStats(endState, prevQuarterBoundary, run.rng, config);
+  const releaseEvent: QuarterEvent = {
+    week: endState.week,
+    kind: "release",
+    text: `Q${release.quarter} stats released — CPI ${(release.cpi * 100).toFixed(1)}%, U ${(release.unemployment * 100).toFixed(1)}%`,
+  };
+
   const termOutcome = applyTermEnd(
     run.chairmen,
-    newHistory,
-    stepped.state.quarter,
+    run.history,
+    endState.week,
     run.rng,
     config,
   );
   const chairmenAfter = termOutcome ? termOutcome.chairmen : run.chairmen;
-  const newChairName = chairmenAfter[chairmenAfter.length - 1]?.name ?? run.chairName;
+  const newChairName =
+    chairmenAfter[chairmenAfter.length - 1]?.name ?? run.chairName;
   const transitionEvents: QuarterEvent[] = termOutcome
     ? [
         {
-          quarter: stepped.state.quarter,
+          week: endState.week,
           kind: "milestone",
           text: termOutcome.event,
         },
       ]
     : [];
 
-  // Apply credibility bump from successor's traits, if a transition happened.
-  let finalState = stepped.state;
+  let history: readonly MacroState[] = run.history;
   if (termOutcome && termOutcome.credibilityBump !== 0) {
-    finalState = {
-      ...finalState,
+    const mutable = [...run.history];
+    const lastIdx = mutable.length - 1;
+    const last = mutable[lastIdx]!;
+    mutable[lastIdx] = {
+      ...last,
       credibility: Math.max(
         0,
-        Math.min(1, finalState.credibility + termOutcome.credibilityBump),
+        Math.min(1, last.credibility + termOutcome.credibilityBump),
       ),
     };
-    // Replace last entry of newHistory with the bumped state
-    newHistory[newHistory.length - 1] = finalState;
+    history = mutable;
   }
 
   return {
     ...run,
     chairName: newChairName,
     chairmen: chairmenAfter,
-    history: newHistory,
+    history,
     decisions: [...run.decisions, decisions],
     releases: [...run.releases, release],
-    events: [
-      ...run.events,
-      ...stepped.events,
-      releaseEvent,
-      ...transitionEvents,
-    ],
+    events: [...run.events, releaseEvent, ...transitionEvents],
   };
 }
 
-export function quarterLabel(quarter: number, baseYear = 1990): string {
-  const year = baseYear + Math.floor(quarter / 4);
-  const q = (quarter % 4) + 1;
-  return `Q${q} ${year}`;
+/** Advance the run by one full quarter (synchronously). Used for pre-simulation
+ * during run setup and any non-animated path. */
+function advance(
+  run: RunState,
+  decisions: Decisions,
+  config: SimConfig,
+): RunState {
+  const startWeek = currentMacro(run).week;
+  let cur = run;
+  for (let i = 0; i < WEEKS_PER_QUARTER; i++) {
+    cur = tickWeek(cur, decisions, config);
+  }
+  return finalizeQuarter(cur, decisions, startWeek, config);
+}
+
+/** Label for a given week, computing the corresponding quarter index. */
+export function quarterLabel(week: number, baseYear = 1990): string {
+  const q = quarterFromWeek(week);
+  const year = baseYear + Math.floor(q / 4);
+  const qOfYear = (q % 4) + 1;
+  return `Q${qOfYear} ${year}`;
 }
 
 const INITIAL_PENDING: PendingDecisions = {
@@ -229,6 +289,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
   timeRange: "5y",
   setTimeRange: (r) => set({ timeRange: r }),
+
+  animating: false,
+  ticksRemaining: 0,
 
   boot: async () => {
     const slot = await readSlot(AUTOSAVE_ID).catch(() => undefined);
@@ -283,15 +346,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     // Transition: end whoever is currently chairing, install player's chair,
     // apply player's initial credibility bonus.
-    const playerStartQuarter = currentMacro(run).quarter;
+    const playerStartWeek = currentMacro(run).week;
     const playerTraits = opts.traits ?? [];
     const playerMods = combineModifiers(playerTraits);
     const lastChairIdx = run.chairmen.length - 1;
     const previousChair = run.chairmen[lastChairIdx];
     const playerChair: ChairmanRecord = {
       name: opts.chairName.trim() || "Alex Kane",
-      startQuarter: playerStartQuarter,
-      endQuarter: null,
+      startWeek: playerStartWeek,
+      endWeek: null,
       termsServed: 1,
       traits: playerTraits,
     };
@@ -308,7 +371,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     ];
 
     const transitionEvent: QuarterEvent = {
-      quarter: playerStartQuarter,
+      week: playerStartWeek,
       kind: "milestone",
       text: `${previousChair?.name ?? "Outgoing chair"} steps down. ${playerChair.name} takes over as central bank chair.`,
     };
@@ -318,7 +381,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       chairName: playerChair.name,
       chairmen: [
         ...run.chairmen.slice(0, lastChairIdx),
-        { ...previousChair!, endQuarter: playerStartQuarter },
+        { ...previousChair!, endWeek: playerStartWeek },
         playerChair,
       ],
       history: updatedHistory,
@@ -360,16 +423,66 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   nextQuarter: () => {
     const s = get();
-    if (!s.run) return;
-    const decisions = buildDecisionsFromPending(
-      s.pending,
-      currentMacro(s.run).quarter + 1,
-    );
-    const newRun = advance(s.run, decisions, s.config);
-    const slot = buildSlot(newRun, AUTOSAVE_ID, "Autosave");
+    if (!s.run || s.animating) return;
+    const startWeek = currentMacro(s.run).week;
+    const decisions = buildDecisionsFromPending(s.pending, startWeek + 1);
+
     set({
-      run: newRun,
-      pending: pendingFromMacro(currentMacro(newRun)),
+      animating: true,
+      ticksRemaining: WEEKS_PER_QUARTER,
+    });
+
+    const tick = (): void => {
+      const cur = get();
+      if (!cur.run || !cur.animating) return;
+
+      const next = tickWeek(cur.run, decisions, cur.config);
+      const remaining = cur.ticksRemaining - 1;
+
+      if (remaining > 0) {
+        set({ run: next, ticksRemaining: remaining });
+        window.setTimeout(tick, ANIMATION_TICK_MS);
+        return;
+      }
+
+      // Last tick — finalise the quarter.
+      const finalRun = finalizeQuarter(next, decisions, startWeek, cur.config);
+      const slot = buildSlot(finalRun, AUTOSAVE_ID, "Autosave");
+      set({
+        run: finalRun,
+        animating: false,
+        ticksRemaining: 0,
+        pending: pendingFromMacro(currentMacro(finalRun)),
+        lastSavedAt: slot.savedAt,
+      });
+      void writeSlot(slot).catch((err) => {
+        console.error("autosave failed", err);
+      });
+    };
+
+    window.setTimeout(tick, ANIMATION_TICK_MS);
+  },
+
+  skipAnimation: () => {
+    const s = get();
+    if (!s.run || !s.animating || s.ticksRemaining <= 0) return;
+    // Reconstruct the quarter's decisions from the most recent player input
+    // — pending was reset at the *previous* quarter boundary, so we re-derive
+    // from the in-flight run's last state and pending.
+    const runStart = currentMacro(s.run).week - (WEEKS_PER_QUARTER - s.ticksRemaining);
+    const decisions = buildDecisionsFromPending(s.pending, runStart + 1);
+
+    let cur = s.run;
+    for (let i = 0; i < s.ticksRemaining; i++) {
+      cur = tickWeek(cur, decisions, s.config);
+    }
+    const finalRun = finalizeQuarter(cur, decisions, runStart, s.config);
+    const slot = buildSlot(finalRun, AUTOSAVE_ID, "Autosave");
+    set({
+      run: finalRun,
+      animating: false,
+      ticksRemaining: 0,
+      pending: pendingFromMacro(currentMacro(finalRun)),
       lastSavedAt: slot.savedAt,
     });
     void writeSlot(slot).catch((err) => {

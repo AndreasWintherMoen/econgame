@@ -1,5 +1,10 @@
 import { useState } from "react";
-import { type PendingDecisions, useGameStore } from "../state/store";
+import {
+  type PendingDecisions,
+  quarterLabel,
+  useGameStore,
+} from "../state/store";
+import { WEEKS_PER_QUARTER } from "../sim/time";
 import { currentMacro } from "../sim/types";
 
 const GRID: React.CSSProperties = {
@@ -261,7 +266,7 @@ export function PolicyPanel() {
         <ForecastSection
           currentRate={cur.policyRate}
           currentGuidance={cur.guidance}
-          currentQuarter={cur.quarter}
+          currentWeek={cur.week}
           pendingGuidance={pending.guidance}
           onAnnounce={(g) => patchPending({ guidance: g })}
         />
@@ -491,13 +496,14 @@ function OmoSection({
         <span style={CURRENT}>
           balance sheet {balanceSheet.toFixed(1)} · pending{" "}
           {pendingQuarterly === 0
-            ? "no change"
+            ? "neutral"
             : `${pendingQuarterly > 0 ? "+" : ""}${pendingQuarterly.toFixed(1)}/q`}
         </span>
       </div>
       <div style={HINT}>
-        QE expands the central-bank balance sheet (compresses term premium, lowers
-        long yields). QT does the opposite. Volume applies once when you advance.
+        QE (+) expands the central-bank balance sheet (compresses term premium,
+        lowers long yields). QT (−) does the opposite. The set rate keeps
+        applying every quarter until you change it.
       </div>
       <div style={ROW}>
         <button type="button" style={BTN} onClick={() => onChange(pendingQuarterly - 5)}>
@@ -537,13 +543,13 @@ function OmoSection({
 function ForecastSection({
   currentRate,
   currentGuidance,
-  currentQuarter,
+  currentWeek,
   pendingGuidance,
   onAnnounce,
 }: {
   currentRate: number;
   currentGuidance: import("../sim/types").ForwardGuidance | null;
-  currentQuarter: number;
+  currentWeek: number;
   pendingGuidance: PendingDecisions["guidance"];
   onAnnounce: (g: PendingDecisions["guidance"]) => void;
 }) {
@@ -556,11 +562,18 @@ function ForecastSection({
   const horizonNum = Number.parseInt(horizon, 10);
   const formValid = Number.isFinite(targetRate) && Number.isFinite(horizonNum) && horizonNum >= 1;
 
+  const horizonWeek =
+    currentGuidance && !currentGuidance.evaluated
+      ? currentGuidance.announcedAtWeek +
+        currentGuidance.horizonQuarters * WEEKS_PER_QUARTER
+      : 0;
+  const quartersToGo =
+    currentGuidance && !currentGuidance.evaluated
+      ? Math.ceil((horizonWeek - currentWeek) / WEEKS_PER_QUARTER)
+      : 0;
   const activeText =
     currentGuidance && !currentGuidance.evaluated
-      ? `active: ${(currentGuidance.targetRate * 100).toFixed(2)}% by Q${
-          currentGuidance.announcedAt + currentGuidance.horizonQuarters
-        } · ${currentGuidance.announcedAt + currentGuidance.horizonQuarters - currentQuarter}q to go`
+      ? `active: ${(currentGuidance.targetRate * 100).toFixed(2)}% by ${quarterLabel(horizonWeek)} · ${quartersToGo}q to go`
       : "no active guidance";
 
   const queuedText = pendingGuidance

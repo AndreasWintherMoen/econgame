@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { WEEKS_PER_QUARTER } from "../sim/time";
 import { useGameStore } from "../state/store";
 import { ActiveEventsBar } from "./ActiveEventsBar";
 import { ChairmanTab } from "./ChairmanTab";
@@ -66,6 +67,9 @@ export function App() {
   const showSetup = useGameStore((s) => s.showSetup);
   const lastSavedAt = useGameStore((s) => s.lastSavedAt);
   const nextQuarter = useGameStore((s) => s.nextQuarter);
+  const skipAnimation = useGameStore((s) => s.skipAnimation);
+  const animating = useGameStore((s) => s.animating);
+  const ticksRemaining = useGameStore((s) => s.ticksRemaining);
 
   const [tab, setTab] = useState<TabId>("policy");
   const [savesOpen, setSavesOpen] = useState(false);
@@ -107,13 +111,25 @@ export function App() {
           <button type="button" style={HEADER_BTN} onClick={showSetup}>
             new run
           </button>
-          <button
-            type="button"
-            style={HEADER_BTN_PRIMARY}
-            onClick={nextQuarter}
-          >
-            Next Quarter →
-          </button>
+          {animating ? (
+            <button
+              type="button"
+              style={HEADER_BTN_PRIMARY}
+              onClick={skipAnimation}
+            >
+              Skip · week {WEEKS_PER_QUARTER - ticksRemaining + 1}/
+              {WEEKS_PER_QUARTER}
+            </button>
+          ) : (
+            <button
+              type="button"
+              style={HEADER_BTN_PRIMARY}
+              onClick={nextQuarter}
+              disabled={animating}
+            >
+              Next Quarter →
+            </button>
+          )}
         </div>
       </header>
 

@@ -1,4 +1,5 @@
 import type { SimConfig } from "./config";
+import { DT } from "./time";
 
 export type TierId = "t1" | "t2" | "t3" | "t4" | "t5";
 
@@ -105,6 +106,10 @@ export interface TierState {
   defaultRate: number;
   /** Real consumption index (1.0 at run start). */
   consumptionIndex: number;
+  /** Composite stress index: rising debt service + rising defaults + falling
+   * real consumption. 0 ≈ calm, ~0.7+ severe. Feeds the macro financialStress
+   * aggregate. */
+  stress: number;
 }
 
 export function paramsForTier(id: TierId): TierParams {
@@ -117,8 +122,8 @@ export interface HouseholdContext {
   policyRate: number;
   /** Aggregate output gap (used to drive tier income via cyclicality). */
   aggregateOutputGap: number;
-  /** Quarterly trend output growth (e.g. potential / 4). */
-  trendQuarterlyGrowth: number;
+  /** Weekly trend output growth (potential annual / 4 / WEEKS_PER_QUARTER). */
+  trendWeeklyGrowth: number;
   /** Initial policy rate (anchoring the steady-state debt service for stress calc). */
   initialPolicyRate: number;
 }
@@ -161,8 +166,8 @@ export function stepTiers(
     );
 
     const incomeGrowth =
-      context.trendQuarterlyGrowth +
-      params.cyclicality * context.aggregateOutputGap * 0.05;
+      context.trendWeeklyGrowth +
+      params.cyclicality * context.aggregateOutputGap * 0.05 * DT;
     const incomeIndex = Math.max(0.01, tier.incomeIndex * (1 + incomeGrowth));
 
     const dDebtService = debtServiceRatio - tier.debtServiceRatio;
@@ -180,6 +185,13 @@ export function stepTiers(
       Math.min(0.5, params.initialDefaultRate + config.tierDefaultStress * stressDS),
     );
 
+    // Composite stress: same shape the UI used to compute, now stored.
+    // Real consumption change vs run start = consumptionIndex - 1 (initial = 1.0).
+    const stress =
+      Math.max(0, debtServiceRatio - initialDebtServiceRatio) * 80 +
+      Math.max(0, defaultRate - params.initialDefaultRate) * 20 +
+      Math.max(0, 1 - consumptionIndex) * 5;
+
     return {
       id: tier.id,
       incomeIndex,
@@ -187,6 +199,7 @@ export function stepTiers(
       debtServiceRatio,
       defaultRate,
       consumptionIndex,
+      stress,
     };
   });
 }
@@ -197,7 +210,7 @@ export function tierGapContribution(
   newTiers: readonly TierState[],
   prevTiers: readonly TierState[],
   config: SimConfig,
-  trendQuarterlyGrowth: number,
+  trendWeeklyGrowth: number,
 ): number {
   let weighted = 0;
   for (let i = 0; i < newTiers.length; i++) {
@@ -207,7 +220,7 @@ export function tierGapContribution(
     const cGrowth = (cur.consumptionIndex - prev.consumptionIndex) / prev.consumptionIndex;
     weighted += params.incomeShare * cGrowth;
   }
-  return config.tierConsumptionGapElasticity * (weighted - trendQuarterlyGrowth);
+  return config.tierConsumptionGapElasticity * (weighted - trendWeeklyGrowth);
 }
 
 /**

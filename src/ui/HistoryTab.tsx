@@ -34,7 +34,9 @@ export function HistoryTab() {
   const run = useGameStore((s) => s.run);
   if (!run) return null;
   const releases = run.releases;
-  const histByQuarter = new Map(run.history.map((s) => [s.quarter, s]));
+  // Index history by the week each release was published — that's the natural
+  // join key for "what truth corresponds to this release".
+  const histByReleaseWeek = new Map(run.history.map((s) => [s.week, s]));
 
   return (
     <div
@@ -80,11 +82,11 @@ export function HistoryTab() {
             </thead>
             <tbody>
               {[...releases].reverse().map((r) => {
-                const truth = histByQuarter.get(r.quarter);
+                const truth = histByReleaseWeek.get(r.releasedAtWeek);
                 return (
-                  <tr key={r.quarter}>
-                    <td style={TD_LEFT}>{quarterLabel(r.quarter)}</td>
-                    <td style={TD}>{quarterLabel(r.releasedAt)}</td>
+                  <tr key={r.releasedAtWeek}>
+                    <td style={TD_LEFT}>{quarterLabel(r.releasedAtWeek)}</td>
+                    <td style={TD}>{quarterLabel(r.releasedAtWeek)}</td>
                     <td style={TD}>{pct(r.cpi)}</td>
                     <td style={TD}>{pct(r.unemployment)}</td>
                     <td style={TD}>{pct(r.gdpGrowth)}</td>

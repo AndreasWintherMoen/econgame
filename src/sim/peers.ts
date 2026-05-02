@@ -167,6 +167,8 @@ export interface PeerCountry {
   fxVsHome: number;
   /** AR(1) FX shock (latent). */
   fxShock: number;
+  /** Local equity index, 100 at run start (same model as home). */
+  equityIndex: number;
   /** Static structural params (snapshot of profile + GDP share). */
   profile: PeerArchetypeProfile;
 }
@@ -209,6 +211,7 @@ export function generatePeers(rng: RNG, config: SimConfig): PeerCountry[] {
       policyRate,
       fxVsHome,
       fxShock: 0,
+      equityIndex: 100,
       profile: { ...profile, gdpShareVsHome },
     };
   });

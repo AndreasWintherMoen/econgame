@@ -6,12 +6,21 @@ import {
   rollEvent,
   templateById,
 } from "./events";
-import { stepTiers, tierGapContribution } from "./households";
+import { DEFAULT_TIER_PARAMS, stepTiers, tierGapContribution } from "./households";
 import { computeMarkets, longTermNominalRate } from "./markets";
 import { sampleNormal } from "./normal";
 import { computeHomeTrade, stepPeer } from "./peerStep";
 import type { RNG } from "./rng";
 import { DEFAULT_SECTOR_PARAMS, type SectorParams } from "./sectors";
+import {
+  DT,
+  WEEKS_PER_QUARTER,
+  arPersistWeekly,
+  arSigmaWeekly,
+  isQuarterStart,
+  noiseSigmaWeekly,
+  partialAlphaWeekly,
+} from "./time";
 import { NEUTRAL_MODIFIERS, type ChairModifiers } from "./traits";
 import type {
   Decisions,
@@ -43,9 +52,6 @@ function macroprudentialModifier(
 ): number {
   const capAdj = config.capitalRatioReference / Math.max(1e-6, decisions.capitalRatioMin);
   if (!p.housingLtvAffected) return capAdj * mods.creditGrowthMultiplier;
-  // For housing: scale the *deviation* of the LTV cap from reference by the
-  // chair's ltvEffectMultiplier, so a Sectoral Specialist gets 2× the targeting
-  // power and a Bank-Friendly chair gets 0.7× of it.
   const ltvDeviation = decisions.housingLtvCap / Math.max(1e-6, config.housingLtvReference) - 1;
   const scaledLtv = 1 + ltvDeviation * mods.ltvEffectMultiplier;
   return capAdj * scaledLtv * mods.creditGrowthMultiplier;
@@ -59,56 +65,67 @@ export function step(
   mods: ChairModifiers = NEUTRAL_MODIFIERS,
 ): StepResult {
   const events: QuarterEvent[] = [];
-  const newQuarter = prev.quarter + 1;
+  const newWeek = prev.week + 1;
+  // We're starting a new quarter when the previous tick sat exactly on a
+  // quarter boundary (weeks 0, 13, 26, ...). Decision-change events and the
+  // guidance announcement are emitted only on this first tick.
+  const firstTickOfQuarter = isQuarterStart(prev.week);
 
-  // 1. Apply decisions
+  // 1. Apply decisions. Rates are constant within a quarter, so the
+  //    decision-change events fire automatically only on the first tick when
+  //    prev still carries the old values.
   const policyRate = decisions.policyRate;
   const discountRate = decisions.discountRate;
   const reserveRatio = decisions.reserveRatio;
-  const cbBalanceSheet = Math.max(0, prev.cbBalanceSheet + decisions.qeQuarterly);
+  // QE is distributed evenly across the 13 weeks of the quarter.
+  const cbBalanceSheet = Math.max(
+    0,
+    prev.cbBalanceSheet + decisions.qeQuarterly * DT,
+  );
 
-  if (policyRate !== prev.policyRate) {
-    events.push({
-      quarter: newQuarter,
-      kind: "decision",
-      text: `${fmtBp(policyRate - prev.policyRate)} policy rate → ${fmtPct(policyRate)}`,
-    });
-  }
-  if (discountRate !== prev.discountRate) {
-    events.push({
-      quarter: newQuarter,
-      kind: "decision",
-      text: `${fmtBp(discountRate - prev.discountRate)} discount rate → ${fmtPct(discountRate)}`,
-    });
-  }
-  if (reserveRatio !== prev.reserveRatio) {
-    events.push({
-      quarter: newQuarter,
-      kind: "decision",
-      text: `Reserve ratio ${fmtPct(prev.reserveRatio, 1)} → ${fmtPct(reserveRatio, 1)}`,
-    });
-  }
-  if (decisions.qeQuarterly !== 0) {
-    const verb = decisions.qeQuarterly > 0 ? "QE" : "QT";
-    events.push({
-      quarter: newQuarter,
-      kind: "decision",
-      text: `${verb} ${Math.abs(decisions.qeQuarterly).toFixed(1)} units · balance sheet → ${cbBalanceSheet.toFixed(1)}`,
-    });
-  }
-  if (decisions.housingLtvCap !== prev.housingLtvCap) {
-    events.push({
-      quarter: newQuarter,
-      kind: "decision",
-      text: `Housing LTV cap ${fmtPct(prev.housingLtvCap, 0)} → ${fmtPct(decisions.housingLtvCap, 0)}`,
-    });
-  }
-  if (decisions.capitalRatioMin !== prev.capitalRatioMin) {
-    events.push({
-      quarter: newQuarter,
-      kind: "decision",
-      text: `Capital ratio min ${fmtPct(prev.capitalRatioMin, 1)} → ${fmtPct(decisions.capitalRatioMin, 1)}`,
-    });
+  if (firstTickOfQuarter) {
+    if (policyRate !== prev.policyRate) {
+      events.push({
+        week: newWeek,
+        kind: "decision",
+        text: `${fmtBp(policyRate - prev.policyRate)} policy rate → ${fmtPct(policyRate)}`,
+      });
+    }
+    if (discountRate !== prev.discountRate) {
+      events.push({
+        week: newWeek,
+        kind: "decision",
+        text: `${fmtBp(discountRate - prev.discountRate)} discount rate → ${fmtPct(discountRate)}`,
+      });
+    }
+    if (reserveRatio !== prev.reserveRatio) {
+      events.push({
+        week: newWeek,
+        kind: "decision",
+        text: `Reserve ratio ${fmtPct(prev.reserveRatio, 1)} → ${fmtPct(reserveRatio, 1)}`,
+      });
+    }
+    if (decisions.qeQuarterly !== prev.qeFlowQuarterly) {
+      const text =
+        decisions.qeQuarterly === 0
+          ? `Open-market ops halted (was ${prev.qeFlowQuarterly > 0 ? "QE" : "QT"} ${Math.abs(prev.qeFlowQuarterly).toFixed(1)}/q)`
+          : `${decisions.qeQuarterly > 0 ? "QE" : "QT"} set to ${Math.abs(decisions.qeQuarterly).toFixed(1)} units/q`;
+      events.push({ week: newWeek, kind: "decision", text });
+    }
+    if (decisions.housingLtvCap !== prev.housingLtvCap) {
+      events.push({
+        week: newWeek,
+        kind: "decision",
+        text: `Housing LTV cap ${fmtPct(prev.housingLtvCap, 0)} → ${fmtPct(decisions.housingLtvCap, 0)}`,
+      });
+    }
+    if (decisions.capitalRatioMin !== prev.capitalRatioMin) {
+      events.push({
+        week: newWeek,
+        kind: "decision",
+        text: `Capital ratio min ${fmtPct(prev.capitalRatioMin, 1)} → ${fmtPct(decisions.capitalRatioMin, 1)}`,
+      });
+    }
   }
 
   // 2. Forward guidance bookkeeping
@@ -116,66 +133,87 @@ export function step(
   let credibility = prev.credibility;
   const announcedNew =
     decisions.guidance !== null && decisions.guidance !== prev.guidance;
-  if (announcedNew && decisions.guidance) {
+  if (announcedNew && decisions.guidance && firstTickOfQuarter) {
     if (prev.guidance && !prev.guidance.evaluated) {
       credibility = Math.max(0, credibility - config.guidanceMissPenalty);
       events.push({
-        quarter: newQuarter,
+        week: newWeek,
         kind: "decision",
         text: `Forward guidance superseded — credibility −${(config.guidanceMissPenalty * 100).toFixed(0)} pp`,
       });
     }
     guidance = {
-      announcedAt: newQuarter,
+      announcedAtWeek: newWeek,
       horizonQuarters: decisions.guidance.horizonQuarters,
       targetRate: decisions.guidance.targetRate,
       evaluated: false,
     };
     events.push({
-      quarter: newQuarter,
+      week: newWeek,
       kind: "decision",
       text: `Forward guidance: ${fmtPct(guidance.targetRate)} in ${guidance.horizonQuarters}q`,
     });
   }
 
-  // 3. Events: cull expired, roll new, aggregate effects for this quarter
-  const survivingEvents = cullExpired(prev.activeEvents, newQuarter);
+  // 3. Events: cull expired, roll new, aggregate effects for this tick
+  const survivingEvents = cullExpired(prev.activeEvents, newWeek);
   const newEvent = rollEvent(
     rng,
     prev.peers,
-    newQuarter,
+    newWeek,
     config.eventTriggerMultiplier,
   );
-  const activeEvents: readonly ActiveEvent[] =
-    newEvent && newEvent.durationQuarters > 0
-      ? [...survivingEvents, newEvent]
-      : survivingEvents;
+  const activeEvents: readonly ActiveEvent[] = newEvent
+    ? [...survivingEvents, newEvent]
+    : survivingEvents;
   if (newEvent) {
     const tmpl = templateById(newEvent.templateId);
     events.push({
-      quarter: newQuarter,
+      week: newWeek,
       kind: "shock",
       text: `${tmpl?.name ?? "Event"}: ${newEvent.flavorText}`,
     });
   }
   const evHome = aggregateHomeEffects(survivingEvents, newEvent);
 
-  // 4. Background shocks (now reduced, since events are the main story driver)
+  // 4. Background shocks. AR(1) processes use weekly-scaled persistence and
+  //    innovation; pure noise scales as σ × √dt.
   const commonDemandShock =
-    sampleNormal(rng, 0, config.demandShockSigma) + evHome.demandShock;
+    sampleNormal(rng, 0, noiseSigmaWeekly(config.demandShockSigma)) +
+    evHome.demandShock;
   const commonSupplyShock =
-    sampleNormal(rng, 0, config.supplyShockSigma) + evHome.supplyShock;
-  const tpInnovation = sampleNormal(rng, 0, config.tpShockSigma);
+    sampleNormal(rng, 0, noiseSigmaWeekly(config.supplyShockSigma)) +
+    evHome.supplyShock;
+
+  const tpInnovation = sampleNormal(
+    rng,
+    0,
+    arSigmaWeekly(config.tpShockSigma, config.tpShockPersistence),
+  );
   const tpShock =
-    config.tpShockPersistence * prev.tpShock +
+    arPersistWeekly(config.tpShockPersistence) * prev.tpShock +
     tpInnovation +
     evHome.termPremiumDelta;
-  const levelInnovation = sampleNormal(rng, 0, config.levelShockSigma);
+
+  const levelInnovation = sampleNormal(
+    rng,
+    0,
+    arSigmaWeekly(config.levelShockSigma, config.levelShockPersistence),
+  );
   const levelShock =
-    config.levelShockPersistence * prev.levelShock + levelInnovation;
-  const commodityInnovation = sampleNormal(rng, 0, config.commodityShockSigma);
+    arPersistWeekly(config.levelShockPersistence) * prev.levelShock +
+    levelInnovation;
+
+  const commodityInnovation = sampleNormal(
+    rng,
+    0,
+    arSigmaWeekly(
+      config.commodityShockSigma,
+      config.commodityShockPersistence,
+    ),
+  );
   const commodityShock =
-    config.commodityShockPersistence * prev.commodityShock +
+    arPersistWeekly(config.commodityShockPersistence) * prev.commodityShock +
     commodityInnovation +
     evHome.commodityShock;
 
@@ -187,26 +225,29 @@ export function step(
         policyRate: prev.policyRate,
         inflationExpected: prev.inflationExpected,
         commodityShock,
+        firstTickOfQuarter,
       },
       rng,
       config,
       {
         activeEvents: survivingEvents,
         newEvent,
-        currentQuarter: newQuarter,
+        currentWeek: newWeek,
       },
     ),
   );
 
-  // 3c. FX intervention + trade-weighted FX index
+  // 3c. FX intervention + trade-weighted FX index. Intervention is a quarterly
+  //     amount; spread its effect across 13 weeks.
   const fxInterventionEffect =
     decisions.fxIntervention *
     config.fxInterventionElasticity *
-    mods.fxInterventionMultiplier;
-  if (decisions.fxIntervention !== 0) {
+    mods.fxInterventionMultiplier *
+    DT;
+  if (decisions.fxIntervention !== 0 && firstTickOfQuarter) {
     const verb = decisions.fxIntervention > 0 ? "Sell home" : "Buy home";
     events.push({
-      quarter: newQuarter,
+      week: newWeek,
       kind: "decision",
       text: `FX intervention: ${verb} ${Math.abs(decisions.fxIntervention).toFixed(1)} units`,
     });
@@ -217,7 +258,6 @@ export function step(
     fxInterventionEffect,
     config,
   );
-  // Apply event trigger effect on home FX index (multiplicative)
   const fxIndex = trade.fxIndex * evHome.homeFxIndexMultiplier;
 
   // 4. Effective real rate
@@ -242,16 +282,23 @@ export function step(
     (discountRate - policyRate - config.defaultDiscountSpread);
   const reservesEffect =
     config.reservesDampening * (reserveRatio - config.reservesNeutral);
-  const effectiveRealRate = blendedReal + discountSpreadEffect + reservesEffect;
+  // Use prev.financialStress so the spread reflects last week's stress (avoids
+  // same-tick circularity with the stress that will be computed below).
+  const stressSpread = config.financialStressToSpread * prev.financialStress;
+  const effectiveRealRate =
+    blendedReal + discountSpreadEffect + reservesEffect + stressSpread;
   const realRateGap = effectiveRealRate - config.neutralRealRate;
 
   const newBuffer = [...prev.realRateGapBuffer.slice(1), realRateGap];
   const laggedRealRateGap = prev.realRateGapBuffer[0] ?? 0;
 
-  // 5. Sectoral evolution
-  const alphaPi =
+  // 5. Sectoral evolution. Persistence runs at ρ^dt; the rate-sensitivity,
+  //    Phillips-slope and credit-elasticity coefficients are flow rates and get
+  //    scaled by dt.
+  const alphaPiQuarterly =
     config.pcExpectationsBase +
     config.pcExpectationsCredibilityWeight * prev.credibility;
+  const alphaPi = partialAlphaWeekly(alphaPiQuarterly);
 
   const newSectors: SectorState[] = DEFAULT_SECTOR_PARAMS.map((p, i) => {
     const prevSector = prev.sectors[i] ?? {
@@ -261,23 +308,24 @@ export function step(
       leverage: p.initialLeverage,
       creditGrowth: 0,
       employmentShare: p.initialEmploymentShare,
+      stress: 0,
     };
 
     const sectorDemand = sampleNormal(
       rng,
       0,
-      p.demandShockSigma * config.sectorShockMultiplier,
+      noiseSigmaWeekly(p.demandShockSigma * config.sectorShockMultiplier),
     );
     const sectorSupply = sampleNormal(
       rng,
       0,
-      p.supplyShockSigma * config.sectorShockMultiplier,
+      noiseSigmaWeekly(p.supplyShockSigma * config.sectorShockMultiplier),
     );
     const evSectorShock = evHome.sectorShocks.get(p.id);
 
     const newSectorGap =
-      p.persistence * prevSector.outputGap -
-      p.rateSensitivity * laggedRealRateGap +
+      arPersistWeekly(p.persistence) * prevSector.outputGap -
+      p.rateSensitivity * DT * laggedRealRateGap +
       p.commonDemandLoading * commonDemandShock +
       sectorDemand +
       (evSectorShock?.demand ?? 0);
@@ -285,34 +333,42 @@ export function step(
     const newSectorInflation =
       alphaPi * prev.inflationExpected +
       (1 - alphaPi) * prevSector.inflation +
-      p.pcSlope * mods.pcSlopeMultiplier * prevSector.outputGap +
-      p.commonDemandLoading * 0 + // (no extra coupling for inflation)
+      p.pcSlope * mods.pcSlopeMultiplier * DT * prevSector.outputGap +
       commonSupplyShock +
       sectorSupply +
       (evSectorShock?.supply ?? 0);
 
     const macropruModifier = macroprudentialModifier(p, decisions, config, mods);
+    // Per-week credit growth: rate-driven flow + structural trend (~0.5%/q).
     const baseCreditGrowth =
-      p.creditElasticityToRate * (-laggedRealRateGap) +
-      0.005; // structural credit growth ≈ trend output growth (2%/yr)
+      (p.creditElasticityToRate * (-laggedRealRateGap) + 0.005) * DT;
     const creditGrowth =
       baseCreditGrowth * macropruModifier * evHome.creditGrowthMultiplier;
 
-    const trendQuarterly = config.potentialGrowthAnnual / 4;
+    const trendWeekly = (config.potentialGrowthAnnual / 4) * DT;
     const newLeverage = Math.max(
       0.05,
-      Math.min(15, prevSector.leverage * (1 + creditGrowth - trendQuarterly)),
+      Math.min(15, prevSector.leverage * (1 + creditGrowth - trendWeekly)),
     );
+
+    const clampedGap = Math.max(-0.80, Math.min(0.50, newSectorGap));
+    const dLeverage = (newLeverage - p.initialLeverage) / p.initialLeverage;
+    // Preserve the SectorsTab "× 4" annualisation convention so visual cutoffs
+    // (calm/elevated/hot) remain unchanged after lifting the formula.
+    const annualizedCG = creditGrowth * 4;
+    const stress =
+      Math.max(0, -clampedGap) * 8 +
+      Math.max(0, dLeverage) * 1.5 +
+      Math.max(0, annualizedCG - 0.05) * 4;
 
     return {
       id: p.id,
-      // Sectoral output gaps can be deeper than aggregate (one sector can
-      // collapse without dragging the whole economy). Bound to [-80%, +50%].
-      outputGap: Math.max(-0.80, Math.min(0.50, newSectorGap)),
+      outputGap: clampedGap,
       inflation: Math.max(-0.50, Math.min(0.50, newSectorInflation)),
       leverage: newLeverage,
       creditGrowth,
       employmentShare: prevSector.employmentShare,
+      stress,
     };
   });
 
@@ -321,21 +377,17 @@ export function step(
     const w = DEFAULT_SECTOR_PARAMS[i]!.outputWeight;
     return acc + w * s.outputGap;
   }, 0);
-  // Provisional aggregate gap (for tier income-cycle feedback).
-  // Bound aggregate to [-50%, +30%] — beyond this is "depression" / "boom" in
-  // game terms; further extreme values are nonphysical.
-  const trendQuarterly = config.potentialGrowthAnnual / 4;
+  const trendWeekly = (config.potentialGrowthAnnual / 4) * DT;
   const provisionalGap = Math.max(
     -0.50,
     Math.min(0.30, sectoralGap + trade.netExportsContribution),
   );
-  // 6b. Heterogeneous-household tier dynamics (input: provisional gap, current rate)
   const newTiers = stepTiers(
     prev.tiers,
     {
       policyRate,
       aggregateOutputGap: provisionalGap,
-      trendQuarterlyGrowth: trendQuarterly,
+      trendWeeklyGrowth: trendWeekly,
       initialPolicyRate: config.initialPolicyRate,
     },
     config,
@@ -344,10 +396,8 @@ export function step(
     newTiers,
     prev.tiers,
     config,
-    trendQuarterly,
+    trendWeekly,
   );
-  // Final aggregate gap: sectors + trade + tier consumption channel.
-  // Re-clamp after tier contribution.
   const outputGap = Math.max(
     -0.50,
     Math.min(0.30, provisionalGap + tierContribution),
@@ -358,7 +408,43 @@ export function step(
   }, 0);
   const inflation = Math.max(-0.50, Math.min(0.50, aggInflation));
 
-  // 7. Inflation expectations
+  // 6b. Financial stress aggregate. Decays each week; spikes on big monetary
+  //     moves and on weighted micro-stress. Already feeds back into next tick's
+  //     effectiveRealRate via stressSpread (above), using prev.financialStress.
+  const sectorStressAvg = newSectors.reduce((acc, s, i) => {
+    const w = DEFAULT_SECTOR_PARAMS[i]!.outputWeight;
+    return acc + w * s.stress;
+  }, 0);
+  const householdStressAvg = newTiers.reduce((acc, t, i) => {
+    const params = DEFAULT_TIER_PARAMS[i]!;
+    return acc + params.incomeShare * t.stress;
+  }, 0);
+  const reserveDelta = Math.abs(reserveRatio - prev.reserveRatio);
+  const discountSpreadDelta = Math.abs(
+    discountRate - policyRate - (prev.discountRate - prev.policyRate),
+  );
+  const reserveExcess = Math.max(
+    0,
+    reserveDelta - config.financialStressSmallMoveThreshold,
+  );
+  const discountExcess = Math.max(
+    0,
+    discountSpreadDelta - config.financialStressSmallMoveThreshold,
+  );
+  const policyShockPulse =
+    config.financialStressReserveSensitivity * reserveExcess * reserveExcess +
+    config.financialStressDiscountSensitivity *
+      discountExcess *
+      discountExcess;
+  const financialStress = Math.max(
+    0,
+    config.financialStressDecay * prev.financialStress +
+      config.financialStressSectorWeight * sectorStressAvg +
+      config.financialStressHouseholdWeight * householdStressAvg +
+      policyShockPulse,
+  );
+
+  // 7. Inflation expectations (level — no flow scaling needed)
   const inflationExpected = Math.max(
     -0.50,
     Math.min(
@@ -368,33 +454,34 @@ export function step(
     ),
   );
 
-  // 8. Credibility (inflation-deviation based)
+  // 8. Credibility — partial-update rate scaled to weekly cadence.
   const deviation = Math.abs(inflation - prev.inflationTarget);
   const targetCred = Math.max(
     0,
     1 - config.credibilityDeviationScale * deviation,
   );
-  // Adjust speed grows with deviation magnitude — small misses decay slowly,
-  // big misses crater credibility quickly.
-  const baseSpeed =
+  const baseSpeedQuarterly =
     config.credibilityAdjustSpeed +
     config.credibilityDecayDeviationCoef * deviation;
-  const adjustSpeed = Math.min(0.9, baseSpeed * mods.credibilityDecayMultiplier);
-  credibility =
-    (1 - adjustSpeed) * credibility + adjustSpeed * targetCred;
-  // Event trigger credibility delta (one-shot)
+  const adjustSpeed = Math.min(
+    0.9,
+    partialAlphaWeekly(baseSpeedQuarterly) * mods.credibilityDecayMultiplier,
+  );
+  credibility = (1 - adjustSpeed) * credibility + adjustSpeed * targetCred;
+  // Event trigger credibility delta (one-shot — not scaled)
   credibility = Math.max(0, Math.min(1, credibility + evHome.credibilityDelta));
 
-  // 9. Forward guidance evaluation at horizon
+  // 9. Forward guidance evaluation at horizon (in weeks now)
   if (guidance && !guidance.evaluated) {
-    const horizonQuarter = guidance.announcedAt + guidance.horizonQuarters;
-    if (newQuarter >= horizonQuarter) {
+    const horizonWeek =
+      guidance.announcedAtWeek + guidance.horizonQuarters * WEEKS_PER_QUARTER;
+    if (newWeek >= horizonWeek) {
       const dev = Math.abs(policyRate - guidance.targetRate);
       if (dev <= config.guidanceHitBand) {
         const bonus = config.guidanceHitBonus * mods.guidanceHitBonusMultiplier;
         credibility = Math.min(1, credibility + bonus);
         events.push({
-          quarter: newQuarter,
+          week: newWeek,
           kind: "milestone",
           text: `Guidance hit: ${fmtPct(guidance.targetRate)} target, ${fmtPct(policyRate)} actual. Credibility +${(bonus * 100).toFixed(0)} pp.`,
         });
@@ -404,7 +491,7 @@ export function step(
           config.guidanceMissPenalty * scale * mods.guidanceMissPenaltyMultiplier;
         credibility = Math.max(0, credibility - penalty);
         events.push({
-          quarter: newQuarter,
+          week: newWeek,
           kind: "milestone",
           text: `Guidance miss: ${fmtPct(guidance.targetRate)} target, ${fmtPct(policyRate)} actual. Credibility −${(penalty * 100).toFixed(1)} pp.`,
         });
@@ -413,20 +500,20 @@ export function step(
     }
   }
 
-  // 10. Other macro updates
+  // 10. Other macro updates — potential GDP grows weekly at the dt-scaled rate.
   const potentialGDP =
-    prev.potentialGDP * (1 + config.potentialGrowthAnnual / 4);
+    prev.potentialGDP * (1 + (config.potentialGrowthAnnual / 4) * DT);
   const realGDP = potentialGDP * (1 + outputGap);
-  const unemployment =
-    prev.naturalUnemployment - config.okunCoef * outputGap;
+  const unemployment = prev.naturalUnemployment - config.okunCoef * outputGap;
 
   // 11. Markets
   const newStateForMarkets: MacroState = {
-    quarter: newQuarter,
+    week: newWeek,
     policyRate,
     discountRate,
     reserveRatio,
     cbBalanceSheet,
+    qeFlowQuarterly: decisions.qeQuarterly,
     housingLtvCap: decisions.housingLtvCap,
     capitalRatioMin: decisions.capitalRatioMin,
     inflation,
@@ -448,6 +535,7 @@ export function step(
     commodityShock,
     tiers: newTiers,
     activeEvents,
+    financialStress,
     markets: prev.markets,
   };
   const marketsBase = computeMarkets(
@@ -458,7 +546,6 @@ export function step(
     config,
     mods,
   );
-  // Apply event trigger effect on equity index (one-time multiplicative jump)
   const markets = {
     ...marketsBase,
     equityIndex: Math.max(

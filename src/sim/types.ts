@@ -6,7 +6,7 @@ import type { RNG } from "./rng";
 import type { SectorId } from "./sectors";
 
 export interface ForwardGuidance {
-  announcedAt: number;
+  announcedAtWeek: number;
   horizonQuarters: number;
   targetRate: number;
   evaluated: boolean;
@@ -29,18 +29,25 @@ export interface SectorState {
   inflation: number;
   /** Sector-specific leverage (debt / output). */
   leverage: number;
-  /** QoQ credit growth, after macroprudential modifiers. */
+  /** Per-week credit growth, after macroprudential modifiers. */
   creditGrowth: number;
   /** Static employment share (Phase 4 doesn't reallocate workers across sectors). */
   employmentShare: number;
+  /** Composite stress index: negative gap + leverage build + hot credit growth.
+   * 0 ≈ calm, ~0.7+ severe. Feeds the macro financialStress aggregate. */
+  stress: number;
 }
 
 export interface MacroState {
-  quarter: number;
+  /** Weeks since week 0. There are 13 weeks per quarter. */
+  week: number;
   policyRate: number;
   discountRate: number;
   reserveRatio: number;
   cbBalanceSheet: number;
+  /** Sticky CB open-market stance: signed flow added to the balance sheet each
+   * quarter until the player changes it. >0 = QE, <0 = QT, 0 = neutral. */
+  qeFlowQuarterly: number;
   housingLtvCap: number;
   capitalRatioMin: number;
   inflation: number;
@@ -67,14 +74,19 @@ export interface MacroState {
   commodityShock: number;
   /** Five income tiers (quintiles) representing heterogeneous households. */
   tiers: readonly TierState[];
-  /** Currently-running world events (their effects apply each quarter). */
+  /** Currently-running world events (their effects apply each tick). */
   activeEvents: readonly ActiveEvent[];
+  /** Aggregate financial-stress index. Decays each week; spikes on big reserve
+   * or discount-spread moves and on weighted sector/household stress. Feeds
+   * back into effectiveRealRate as a credit spread. */
+  financialStress: number;
 }
 
 export interface Decisions {
   policyRate: number;
   discountRate: number;
   reserveRatio: number;
+  /** Total QE/QT amount for the quarter; distributed evenly across weeks. */
   qeQuarterly: number;
   guidance: ForwardGuidance | null;
   /** Housing LTV cap, fraction (0.80 default). Lower = tighter; targets housing only. */
@@ -86,8 +98,10 @@ export interface Decisions {
 }
 
 export interface PublishedStats {
+  /** Quarter index this release describes. */
   quarter: number;
-  releasedAt: number;
+  /** Week the release was published (typically first week of the next quarter). */
+  releasedAtWeek: number;
   cpi: number;
   gdpGrowth: number;
   unemployment: number;
@@ -96,7 +110,8 @@ export interface PublishedStats {
 export type EventKind = "decision" | "shock" | "release" | "milestone";
 
 export interface QuarterEvent {
-  quarter: number;
+  /** Week the event was logged. */
+  week: number;
   kind: EventKind;
   text: string;
 }

@@ -1,7 +1,7 @@
-// World-event system. Per quarter, with probability EVENT_PER_QUARTER_PROB,
+// World-event system. Per week, with probability EVENT_PER_QUARTER_PROB / 13,
 // one event template is chosen (weighted) and one of its tiers is rolled.
 // Events apply trigger effects once at the moment they fire, and
-// per-quarter effects each quarter they are active. One-shot events have
+// per-tick effects each week they are active. One-shot events have
 // durationQuarters = 0 and only fire trigger effects.
 //
 // Effects are hidden from the player; only the flavor text is shown. The
@@ -11,6 +11,7 @@
 import type { PeerCountry } from "./peers";
 import type { RNG } from "./rng";
 import type { SectorId } from "./sectors";
+import { DT, WEEKS_PER_QUARTER } from "./time";
 
 export type EventTier = 1 | 2 | 3;
 
@@ -52,6 +53,8 @@ export interface PeerTriggerEffects {
   inflationShock?: number;
   /** Multiplicative on peer.fxVsHome (e.g. 0.92 = peer currency drops 8%). */
   fxVsHomeMultiplier?: number;
+  /** Multiplicative on peer.equityIndex (e.g. 0.78 = stock market drops 22%). */
+  equityShockMultiplier?: number;
 }
 
 export interface PeerPerQuarterEffects {
@@ -68,8 +71,17 @@ export interface EventTierSpec {
   flavorText: string;
   trigger?: EventTriggerEffects;
   perQuarter?: EventPerQuarterEffects;
-  /** Number of peers to randomly target (0 = none). */
+  /** Number of peers to randomly target (0 = none). Ignored when globalScope. */
   peerTargetCount?: number;
+  /** When true, the event hits every peer (used for genuinely global events
+   * like pandemics or worldwide market crashes). Overrides peerTargetCount. */
+  globalScope?: boolean;
+  /** When true, the event has a 50% chance of being hosted by a single peer
+   * instead of home (with peer chosen weighted by GDP share). On peer-host,
+   * home `trigger`/`perQuarter` are skipped; only peerTrigger/peerPerQuarter
+   * apply, to that one peer. Use for events that are equally plausible
+   * anywhere (bank failures, bubble pops, regional crises). */
+  peerCanHost?: boolean;
   peerTrigger?: PeerTriggerEffects;
   peerPerQuarter?: PeerPerQuarterEffects;
 }
@@ -85,14 +97,23 @@ export interface EventTemplate {
 export interface ActiveEvent {
   templateId: string;
   tier: EventTier;
-  startQuarter: number;
-  durationQuarters: number;
+  startWeek: number;
+  durationWeeks: number;
   flavorText: string;
   /** Peer IDs targeted by this event (e.g. ["peer-1", "peer-3"]). Empty for home-only. */
   peerTargets: readonly string[];
+  /** Where the event happened: "home" (affects home, may spill to peers via
+   * globalScope or peerTargetCount) or "peer" (a single peer is the locus —
+   * home effects are skipped, only the peer in peerTargets is affected). */
+  hostKind: "home" | "peer";
+  /** Sampled at roll time; scales every numeric effect of this event. Sampled
+   * around 1.0 so a "tier-3 pandemic" can land mild or severe — and likewise
+   * its duration. Lets repeats of the same template feel different. */
+  severity: number;
 }
 
-export const EVENT_PER_QUARTER_PROB = 0.10;
+export const EVENT_PER_QUARTER_PROB = 0.20;
+export const EVENT_PER_WEEK_PROB = EVENT_PER_QUARTER_PROB / WEEKS_PER_QUARTER;
 
 // =============================================================================
 // Catalog
@@ -111,7 +132,11 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         durationQuarters: 0,
         flavorText:
           "Mid-tier regional bank fails; depositors insured and contagion contained.",
+        peerCanHost: true,
         trigger: {
+          equityShockMultiplier: 0.985,
+        },
+        peerTrigger: {
           equityShockMultiplier: 0.985,
         },
       },
@@ -121,6 +146,7 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         durationQuarters: 4,
         flavorText:
           "Major commercial bank collapses overnight; counterparties scramble.",
+        peerCanHost: true,
         trigger: {
           equityShockMultiplier: 0.94,
           credibilityDelta: -0.015,
@@ -129,6 +155,12 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
           creditGrowthMultiplier: 0.85,
           demandShock: -0.002,
         },
+        peerTrigger: {
+          equityShockMultiplier: 0.94,
+        },
+        peerPerQuarter: {
+          outputGapShock: -0.002,
+        },
       },
       {
         tier: 3,
@@ -136,14 +168,21 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         durationQuarters: 10,
         flavorText:
           "Systemic banking crisis: multiple lenders fail amid revelations of widespread fraud and interconnected exposures.",
+        peerCanHost: true,
         trigger: {
-          equityShockMultiplier: 0.82,
-          credibilityDelta: -0.03,
-          termPremiumDelta: 0.005,
+          equityShockMultiplier: 0.70,
+          credibilityDelta: -0.04,
+          termPremiumDelta: 0.008,
         },
         perQuarter: {
-          creditGrowthMultiplier: 0.55,
-          demandShock: -0.005,
+          creditGrowthMultiplier: 0.45,
+          demandShock: -0.008,
+        },
+        peerTrigger: {
+          equityShockMultiplier: 0.70,
+        },
+        peerPerQuarter: {
+          outputGapShock: -0.008,
         },
       },
     ],
@@ -188,19 +227,20 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         flavorText:
           "Major export terminals attacked in oil-producing region; global supplies disrupted.",
         trigger: {
-          equityShockMultiplier: 0.96,
-          termPremiumDelta: 0.005,
+          equityShockMultiplier: 0.92,
+          termPremiumDelta: 0.008,
         },
         perQuarter: {
-          commodityShock: 0.020,
-          supplyShock: 0.005,
-          sectorShocks: { energy: { supply: 0.010 } },
+          commodityShock: 0.035,
+          supplyShock: 0.008,
+          sectorShocks: { energy: { supply: 0.018 } },
         },
       },
     ],
   },
 
-  // 3. Pandemic — only T2/T3 (small outbreaks are noise)
+  // 3. Pandemic — only T2/T3 (small outbreaks are noise). Globally scoped:
+  //    every peer is hit alongside home, mirroring real-world synchronisation.
   {
     id: "pandemic",
     name: "Pandemic",
@@ -212,6 +252,7 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         durationQuarters: 6,
         flavorText:
           "Regional pandemic outbreak forces partial lockdowns across multiple cities.",
+        globalScope: true,
         trigger: {
           equityShockMultiplier: 0.92,
           credibilityDelta: -0.01,
@@ -224,6 +265,13 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
             healthcare: { demand: 0.005 },
           },
         },
+        peerTrigger: {
+          equityShockMultiplier: 0.92,
+        },
+        peerPerQuarter: {
+          outputGapShock: -0.008,
+          inflationShock: 0.003,
+        },
       },
       {
         tier: 3,
@@ -231,19 +279,27 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         durationQuarters: 12,
         flavorText:
           "Global pandemic declared; broad lockdowns and supply-chain disruptions across all sectors.",
+        globalScope: true,
         trigger: {
-          equityShockMultiplier: 0.78,
-          credibilityDelta: -0.02,
-          homeFxIndexMultiplier: 1.04,
+          equityShockMultiplier: 0.65,
+          credibilityDelta: -0.03,
+          homeFxIndexMultiplier: 1.06,
         },
         perQuarter: {
-          demandShock: -0.013,
-          supplyShock: 0.005,
-          creditGrowthMultiplier: 0.85,
+          demandShock: -0.022,
+          supplyShock: 0.008,
+          creditGrowthMultiplier: 0.70,
           sectorShocks: {
-            retail: { demand: -0.014 },
-            healthcare: { demand: 0.008 },
+            retail: { demand: -0.024 },
+            healthcare: { demand: 0.012 },
           },
+        },
+        peerTrigger: {
+          equityShockMultiplier: 0.65,
+        },
+        peerPerQuarter: {
+          outputGapShock: -0.022,
+          inflationShock: 0.008,
         },
       },
     ],
@@ -261,11 +317,18 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         durationQuarters: 2,
         flavorText:
           "Speculative niche corrects sharply; broader market shrugs it off.",
+        peerCanHost: true,
         trigger: {
           equityShockMultiplier: 0.97,
         },
         perQuarter: {
           demandShock: -0.001,
+        },
+        peerTrigger: {
+          equityShockMultiplier: 0.97,
+        },
+        peerPerQuarter: {
+          outputGapShock: -0.001,
         },
       },
       {
@@ -274,6 +337,7 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         durationQuarters: 6,
         flavorText:
           "Tech valuations correct; IPO pipeline shuts and venture capital retreats.",
+        peerCanHost: true,
         trigger: {
           equityShockMultiplier: 0.88,
         },
@@ -284,6 +348,12 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
             finance: { demand: -0.005 },
           },
         },
+        peerTrigger: {
+          equityShockMultiplier: 0.88,
+        },
+        peerPerQuarter: {
+          outputGapShock: -0.004,
+        },
       },
       {
         tier: 3,
@@ -291,17 +361,24 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         durationQuarters: 10,
         flavorText:
           "Housing bubble bursts; mortgage delinquencies surge and homebuilders halt construction.",
+        peerCanHost: true,
         trigger: {
-          equityShockMultiplier: 0.85,
-          credibilityDelta: -0.01,
+          equityShockMultiplier: 0.70,
+          credibilityDelta: -0.02,
         },
         perQuarter: {
-          demandShock: -0.008,
-          creditGrowthMultiplier: 0.7,
+          demandShock: -0.013,
+          creditGrowthMultiplier: 0.55,
           sectorShocks: {
-            housing: { demand: -0.020 },
-            finance: { demand: -0.008 },
+            housing: { demand: -0.030 },
+            finance: { demand: -0.014 },
           },
+        },
+        peerTrigger: {
+          equityShockMultiplier: 0.70,
+        },
+        peerPerQuarter: {
+          outputGapShock: -0.013,
         },
       },
     ],
@@ -697,14 +774,14 @@ function pickWeighted<T extends { weight?: number; baseWeight?: number }>(
   return items[items.length - 1] ?? null;
 }
 
-/** Roll a new event for this quarter. Returns null if no event fires. */
+/** Roll a new event for this week. Returns null if no event fires. */
 export function rollEvent(
   rng: RNG,
   peers: readonly PeerCountry[],
-  currentQuarter: number,
+  currentWeek: number,
   triggerMultiplier = 1,
 ): ActiveEvent | null {
-  if (rng.next() >= EVENT_PER_QUARTER_PROB * triggerMultiplier) return null;
+  if (rng.next() >= EVENT_PER_WEEK_PROB * triggerMultiplier) return null;
 
   const template = pickWeighted(
     rng,
@@ -716,9 +793,25 @@ export function rollEvent(
   const tier = pickWeighted(rng, template.tiers, (t) => t.weight);
   if (!tier) return null;
 
-  // Pick peer targets
-  const peerTargets: string[] = [];
-  if (tier.peerTargetCount && tier.peerTargetCount > 0 && peers.length > 0) {
+  // Pick host country and peer targets
+  let peerTargets: string[] = [];
+  let hostKind: "home" | "peer" = "home";
+
+  if (tier.peerCanHost && peers.length > 0 && rng.next() < 0.5) {
+    // Peer-hosted: choose one peer weighted by GDP share so bigger economies
+    // host bigger crises more often, mirroring real-world dispersion.
+    const host = pickWeighted(rng, peers, (p) => p.profile.gdpShareVsHome);
+    if (host) {
+      hostKind = "peer";
+      peerTargets = [host.id];
+    }
+  } else if (tier.globalScope) {
+    peerTargets = peers.map((p) => p.id);
+  } else if (
+    tier.peerTargetCount &&
+    tier.peerTargetCount > 0 &&
+    peers.length > 0
+  ) {
     const pool = peers.map((p) => p.id);
     const n = Math.min(tier.peerTargetCount, pool.length);
     for (let i = 0; i < n; i++) {
@@ -728,27 +821,39 @@ export function rollEvent(
     }
   }
 
+  // Severity and duration each get an independent uniform sample in
+  // [1 - SPREAD, 1 + SPREAD]. Both stored on the event so the same draw is
+  // used every tick. Duration scaling is folded into durationWeeks once.
+  const SPREAD = 0.25;
+  const severity = 1 - SPREAD + rng.next() * 2 * SPREAD;
+  const durationFactor = 1 - SPREAD + rng.next() * 2 * SPREAD;
+  const baseWeeks = tier.durationQuarters * WEEKS_PER_QUARTER;
+  const durationWeeks =
+    baseWeeks > 0 ? Math.max(1, Math.round(baseWeeks * durationFactor)) : 0;
+
   return {
     templateId: template.id,
     tier: tier.tier,
-    startQuarter: currentQuarter,
-    durationQuarters: tier.durationQuarters,
+    startWeek: currentWeek,
+    durationWeeks,
     flavorText: tier.flavorText,
     peerTargets,
+    hostKind,
+    severity,
   };
 }
 
-/** True if the event is still active at the given quarter. */
-export function isActive(ev: ActiveEvent, atQuarter: number): boolean {
-  return atQuarter < ev.startQuarter + ev.durationQuarters;
+/** True if the event is still active at the given week. */
+export function isActive(ev: ActiveEvent, atWeek: number): boolean {
+  return atWeek < ev.startWeek + ev.durationWeeks;
 }
 
-/** Cull events that have expired by the given quarter. */
+/** Cull events that have expired by the given week. */
 export function cullExpired(
   events: readonly ActiveEvent[],
-  atQuarter: number,
+  atWeek: number,
 ): ActiveEvent[] {
-  return events.filter((e) => isActive(e, atQuarter));
+  return events.filter((e) => isActive(e, atWeek));
 }
 
 export interface AggregatedHomeEffects {
@@ -788,8 +893,19 @@ function addSectorShock(
   });
 }
 
-/** Combine home effects for this quarter from active events plus the trigger
- * effects of any newly-fired event. */
+/** Scale a multiplier-style effect (e.g. equity 0.78 = -22%) by severity:
+ * keep the deviation from neutral 1.0, stretch/shrink by severity. */
+function scaleMul(spec: number, severity: number): number {
+  return 1 + (spec - 1) * severity;
+}
+
+/** Combine home effects for this week from active events plus the trigger
+ * effects of any newly-fired event.
+ *
+ * Per-quarter flow specs (`perQuarter.demandShock`, `perQuarter.supplyShock`,
+ * etc.) are scaled by `DT` so 13 weekly applications sum to the original
+ * quarterly amount. `creditGrowthMultiplier` is unitless and applied as-is.
+ * Trigger effects fire once at the moment of impact and aren't scaled. */
 export function aggregateHomeEffects(
   activeEvents: readonly ActiveEvent[],
   newEvent: ActiveEvent | null,
@@ -799,42 +915,56 @@ export function aggregateHomeEffects(
     sectorShocks: new Map(),
   };
 
-  // Trigger effects from new event
-  if (newEvent) {
+  // Trigger effects from new event — skipped if the event is peer-hosted
+  // (the locus is abroad; home effects don't apply). All numeric magnitudes
+  // are scaled by the event's sampled severity.
+  if (newEvent && newEvent.hostKind === "home") {
     const tier = tierSpecOf(newEvent);
+    const sev = newEvent.severity;
     if (tier?.trigger) {
       const t = tier.trigger;
       if (t.equityShockMultiplier !== undefined)
-        acc.equityShockMultiplier *= t.equityShockMultiplier;
+        acc.equityShockMultiplier *= scaleMul(t.equityShockMultiplier, sev);
       if (t.credibilityDelta !== undefined)
-        acc.credibilityDelta += t.credibilityDelta;
+        acc.credibilityDelta += t.credibilityDelta * sev;
       if (t.homeFxIndexMultiplier !== undefined)
-        acc.homeFxIndexMultiplier *= t.homeFxIndexMultiplier;
+        acc.homeFxIndexMultiplier *= scaleMul(t.homeFxIndexMultiplier, sev);
       if (t.termPremiumDelta !== undefined)
-        acc.termPremiumDelta += t.termPremiumDelta;
+        acc.termPremiumDelta += t.termPremiumDelta * sev;
     }
   }
 
-  // Per-quarter effects from all active events (including the new event)
+  // Per-week effects: per-quarter spec values scaled by DT and severity.
+  // Peer-hosted events apply only to the host peer, not home.
   const allActive: readonly ActiveEvent[] =
-    newEvent && newEvent.durationQuarters > 0
+    newEvent && newEvent.durationWeeks > 0
       ? [...activeEvents, newEvent]
       : activeEvents;
   for (const ev of allActive) {
+    if (ev.hostKind === "peer") continue;
     const tier = tierSpecOf(ev);
     if (!tier?.perQuarter) continue;
     const p = tier.perQuarter;
-    if (p.demandShock !== undefined) acc.demandShock += p.demandShock;
-    if (p.supplyShock !== undefined) acc.supplyShock += p.supplyShock;
-    if (p.commodityShock !== undefined) acc.commodityShock += p.commodityShock;
+    const sev = ev.severity;
+    if (p.demandShock !== undefined)
+      acc.demandShock += p.demandShock * DT * sev;
+    if (p.supplyShock !== undefined)
+      acc.supplyShock += p.supplyShock * DT * sev;
+    if (p.commodityShock !== undefined)
+      acc.commodityShock += p.commodityShock * DT * sev;
     if (p.creditGrowthMultiplier !== undefined)
-      acc.creditGrowthMultiplier *= p.creditGrowthMultiplier;
+      acc.creditGrowthMultiplier *= scaleMul(p.creditGrowthMultiplier, sev);
     if (p.sectorShocks) {
       for (const [id, shock] of Object.entries(p.sectorShocks) as [
         SectorId,
         SectorShock,
       ][]) {
-        addSectorShock(acc.sectorShocks, id, shock);
+        addSectorShock(acc.sectorShocks, id, {
+          demand:
+            shock.demand !== undefined ? shock.demand * DT * sev : undefined,
+          supply:
+            shock.supply !== undefined ? shock.supply * DT * sev : undefined,
+        });
       }
     }
   }
@@ -845,6 +975,7 @@ export function aggregateHomeEffects(
 export interface AggregatedPeerEffects {
   /** One-time trigger effects (apply once when first encountered). */
   fxVsHomeMultiplier: number;
+  equityShockMultiplier: number;
   triggerOutputGapShock: number;
   triggerInflationShock: number;
   /** Per-quarter effects this quarter. */
@@ -854,51 +985,52 @@ export interface AggregatedPeerEffects {
 
 const NEUTRAL_PEER: AggregatedPeerEffects = {
   fxVsHomeMultiplier: 1,
+  equityShockMultiplier: 1,
   triggerOutputGapShock: 0,
   triggerInflationShock: 0,
   perQuarterOutputGapShock: 0,
   perQuarterInflationShock: 0,
 };
 
-/** Aggregate effects targeting a specific peer this quarter.
- * Trigger effects fire only on the event's startQuarter. */
+/** Aggregate effects targeting a specific peer this week.
+ * Trigger effects fire only on the event's startWeek. Per-quarter peer flow
+ * specs are scaled by DT so they sum across 13 weeks to the original total. */
 export function aggregatePeerEffects(
   activeEvents: readonly ActiveEvent[],
   newEvent: ActiveEvent | null,
   peerId: string,
-  currentQuarter: number,
+  currentWeek: number,
 ): AggregatedPeerEffects {
   const acc: AggregatedPeerEffects = { ...NEUTRAL_PEER };
 
-  const allActive: readonly ActiveEvent[] =
-    newEvent && newEvent.durationQuarters > 0
-      ? [...activeEvents, newEvent]
-      : newEvent
-        ? [...activeEvents, newEvent]
-        : activeEvents;
+  const allActive: readonly ActiveEvent[] = newEvent
+    ? [...activeEvents, newEvent]
+    : activeEvents;
 
   for (const ev of allActive) {
     if (!ev.peerTargets.includes(peerId)) continue;
     const tier = tierSpecOf(ev);
     if (!tier) continue;
 
-    // Trigger fires when ev.startQuarter == currentQuarter
-    if (ev.startQuarter === currentQuarter && tier.peerTrigger) {
+    const sev = ev.severity;
+    if (ev.startWeek === currentWeek && tier.peerTrigger) {
       const t = tier.peerTrigger;
       if (t.fxVsHomeMultiplier !== undefined)
-        acc.fxVsHomeMultiplier *= t.fxVsHomeMultiplier;
+        acc.fxVsHomeMultiplier *= scaleMul(t.fxVsHomeMultiplier, sev);
+      if (t.equityShockMultiplier !== undefined)
+        acc.equityShockMultiplier *= scaleMul(t.equityShockMultiplier, sev);
       if (t.outputGapShock !== undefined)
-        acc.triggerOutputGapShock += t.outputGapShock;
+        acc.triggerOutputGapShock += t.outputGapShock * sev;
       if (t.inflationShock !== undefined)
-        acc.triggerInflationShock += t.inflationShock;
+        acc.triggerInflationShock += t.inflationShock * sev;
     }
 
     if (tier.peerPerQuarter) {
       const p = tier.peerPerQuarter;
       if (p.outputGapShock !== undefined)
-        acc.perQuarterOutputGapShock += p.outputGapShock;
+        acc.perQuarterOutputGapShock += p.outputGapShock * DT * sev;
       if (p.inflationShock !== undefined)
-        acc.perQuarterInflationShock += p.inflationShock;
+        acc.perQuarterInflationShock += p.inflationShock * DT * sev;
     }
   }
 

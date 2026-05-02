@@ -1,6 +1,7 @@
 import { useState } from "react";
+import { WEEKS_PER_QUARTER } from "../sim/time";
 import {
-  TIME_RANGE_QUARTERS,
+  TIME_RANGE_WEEKS,
   quarterLabel,
   useGameStore,
 } from "../state/store";
@@ -14,37 +15,42 @@ export interface TimeSeriesAxisProps {
   xFormatter: (q: number) => string;
 }
 
-function quarterFormatter(q: number): string {
-  return quarterLabel(Math.round(q));
+function weekFormatter(week: number): string {
+  return quarterLabel(Math.round(week));
 }
 
-function pickInterval(spanQuarters: number): number {
-  if (spanQuarters <= 8) return 1;
-  if (spanQuarters <= 24) return 4;
-  if (spanQuarters <= 60) return 8;
-  if (spanQuarters <= 140) return 20;
-  return 40;
+const WEEKS_PER_YEAR = WEEKS_PER_QUARTER * 4;
+
+function pickInterval(spanWeeks: number): number {
+  if (spanWeeks <= WEEKS_PER_QUARTER * 8) return WEEKS_PER_QUARTER; // every quarter
+  if (spanWeeks <= WEEKS_PER_QUARTER * 24) return WEEKS_PER_YEAR; // yearly
+  if (spanWeeks <= WEEKS_PER_QUARTER * 60) return WEEKS_PER_YEAR * 2; // every 2y
+  if (spanWeeks <= WEEKS_PER_QUARTER * 140) return WEEKS_PER_YEAR * 5; // every 5y
+  return WEEKS_PER_YEAR * 10; // every 10y
 }
 
 /**
  * Bundles axis bounds, formatter, and cross-chart hover state for any tab
- * showing quarterly time-series LineCharts. Spread the result onto each chart.
+ * showing weekly time-series LineCharts. Spread the result onto each chart.
  */
 export function useTimeSeriesAxis(): TimeSeriesAxisProps {
   const run = useGameStore((s) => s.run);
   const range = useGameStore((s) => s.timeRange);
   const [hoveredX, setHoveredX] = useState<number | null>(null);
   const cur = run?.history[run.history.length - 1];
-  const lookback = TIME_RANGE_QUARTERS[range];
+  const lookback = TIME_RANGE_WEEKS[range];
   const rawMin = cur
     ? Number.isFinite(lookback)
-      ? Math.max(0, cur.quarter - lookback)
-      : (run?.history[0]?.quarter ?? 0)
+      ? Math.max(0, cur.week - lookback)
+      : (run?.history[0]?.week ?? 0)
     : 0;
-  const rawMax = cur?.quarter ?? 0;
-  // Snap to year boundaries so ticks land on Q1.
-  const xMin = Math.floor(rawMin / 4) * 4;
-  const xMax = Math.ceil(rawMax / 4) * 4;
+  const rawMax = cur?.week ?? 0;
+  // The chart fills exactly the visible lookback. Ticks are placed at fixed
+  // intervals starting from xMin — for a 1y window that's a quarterly tick,
+  // for a 5y window a yearly tick — so the labels stay readable even though
+  // the leftmost tick isn't necessarily Q1.
+  const xMin = rawMin;
+  const xMax = rawMax;
   const xInterval = pickInterval(xMax - xMin);
   return {
     syncedX: hoveredX,
@@ -52,6 +58,6 @@ export function useTimeSeriesAxis(): TimeSeriesAxisProps {
     xMin,
     xMax,
     xInterval,
-    xFormatter: quarterFormatter,
+    xFormatter: weekFormatter,
   };
 }

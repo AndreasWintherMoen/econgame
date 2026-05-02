@@ -88,11 +88,7 @@ export function HouseholdsTab() {
               const realIncomeChange = t.incomeIndex / initTier.incomeIndex - 1;
               const realConsumptionChange =
                 t.consumptionIndex / initTier.consumptionIndex - 1;
-              const baselineDS = initTier.debtServiceRatio;
-              const stress =
-                Math.max(0, t.debtServiceRatio - baselineDS) * 80 +
-                Math.max(0, t.defaultRate - params.initialDefaultRate) * 20 +
-                Math.max(0, -realConsumptionChange) * 5;
+              const stress = t.stress;
               return (
                 <tr key={t.id} style={{ background: stressColor(stress) }}>
                   <td style={TD_LEFT}>{params.name}</td>

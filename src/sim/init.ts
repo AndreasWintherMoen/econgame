@@ -4,6 +4,7 @@ import { computeMarkets } from "./markets";
 import { generatePeers } from "./peers";
 import { mulberry32, type RNG } from "./rng";
 import { DEFAULT_SECTOR_PARAMS } from "./sectors";
+import { WEEKS_PER_QUARTER } from "./time";
 import { combineModifiers, type ChairTraitInstance } from "./traits";
 import type { MacroState, RunState, SectorState } from "./types";
 
@@ -18,11 +19,12 @@ export function createCalmInitialState(
     Math.min(1, config.initialCredibility + traitMods.initialCredibilityBonus),
   );
   const base: MacroState = {
-    quarter: 0,
+    week: 0,
     policyRate: config.initialPolicyRate,
     discountRate: config.initialDiscountRate,
     reserveRatio: config.initialReserveRatio,
     cbBalanceSheet: config.initialCbBalanceSheet,
+    qeFlowQuarterly: 0,
     housingLtvCap: config.defaultHousingLtvCap,
     capitalRatioMin: config.defaultCapitalRatioMin,
     inflation: config.initialInflation,
@@ -35,7 +37,9 @@ export function createCalmInitialState(
     credibility: startingCredibility,
     inflationTarget: config.initialInflationTarget,
     guidance: null,
-    realRateGapBuffer: new Array<number>(config.isLagQuarters).fill(0),
+    realRateGapBuffer: new Array<number>(
+      config.isLagQuarters * WEEKS_PER_QUARTER,
+    ).fill(0),
     tpShock: 0,
     levelShock: 0,
     sectors: DEFAULT_SECTOR_PARAMS.map<SectorState>((p) => ({
@@ -45,11 +49,13 @@ export function createCalmInitialState(
       leverage: p.initialLeverage,
       creditGrowth: 0,
       employmentShare: p.initialEmploymentShare,
+      stress: 0,
     })),
     peers: generatePeers(rng, config),
     fxIndex: 1.0,
     commodityShock: 0,
     activeEvents: [],
+    financialStress: 0,
     tiers: DEFAULT_TIER_PARAMS.map<TierState>((t) => ({
       id: t.id,
       incomeIndex: 1.0,
@@ -60,6 +66,7 @@ export function createCalmInitialState(
       ),
       defaultRate: t.initialDefaultRate,
       consumptionIndex: 1.0,
+      stress: 0,
     })),
     markets: {
       yieldCurve: [],
@@ -97,8 +104,8 @@ export function createInitialRun(opts: InitialRunOptions): RunState {
     chairmen: [
       {
         name: chairName,
-        startQuarter: 0,
-        endQuarter: null,
+        startWeek: 0,
+        endWeek: null,
         termsServed: 1,
         traits,
       },

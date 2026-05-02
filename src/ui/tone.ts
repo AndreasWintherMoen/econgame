@@ -48,6 +48,20 @@ export function equityTone(idx: number): Tone {
   return "neutral";
 }
 
+/** Annualized stock-market return judged against the risk-free (10y nominal) rate.
+ * Healthy equities clear the long yield by an equity risk premium of ~2–12 pp;
+ * below the long yield is worse than bonds, above 12 pp signals bubble risk. */
+export function equityGrowthTone(
+  annualizedGrowth: number,
+  riskFreeRate: number,
+): Tone {
+  const premium = annualizedGrowth - riskFreeRate;
+  if (premium < 0) return "bad";
+  if (premium < 0.02) return "neutral";
+  if (premium > 0.12) return "neutral";
+  return "good";
+}
+
 /** Credibility 0..1. */
 export function credibilityTone(cred: number): Tone {
   if (cred < 0.5) return "bad";

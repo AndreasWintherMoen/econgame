@@ -1,14 +1,15 @@
 import type { SimConfig } from "./config";
 import type { RNG } from "./rng";
+import { WEEKS_PER_QUARTER } from "./time";
 import { combineModifiers, rollTraits, type ChairTraitInstance } from "./traits";
 import type { MacroState } from "./types";
 
 export interface ChairmanRecord {
   name: string;
-  /** Quarter (inclusive) when this chair started their first term. */
-  startQuarter: number;
-  /** Quarter (inclusive) when this chair was replaced. null = current chair. */
-  endQuarter: number | null;
+  /** Week (inclusive) when this chair started their first term. */
+  startWeek: number;
+  /** Week (inclusive) when this chair was replaced. null = current chair. */
+  endWeek: number | null;
   /** Number of completed reappointments (initial appointment counts as 1). */
   termsServed: number;
   /** Traits (id + tier 1-3) for this chair. */
@@ -16,7 +17,7 @@ export interface ChairmanRecord {
 }
 
 export interface ChairmanStats {
-  quartersServed: number;
+  weeksServed: number;
   /** Average (inflation − target) over the chair's tenure. */
   avgInflationDev: number;
   /** Average output gap over the chair's tenure. */
@@ -30,16 +31,16 @@ export interface ChairmanStats {
 export function computeChairmanStats(
   chairman: ChairmanRecord,
   history: readonly MacroState[],
-  asOfQuarter: number,
+  asOfWeek: number,
 ): ChairmanStats {
-  const tenureEnd = chairman.endQuarter ?? asOfQuarter;
+  const tenureEnd = chairman.endWeek ?? asOfWeek;
   const tenure = history.filter(
-    (s) => s.quarter >= chairman.startQuarter && s.quarter <= tenureEnd,
+    (s) => s.week >= chairman.startWeek && s.week <= tenureEnd,
   );
   const n = tenure.length;
   if (n === 0) {
     return {
-      quartersServed: 0,
+      weeksServed: 0,
       avgInflationDev: 0,
       avgOutputGap: 0,
       finalCredibility: 0,
@@ -52,7 +53,7 @@ export function computeChairmanStats(
     sumGap += s.outputGap;
   }
   return {
-    quartersServed: n,
+    weeksServed: n,
     avgInflationDev: sumInflDev / n,
     avgOutputGap: sumGap / n,
     finalCredibility: tenure[tenure.length - 1]!.credibility,
@@ -61,6 +62,7 @@ export function computeChairmanStats(
 
 export function reappointmentProbability(
   stats: ChairmanStats,
+  termsServed: number,
   config: SimConfig,
   traits: readonly ChairTraitInstance[] = [],
 ): number {
@@ -73,6 +75,7 @@ export function reappointmentProbability(
   if (stats.avgOutputGap < 0) {
     p -= Math.abs(stats.avgOutputGap) * config.reappointmentCrisisPenalty;
   }
+  p -= termsServed * config.reappointmentTenureDecay;
   return Math.max(0.05, Math.min(0.95, p));
 }
 
@@ -83,11 +86,12 @@ export interface ReappointmentOutcome {
 
 export function rollReappointment(
   stats: ChairmanStats,
+  termsServed: number,
   rng: RNG,
   config: SimConfig,
   traits: readonly ChairTraitInstance[] = [],
 ): ReappointmentOutcome {
-  const probability = reappointmentProbability(stats, config, traits);
+  const probability = reappointmentProbability(stats, termsServed, config, traits);
   const reappointed = rng.next() < probability;
   return { reappointed, probability };
 }
@@ -99,7 +103,7 @@ export function rollReappointment(
 export function applyTermEnd(
   chairmen: readonly ChairmanRecord[],
   history: readonly MacroState[],
-  currentQuarter: number,
+  currentWeek: number,
   rng: RNG,
   config: SimConfig,
 ): {
@@ -109,11 +113,18 @@ export function applyTermEnd(
 } | null {
   const current = chairmen[chairmen.length - 1];
   if (!current) return null;
-  const termEnd = current.startQuarter + current.termsServed * config.termLengthQuarters;
-  if (currentQuarter < termEnd) return null;
+  const termLengthWeeks = config.termLengthQuarters * WEEKS_PER_QUARTER;
+  const termEnd = current.startWeek + current.termsServed * termLengthWeeks;
+  if (currentWeek < termEnd) return null;
 
-  const stats = computeChairmanStats(current, history, currentQuarter);
-  const outcome = rollReappointment(stats, rng, config, current.traits);
+  const stats = computeChairmanStats(current, history, currentWeek);
+  const outcome = rollReappointment(
+    stats,
+    current.termsServed,
+    rng,
+    config,
+    current.traits,
+  );
 
   if (outcome.reappointed) {
     const updated: ChairmanRecord[] = [
@@ -132,11 +143,11 @@ export function applyTermEnd(
   const successorMods = combineModifiers(successorTraits);
   const updated: ChairmanRecord[] = [
     ...chairmen.slice(0, -1),
-    { ...current, endQuarter: currentQuarter },
+    { ...current, endWeek: currentWeek },
     {
       name: successorName,
-      startQuarter: currentQuarter,
-      endQuarter: null,
+      startWeek: currentWeek,
+      endWeek: null,
       termsServed: 1,
       traits: successorTraits,
     },

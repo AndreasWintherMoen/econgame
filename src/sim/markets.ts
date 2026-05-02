@@ -1,6 +1,9 @@
 import type { SimConfig } from "./config";
 import { sampleNormal } from "./normal";
 import type { RNG } from "./rng";
+import { WEEKS_PER_QUARTER, noiseSigmaWeekly } from "./time";
+
+const WEEKS_PER_YEAR = WEEKS_PER_QUARTER * 4;
 import { NEUTRAL_MODIFIERS, type ChairModifiers } from "./traits";
 import {
   type ForwardGuidance,
@@ -110,13 +113,26 @@ export function stepEquity(
   newRealLongRate: number,
   prevRealLongRate: number,
   prevEquity: number,
+  inflationExpected: number,
   rng: RNG,
   config: SimConfig,
 ): number {
   const dGap = newGap - prevGap;
   const dRate = newRealLongRate - prevRealLongRate;
-  const noise = sampleNormal(rng, 0, config.equityNoiseSigma);
-  const ret = config.equityGapBeta * dGap - config.equityRateBeta * dRate + noise;
+  // Long-run nominal drift = real earnings growth (≈ potential GDP growth) +
+  // expected inflation pass-through + equity risk premium. Without this term
+  // the index has no anchor and slowly bleeds out after every shock.
+  const driftAnnual =
+    config.potentialGrowthAnnual + inflationExpected + config.equityRiskPremium;
+  const driftWeekly = driftAnnual / WEEKS_PER_YEAR;
+  // Betas multiply per-step deltas (already weekly-sized). Noise σ is quarterly
+  // — scale by √dt so cumulative variance over 13 weeks ≈ original σ².
+  const noise = sampleNormal(rng, 0, noiseSigmaWeekly(config.equityNoiseSigma));
+  const ret =
+    driftWeekly +
+    config.equityGapBeta * dGap -
+    config.equityRateBeta * dRate +
+    noise;
   return Math.max(0.01, prevEquity * (1 + ret));
 }
 
@@ -150,6 +166,7 @@ export function computeMarkets(
       newRealLong,
       prevRealLong,
       prevMarkets.equityIndex,
+      state.inflationExpected,
       rng,
       config,
     );

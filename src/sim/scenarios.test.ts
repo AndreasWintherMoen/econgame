@@ -7,10 +7,26 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CONFIG } from "./config";
 import { createCalmInitialState } from "./init";
-import { mulberry32 } from "./rng";
+import { mulberry32, type RNG } from "./rng";
 import { step } from "./step";
+import { WEEKS_PER_QUARTER, quarterFromWeek } from "./time";
 import { NEUTRAL_MODIFIERS } from "./traits";
 import type { Decisions, MacroState } from "./types";
+
+/** Run one quarter (13 weekly ticks) under constant decisions and return the
+ * end-of-quarter state. */
+function runOneQuarter(
+  s: MacroState,
+  d: Decisions,
+  rng: RNG,
+  config = DEFAULT_CONFIG,
+): MacroState {
+  let cur = s;
+  for (let w = 0; w < WEEKS_PER_QUARTER; w++) {
+    cur = step(cur, d, rng, config, NEUTRAL_MODIFIERS).state;
+  }
+  return cur;
+}
 
 function decisions(overrides: Partial<Decisions> = {}): Decisions {
   return {
@@ -39,7 +55,7 @@ function fmtRow(s: MacroState): string {
   const housing = s.sectors.find((x) => x.id === "housing");
   const housingGap = housing?.outputGap ?? 0;
   return [
-    `q${String(s.quarter).padStart(3)}`,
+    `q${String(quarterFromWeek(s.week)).padStart(3)}`,
     pct(s.policyRate, 2).padStart(6),
     pct(s.inflation, 2).padStart(7),
     signedPct(s.outputGap).padStart(7),
@@ -86,7 +102,7 @@ function runScenario(
   console.log(fmtRow(s));
   for (let q = 0; q < quarters; q++) {
     const d = decisionFn(q, s);
-    s = step(s, d, stepRng, DEFAULT_CONFIG, NEUTRAL_MODIFIERS).state;
+    s = runOneQuarter(s, d, stepRng, DEFAULT_CONFIG);
     history.push(s);
     if ((q + 1) % reportEvery === 0 || q === quarters - 1) {
       console.log(fmtRow(s));
@@ -289,7 +305,7 @@ describe("Scenario harness", () => {
         let gapSum = 0;
         let minGap = 0;
         for (let q = 0; q < quarters; q++) {
-          s = step(s, p.decide(s), stepRng, DEFAULT_CONFIG, NEUTRAL_MODIFIERS).state;
+          s = runOneQuarter(s, p.decide(s), stepRng);
           absDevSum += Math.abs(s.inflation - s.inflationTarget);
           gapSum += s.outputGap;
           if (s.outputGap < minGap) minGap = s.outputGap;
@@ -343,7 +359,7 @@ describe("Scenario harness", () => {
       const stepRng = mulberry32(seed * 1_000_003);
       const series: MacroState[] = [s];
       for (let q = 0; q < quarters; q++) {
-        s = step(s, decisions(), stepRng, DEFAULT_CONFIG, NEUTRAL_MODIFIERS).state;
+        s = runOneQuarter(s, decisions(), stepRng);
         series.push(s);
       }
       void rng;

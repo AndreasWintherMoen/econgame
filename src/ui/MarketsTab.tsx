@@ -23,13 +23,13 @@ export function MarketsTab() {
     (p) => [p.months / 12, p.rate * 100] as const,
   );
   const equity = run.history.map(
-    (s) => [s.quarter, s.markets.equityIndex] as const,
+    (s) => [s.week, s.markets.equityIndex] as const,
   );
   const tp = run.history.map(
-    (s) => [s.quarter, s.markets.termPremium * 100] as const,
+    (s) => [s.week, s.markets.termPremium * 100] as const,
   );
   const balanceSheet = run.history.map(
-    (s) => [s.quarter, s.cbBalanceSheet] as const,
+    (s) => [s.week, s.cbBalanceSheet] as const,
   );
 
   return (
@@ -106,12 +106,12 @@ function FxPanel({ axis }: { axis: TimeSeriesAxisProps }) {
   const peerNames = run.history[0]?.peers.map((p) => p.name) ?? [];
   const series = peerNames.map((name, i) => {
     const data = run.history.map(
-      (s) => [s.quarter, s.peers[i]?.fxVsHome ?? 1] as const,
+      (s) => [s.week, s.peers[i]?.fxVsHome ?? 1] as const,
     );
     return { name, data };
   });
   const fxIndex = run.history.map(
-    (s) => [s.quarter, s.fxIndex] as const,
+    (s) => [s.week, s.fxIndex] as const,
   );
   return (
     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>

@@ -1,5 +1,6 @@
 import { quarterLabel, useGameStore } from "../state/store";
 import { computeChairmanStats } from "../sim/chairmen";
+import { WEEKS_PER_QUARTER } from "../sim/time";
 import { traitById, tierStars } from "../sim/traits";
 import { TraitDescription } from "./TraitDescription";
 
@@ -67,12 +68,16 @@ export function ChairmanTab() {
   if (!run) return null;
   const cur = run.history[run.history.length - 1]!;
   const currentChair = run.chairmen[run.chairmen.length - 1]!;
-  const termEnd =
-    currentChair.startQuarter +
-    currentChair.termsServed * config.termLengthQuarters;
-  const quartersRemaining = Math.max(0, termEnd - cur.quarter);
+  const termLengthWeeks = config.termLengthQuarters * WEEKS_PER_QUARTER;
+  const termEndWeek =
+    currentChair.startWeek + currentChair.termsServed * termLengthWeeks;
+  const weeksRemaining = Math.max(0, termEndWeek - cur.week);
+  const quartersRemaining = Math.ceil(weeksRemaining / WEEKS_PER_QUARTER);
 
-  const currentStats = computeChairmanStats(currentChair, run.history, cur.quarter);
+  const currentStats = computeChairmanStats(currentChair, run.history, cur.week);
+  const quartersServed = Math.floor(
+    currentStats.weeksServed / WEEKS_PER_QUARTER,
+  );
 
   const predecessors = run.chairmen.slice(0, -1);
 
@@ -99,12 +104,12 @@ export function ChairmanTab() {
           </div>
           <div style={STAT}>
             <span style={LABEL}>Started</span>
-            <span style={VALUE}>{quarterLabel(currentChair.startQuarter)}</span>
-            <span style={SUB}>{currentStats.quartersServed}q served total</span>
+            <span style={VALUE}>{quarterLabel(currentChair.startWeek)}</span>
+            <span style={SUB}>{quartersServed}q served total</span>
           </div>
           <div style={STAT}>
             <span style={LABEL}>Term ends</span>
-            <span style={VALUE}>{quarterLabel(termEnd)}</span>
+            <span style={VALUE}>{quarterLabel(termEndWeek)}</span>
             <span style={SUB}>{quartersRemaining}q remaining</span>
           </div>
           <div style={STAT}>
@@ -237,7 +242,10 @@ export function ChairmanTab() {
             </thead>
             <tbody>
               {[...predecessors].reverse().map((c) => {
-                const stats = computeChairmanStats(c, run.history, cur.quarter);
+                const stats = computeChairmanStats(c, run.history, cur.week);
+                const qServed = Math.floor(
+                  stats.weeksServed / WEEKS_PER_QUARTER,
+                );
                 const traitNames =
                   c.traits
                     .map(
@@ -246,15 +254,15 @@ export function ChairmanTab() {
                     )
                     .join(", ") || "—";
                 return (
-                  <tr key={`${c.name}-${c.startQuarter}`}>
+                  <tr key={`${c.name}-${c.startWeek}`}>
                     <td style={TD_LEFT}>{c.name}</td>
-                    <td style={TD}>{quarterLabel(c.startQuarter)}</td>
+                    <td style={TD}>{quarterLabel(c.startWeek)}</td>
                     <td style={TD}>
-                      {c.endQuarter !== null
-                        ? quarterLabel(c.endQuarter)
+                      {c.endWeek !== null
+                        ? quarterLabel(c.endWeek)
                         : "—"}
                     </td>
-                    <td style={TD}>{stats.quartersServed}</td>
+                    <td style={TD}>{qServed}</td>
                     <td style={TD}>{c.termsServed}</td>
                     <td style={TD}>{pp(stats.avgInflationDev)}</td>
                     <td style={TD}>{pp(stats.avgOutputGap)}</td>

@@ -1,5 +1,6 @@
 import { useGameStore } from "../state/store";
 import { templateById } from "../sim/events";
+import { WEEKS_PER_QUARTER } from "../sim/time";
 import { currentMacro } from "../sim/types";
 
 const PANEL: React.CSSProperties = {
@@ -92,20 +93,19 @@ export function ActiveEventsBar() {
       <div>
         {cur.activeEvents.map((ev, i) => {
           const tmpl = templateById(ev.templateId);
-          const elapsed = cur.quarter - ev.startQuarter;
+          const elapsedWeeks = cur.week - ev.startWeek;
+          const elapsedQ = Math.floor(elapsedWeeks / WEEKS_PER_QUARTER) + 1;
           const isLast = i === cur.activeEvents.length - 1;
           return (
             <div
-              key={`${ev.templateId}-${ev.startQuarter}`}
+              key={`${ev.templateId}-${ev.startWeek}`}
               style={isLast ? { ...ITEM, borderBottom: "none" } : ITEM}
             >
               <div>
                 <span style={NAME}>{tmpl?.name ?? ev.templateId}</span>
                 <span style={FLAVOR}>{ev.flavorText}</span>
               </div>
-              <span style={REMAINING}>
-                Q{elapsed + 1}/{ev.durationQuarters}
-              </span>
+              <span style={REMAINING}>Q{elapsedQ} ongoing</span>
             </div>
           );
         })}

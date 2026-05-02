@@ -61,6 +61,9 @@ export interface SimConfig {
   equityGapBeta: number;
   equityRateBeta: number;
   equityNoiseSigma: number;
+  /** Annual equity risk premium baked into long-run drift (above expected
+   * nominal earnings growth ≈ realGrowth + expectedInflation). */
+  equityRiskPremium: number;
 
   initialInflation: number;
   initialInflationTarget: number;
@@ -124,6 +127,25 @@ export interface SimConfig {
   reappointmentMandateScale: number;
   /** Per-unit crisis penalty for sustained negative output gap. */
   reappointmentCrisisPenalty: number;
+  /** Per-completed-term decay in reappointment probability. Captures aging /
+   * desire-for-change pressure that builds with tenure. */
+  reappointmentTenureDecay: number;
+
+  /** Weekly decay applied to financialStress carry-over. 0.92 ⇒ ~8w half-life. */
+  financialStressDecay: number;
+  /** Per-week contribution from output-weighted average sector stress. */
+  financialStressSectorWeight: number;
+  /** Per-week contribution from income-share-weighted tier stress. */
+  financialStressHouseholdWeight: number;
+  /** |Δ| in reserve ratio (or discount-spread) below which moves don't bite.
+   * Above this, the excess is squared so big jumps disproportionately hurt. */
+  financialStressSmallMoveThreshold: number;
+  /** Stress impulse per (excess reserve-ratio move)². */
+  financialStressReserveSensitivity: number;
+  /** Stress impulse per (excess discount-spread move)². */
+  financialStressDiscountSensitivity: number;
+  /** Spread (added to effectiveRealRate) per unit of financialStress. */
+  financialStressToSpread: number;
 }
 
 export const DEFAULT_CONFIG: SimConfig = {
@@ -173,6 +195,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   equityGapBeta: 8.0,
   equityRateBeta: 4.0,
   equityNoiseSigma: 0.04,
+  equityRiskPremium: 0.04,
 
   initialInflation: 0.02,
   initialInflationTarget: 0.02,
@@ -212,4 +235,13 @@ export const DEFAULT_CONFIG: SimConfig = {
   reappointmentMandateWeight: 0.30,
   reappointmentMandateScale: 0.05,
   reappointmentCrisisPenalty: 5.0,
+  reappointmentTenureDecay: 0.20,
+
+  financialStressDecay: 0.92,
+  financialStressSectorWeight: 0.04,
+  financialStressHouseholdWeight: 0.04,
+  financialStressSmallMoveThreshold: 0.0025, // 25 bp
+  financialStressReserveSensitivity: 1500,
+  financialStressDiscountSensitivity: 1500,
+  financialStressToSpread: 0.005, // stress=1.0 ⇒ +50 bp on effective real rate
 };
