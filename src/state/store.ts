@@ -1,10 +1,15 @@
 import { create } from "zustand";
-import { applyTermEnd } from "../sim/chairmen";
+import {
+  applyTermEnd,
+  type ChairmanRecord,
+  generateChairName,
+} from "../sim/chairmen";
 import { DEFAULT_CONFIG, type SimConfig } from "../sim/config";
 import { createInitialRun } from "../sim/init";
 import { publishStats } from "../sim/publish";
+import { mulberry32 } from "../sim/rng";
 import { step } from "../sim/step";
-import { combineModifiers } from "../sim/traits";
+import { combineModifiers, rollTraits } from "../sim/traits";
 import {
   type Decisions,
   type ForwardGuidance,
@@ -26,6 +31,15 @@ import {
 } from "./persistence";
 
 export type BootStatus = "loading" | "setup" | "playing";
+
+export type TimeRange = "1y" | "5y" | "10y" | "max";
+
+export const TIME_RANGE_QUARTERS: Readonly<Record<TimeRange, number>> = {
+  "1y": 4,
+  "5y": 20,
+  "10y": 40,
+  max: Number.POSITIVE_INFINITY,
+};
 
 export interface PendingDecisions {
   policyRate: number;
@@ -53,6 +67,8 @@ interface GameStore {
   config: SimConfig;
   lastSavedAt: number | null;
   setupDefaults: SetupDefaults;
+  timeRange: TimeRange;
+  setTimeRange: (r: TimeRange) => void;
 
   boot: () => Promise<void>;
   startNewRun: (opts: SetupDefaults) => Promise<void>;
@@ -183,7 +199,7 @@ function advance(
   };
 }
 
-export function quarterLabel(quarter: number, baseYear = 2000): string {
+export function quarterLabel(quarter: number, baseYear = 1990): string {
   const year = baseYear + Math.floor(quarter / 4);
   const q = (quarter % 4) + 1;
   return `Q${q} ${year}`;
@@ -211,6 +227,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
     chairName: "Alex Kane",
     seed: readSeedFromUrl() ?? freshSeed(),
   },
+  timeRange: "5y",
+  setTimeRange: (r) => set({ timeRange: r }),
 
   boot: async () => {
     const slot = await readSlot(AUTOSAVE_ID).catch(() => undefined);
@@ -232,13 +250,81 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   startNewRun: async (opts) => {
-    const run = createInitialRun({
+    const config = get().config;
+
+    // Pre-simulate 10 years (q0–q39, 1990–1999) under a procedurally-generated
+    // founding chair so the player joins in 2000 with charts already populated.
+    const founderRng = mulberry32(opts.seed ^ 0x9e3779b9);
+    const founderName = generateChairName(founderRng);
+    const founderTraits = rollTraits(founderRng, 1);
+
+    let run = createInitialRun({
       seed: opts.seed,
       countryName: opts.countryName,
-      chairName: opts.chairName,
-      initialChairTraits: opts.traits ?? [],
-      config: get().config,
+      chairName: founderName,
+      initialChairTraits: founderTraits,
+      config,
     });
+
+    const PRE_QUARTERS = 40;
+    const neutralDecisions: Decisions = {
+      policyRate: config.initialPolicyRate,
+      discountRate: config.initialDiscountRate,
+      reserveRatio: config.initialReserveRatio,
+      qeQuarterly: 0,
+      guidance: null,
+      housingLtvCap: config.defaultHousingLtvCap,
+      capitalRatioMin: config.defaultCapitalRatioMin,
+      fxIntervention: 0,
+    };
+    for (let i = 0; i < PRE_QUARTERS; i++) {
+      run = advance(run, neutralDecisions, config);
+    }
+
+    // Transition: end whoever is currently chairing, install player's chair,
+    // apply player's initial credibility bonus.
+    const playerStartQuarter = currentMacro(run).quarter;
+    const playerTraits = opts.traits ?? [];
+    const playerMods = combineModifiers(playerTraits);
+    const lastChairIdx = run.chairmen.length - 1;
+    const previousChair = run.chairmen[lastChairIdx];
+    const playerChair: ChairmanRecord = {
+      name: opts.chairName.trim() || "Alex Kane",
+      startQuarter: playerStartQuarter,
+      endQuarter: null,
+      termsServed: 1,
+      traits: playerTraits,
+    };
+
+    const histLastIdx = run.history.length - 1;
+    const lastState = run.history[histLastIdx]!;
+    const adjustedCredibility = Math.max(
+      0,
+      Math.min(1, lastState.credibility + playerMods.initialCredibilityBonus),
+    );
+    const updatedHistory = [
+      ...run.history.slice(0, histLastIdx),
+      { ...lastState, credibility: adjustedCredibility },
+    ];
+
+    const transitionEvent: QuarterEvent = {
+      quarter: playerStartQuarter,
+      kind: "milestone",
+      text: `${previousChair?.name ?? "Outgoing chair"} steps down. ${playerChair.name} takes over as central bank chair.`,
+    };
+
+    run = {
+      ...run,
+      chairName: playerChair.name,
+      chairmen: [
+        ...run.chairmen.slice(0, lastChairIdx),
+        { ...previousChair!, endQuarter: playerStartQuarter },
+        playerChair,
+      ],
+      history: updatedHistory,
+      events: [...run.events, transitionEvent],
+    };
+
     const slot = buildSlot(run, AUTOSAVE_ID, "Autosave");
     await writeSlot(slot);
     set({

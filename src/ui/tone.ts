@@ -1,0 +1,56 @@
+// Visual tone helpers — map a stat value to a "good / neutral / bad" tone
+// so KPIs can be colored at a glance.
+
+export type Tone = "good" | "neutral" | "bad";
+
+export const TONE_COLOR: Record<Tone, string> = {
+  good: "#7ee787",
+  neutral: "var(--text)",
+  bad: "#ff8080",
+};
+
+/** Inflation deviation from target. */
+export function inflationTone(inflation: number, target: number): Tone {
+  const dev = Math.abs(inflation - target);
+  if (dev < 0.005) return "good"; // within 50 bp of target
+  if (dev < 0.02) return "neutral"; // within 2 pp
+  return "bad";
+}
+
+/** Unemployment vs. natural rate. Symmetric — overheating hurts too. */
+export function unemploymentTone(u: number, natural: number): Tone {
+  const dev = Math.abs(u - natural);
+  if (dev < 0.005) return "good";
+  if (dev < 0.02) return "neutral";
+  return "bad";
+}
+
+/** Annualized GDP growth. */
+export function gdpGrowthTone(annualizedGrowth: number): Tone {
+  if (annualizedGrowth < 0) return "bad"; // contraction
+  if (annualizedGrowth < 0.01) return "neutral"; // anemic
+  if (annualizedGrowth > 0.05) return "neutral"; // possibly overheating
+  return "good"; // healthy 1–5% annualized
+}
+
+/** Output gap symmetry: 0% best, large absolute = bad. */
+export function outputGapTone(gap: number): Tone {
+  const abs = Math.abs(gap);
+  if (abs < 0.005) return "good";
+  if (abs < 0.02) return "neutral";
+  return "bad";
+}
+
+/** Equity index relative to baseline 100. */
+export function equityTone(idx: number): Tone {
+  if (idx < 80) return "bad";
+  if (idx > 110) return "good";
+  return "neutral";
+}
+
+/** Credibility 0..1. */
+export function credibilityTone(cred: number): Tone {
+  if (cred < 0.5) return "bad";
+  if (cred > 0.75) return "good";
+  return "neutral";
+}

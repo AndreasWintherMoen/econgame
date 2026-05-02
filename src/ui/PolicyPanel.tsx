@@ -2,20 +2,22 @@ import { useState } from "react";
 import { type PendingDecisions, useGameStore } from "../state/store";
 import { currentMacro } from "../sim/types";
 
-const PANEL: React.CSSProperties = {
-  background: "var(--bg-panel)",
-  border: "1px solid var(--border)",
-  borderRadius: 6,
-  marginBottom: 12,
+const GRID: React.CSSProperties = {
+  display: "grid",
+  gridTemplateColumns: "1fr 1fr",
+  gap: 12,
 };
 
 const SECTION: React.CSSProperties = {
+  background: "var(--bg-panel)",
+  border: "1px solid var(--border)",
+  borderRadius: 6,
   padding: "10px 14px",
-  borderBottom: "1px solid var(--border)",
 };
 
-const SECTION_LAST: React.CSSProperties = {
-  padding: "10px 14px",
+const SECTION_WIDE: React.CSSProperties = {
+  ...SECTION,
+  gridColumn: "1 / span 2",
 };
 
 const ROW: React.CSSProperties = {
@@ -173,7 +175,6 @@ export function PolicyPanel() {
   const run = useGameStore((s) => s.run);
   const pending = useGameStore((s) => s.pending);
   const patchPending = useGameStore((s) => s.patchPending);
-  const nextQuarter = useGameStore((s) => s.nextQuarter);
   if (!run) return null;
   const cur = currentMacro(run);
 
@@ -184,29 +185,7 @@ export function PolicyPanel() {
     patchPending({ reserveRatio: clamp(v, 0, 0.50) });
 
   return (
-    <div style={PANEL}>
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          padding: "8px 14px",
-          borderBottom: "1px solid var(--border)",
-          background: "#0e1217",
-        }}
-      >
-        <span style={{ fontSize: 12, color: "var(--text-dim)", letterSpacing: 0.6, textTransform: "uppercase" }}>
-          Monetary policy tools
-        </span>
-        <button
-          type="button"
-          style={BTN_PRIMARY}
-          onClick={nextQuarter}
-        >
-          Next Quarter →
-        </button>
-      </div>
-
+    <div style={GRID}>
       <div style={SECTION}>
         <RateRow
           title="Federal Funds Rate"
@@ -278,7 +257,7 @@ export function PolicyPanel() {
         />
       </div>
 
-      <div style={SECTION_LAST}>
+      <div style={SECTION_WIDE}>
         <ForecastSection
           currentRate={cur.policyRate}
           currentGuidance={cur.guidance}

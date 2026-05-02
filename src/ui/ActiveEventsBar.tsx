@@ -7,7 +7,8 @@ const PANEL: React.CSSProperties = {
   border: "1px solid var(--border)",
   borderRadius: 6,
   padding: "10px 14px",
-  marginBottom: 12,
+  height: "100%",
+  boxSizing: "border-box",
 };
 
 const HEADER: React.CSSProperties = {
@@ -56,7 +57,29 @@ export function ActiveEventsBar() {
   const run = useGameStore((s) => s.run);
   if (!run) return null;
   const cur = currentMacro(run);
-  if (cur.activeEvents.length === 0) return null;
+
+  if (cur.activeEvents.length === 0) {
+    return (
+      <div style={PANEL}>
+        <div style={HEADER}>
+          <h3 style={TITLE}>Active world events</h3>
+          <span style={{ fontSize: 11, color: "var(--text-dim)" }}>
+            none ongoing
+          </span>
+        </div>
+        <div
+          style={{
+            fontSize: 12,
+            color: "var(--text-dim)",
+            fontStyle: "italic",
+            padding: "8px 0",
+          }}
+        >
+          The world is calm.
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div style={PANEL}>

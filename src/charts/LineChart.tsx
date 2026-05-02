@@ -1,5 +1,6 @@
-import ReactECharts from "echarts-for-react";
 import type { EChartsOption } from "echarts";
+import ReactECharts from "echarts-for-react";
+import { useEffect, useRef, useState } from "react";
 
 export interface SeriesSpec {
   name: string;
@@ -22,6 +23,16 @@ export interface LineChartProps {
   refLines?: ReadonlyArray<ReferenceLine>;
   height?: number;
   yFormatter?: (v: number) => string;
+  xFormatter?: (v: number) => string;
+  /** Visible x-axis bounds. Used to rescale the chart. */
+  xMin?: number;
+  xMax?: number;
+  /** Forced tick interval on the x-axis. */
+  xInterval?: number;
+  /** External hover x value to draw a vertical sync line at. */
+  syncedX?: number | null;
+  /** Reports current hover x in data coords (or null on leave). */
+  onHoverX?: (x: number | null) => void;
 }
 
 const PALETTE = ["#4ea1ff", "#ffb84d", "#7ee787", "#ff7b72", "#bc8cff"];
@@ -38,8 +49,87 @@ export function LineChart({
   refLines = [],
   height = 240,
   yFormatter,
+  xFormatter,
+  xMin,
+  xMax,
+  xInterval,
+  syncedX,
+  onHoverX,
 }: LineChartProps) {
+  const chartRef = useRef<ReactECharts | null>(null);
+  const [locallyHovered, setLocallyHovered] = useState(false);
+  const lastReportedX = useRef<number | null>(null);
+
+  useEffect(() => {
+    const inst = chartRef.current?.getEchartsInstance();
+    if (!inst) return;
+    const dom = inst.getDom() as HTMLElement;
+
+    const handleMove = (e: MouseEvent) => {
+      const rect = dom.getBoundingClientRect();
+      const px = e.clientX - rect.left;
+      const py = e.clientY - rect.top;
+      if (!inst.containPixel("grid", [px, py])) {
+        if (lastReportedX.current !== null) {
+          lastReportedX.current = null;
+          setLocallyHovered(false);
+          onHoverX?.(null);
+        }
+        return;
+      }
+      const dataX = inst.convertFromPixel({ xAxisIndex: 0 }, px);
+      const snapped = Math.round(dataX);
+      if (snapped === lastReportedX.current && locallyHovered) return;
+      lastReportedX.current = snapped;
+      setLocallyHovered(true);
+      onHoverX?.(snapped);
+    };
+
+    const handleLeave = () => {
+      if (lastReportedX.current === null && !locallyHovered) return;
+      lastReportedX.current = null;
+      setLocallyHovered(false);
+      onHoverX?.(null);
+    };
+
+    dom.addEventListener("mousemove", handleMove);
+    dom.addEventListener("mouseleave", handleLeave);
+    return () => {
+      dom.removeEventListener("mousemove", handleMove);
+      dom.removeEventListener("mouseleave", handleLeave);
+    };
+  }, [onHoverX, locallyHovered]);
+
+  const showSyncLine =
+    !locallyHovered && syncedX !== null && syncedX !== undefined;
+
+  const markLineItems: Array<Record<string, unknown>> = [
+    ...refLines.map((r) => ({
+      yAxis: r.value,
+      name: r.label ?? "",
+      lineStyle: {
+        type: "dashed" as const,
+        color: r.color ?? TEXT_DIM,
+        opacity: 0.6,
+      },
+    })),
+    ...(showSyncLine
+      ? [
+          {
+            xAxis: syncedX,
+            lineStyle: {
+              type: "solid" as const,
+              color: TEXT_DIM,
+              opacity: 0.5,
+              width: 1,
+            },
+          },
+        ]
+      : []),
+  ];
+
   const option: EChartsOption = {
+    animation: false,
     backgroundColor: "transparent",
     title: title ? { text: title, textStyle: { color: TEXT, fontSize: 14 } } : undefined,
     legend: {
@@ -54,16 +144,48 @@ export function LineChart({
       backgroundColor: "#0b0d10",
       borderColor: BORDER,
       textStyle: { color: TEXT },
-      valueFormatter: yFormatter
-        ? ((v: unknown) => (typeof v === "number" ? yFormatter(v) : String(v))) as (v: unknown) => string
-        : undefined,
+      axisPointer: {
+        type: "line",
+        lineStyle: { color: TEXT_DIM, opacity: 0.5 },
+      },
+      formatter: ((params: unknown) => {
+        const list = Array.isArray(params) ? params : [params];
+        const first = list[0] as { axisValue?: unknown } | undefined;
+        const xRaw = first?.axisValue;
+        const xLabel =
+          typeof xRaw === "number" && xFormatter
+            ? xFormatter(xRaw)
+            : String(xRaw ?? "");
+        const rows = list.map((p) => {
+          const point = p as {
+            marker?: string;
+            seriesName?: string;
+            value?: unknown;
+          };
+          const val = Array.isArray(point.value) ? point.value[1] : point.value;
+          const formatted =
+            typeof val === "number" && yFormatter
+              ? yFormatter(val)
+              : String(val);
+          return `${point.marker ?? ""}${point.seriesName ?? ""}: ${formatted}`;
+        });
+        return [xLabel, ...rows].join("<br/>");
+      }) as (params: unknown) => string,
     },
     xAxis: {
       type: "value",
       name: xName,
+      min: xMin,
+      max: xMax,
+      interval: xInterval,
       nameTextStyle: { color: TEXT_DIM },
       axisLine: { lineStyle: { color: BORDER } },
-      axisLabel: { color: TEXT_DIM },
+      axisLabel: {
+        color: TEXT_DIM,
+        formatter: xFormatter
+          ? ((v: number) => xFormatter(v))
+          : undefined,
+      },
       splitLine: { show: false },
     },
     yAxis: {
@@ -91,21 +213,17 @@ export function LineChart({
       },
       itemStyle: { color: s.color ?? PALETTE[i % PALETTE.length] },
       data: s.data as Array<[number, number]>,
-      ...(i === 0 && refLines.length > 0
+      ...(i === 0 && markLineItems.length > 0
         ? {
             markLine: {
               symbol: "none",
               silent: true,
+              animation: false,
               label: {
                 color: TEXT_DIM,
                 formatter: "{b}",
               },
-              lineStyle: { type: "dashed" as const, color: TEXT_DIM, opacity: 0.6 },
-              data: refLines.map((r) => ({
-                yAxis: r.value,
-                name: r.label ?? "",
-                ...(r.color ? { lineStyle: { color: r.color } } : {}),
-              })),
+              data: markLineItems,
             },
           }
         : {}),
@@ -114,6 +232,7 @@ export function LineChart({
 
   return (
     <ReactECharts
+      ref={chartRef}
       option={option}
       style={{ height, width: "100%" }}
       theme="dark"

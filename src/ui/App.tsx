@@ -3,6 +3,7 @@ import { useGameStore } from "../state/store";
 import { ActiveEventsBar } from "./ActiveEventsBar";
 import { ChairmanTab } from "./ChairmanTab";
 import { Dashboard } from "./Dashboard";
+import { UserInfo } from "./UserInfo";
 import { EventsTab } from "./EventsTab";
 import { ForeignTab } from "./ForeignTab";
 import { HistoryTab } from "./HistoryTab";
@@ -16,6 +17,7 @@ import { Tabs, type TabSpec } from "./Tabs";
 import { TopBar } from "./TopBar";
 
 type TabId =
+  | "policy"
   | "dashboard"
   | "sectors"
   | "households"
@@ -26,7 +28,8 @@ type TabId =
   | "chairman";
 
 const TABS: ReadonlyArray<TabSpec<TabId>> = [
-  { id: "dashboard", label: "Dashboard" },
+  { id: "policy", label: "Policy" },
+  { id: "dashboard", label: "Economy" },
   { id: "sectors", label: "Sectors" },
   { id: "households", label: "Households" },
   { id: "foreign", label: "Foreign" },
@@ -46,13 +49,25 @@ const HEADER_BTN: React.CSSProperties = {
   fontSize: 12,
 };
 
+const HEADER_BTN_PRIMARY: React.CSSProperties = {
+  background: "#1d3a5f",
+  color: "#cde0ff",
+  border: "1px solid #2d5a8f",
+  borderRadius: 4,
+  padding: "6px 14px",
+  cursor: "pointer",
+  fontSize: 13,
+  fontWeight: 600,
+};
+
 export function App() {
   const bootStatus = useGameStore((s) => s.bootStatus);
   const boot = useGameStore((s) => s.boot);
   const showSetup = useGameStore((s) => s.showSetup);
   const lastSavedAt = useGameStore((s) => s.lastSavedAt);
+  const nextQuarter = useGameStore((s) => s.nextQuarter);
 
-  const [tab, setTab] = useState<TabId>("dashboard");
+  const [tab, setTab] = useState<TabId>("policy");
   const [savesOpen, setSavesOpen] = useState(false);
 
   useEffect(() => {
@@ -92,13 +107,31 @@ export function App() {
           <button type="button" style={HEADER_BTN} onClick={showSetup}>
             new run
           </button>
+          <button
+            type="button"
+            style={HEADER_BTN_PRIMARY}
+            onClick={nextQuarter}
+          >
+            Next Quarter →
+          </button>
         </div>
       </header>
 
       <TopBar />
-      <ActiveEventsBar />
-      <PolicyPanel />
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "minmax(280px, 360px) 1fr",
+          gap: 12,
+          marginBottom: 12,
+          alignItems: "stretch",
+        }}
+      >
+        <UserInfo />
+        <ActiveEventsBar />
+      </div>
       <Tabs<TabId> tabs={TABS} active={tab} onChange={setTab} />
+      {tab === "policy" && <PolicyPanel />}
       {tab === "dashboard" && <Dashboard />}
       {tab === "sectors" && <SectorsTab />}
       {tab === "households" && <HouseholdsTab />}
