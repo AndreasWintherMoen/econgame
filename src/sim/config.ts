@@ -56,6 +56,10 @@ export interface SimConfig {
   levelShockPersistence: number;
   /** Innovation stddev for the level shock (parallel shift; 0.0003 = 3 bp). */
   levelShockSigma: number;
+  /** Time constant (in years) for mean-reversion of expected short rates
+   * toward the neutral nominal rate. Markets believe policy will drift back
+   * to neutral over this horizon — without this, slope = term premium. */
+  expectationsMeanReversionYears: number;
 
   /** Equity model. */
   equityGapBeta: number;
@@ -103,11 +107,26 @@ export interface SimConfig {
   peerInitFxSigma: number;
   /** σ for peer initial GDP-size dispersion (multiplicative). */
   peerInitSizeSigma: number;
+  /** Hard cap on |Δ policyRate| per quarter for peer central banks (in
+   * fractional rate units). Real CBs almost never move >100 bp in one go. */
+  peerMaxRateMovePerQuarter: number;
+  /** Inertia threshold: peers hold their rate if the smoothed-and-capped
+   * desired move is below this. Stops the Taylor rule from making tiny 25 bp
+   * adjustments every quarter when nothing has materially changed. */
+  peerMinRateMoveThreshold: number;
 
   /** Pass-through from policy rate to tier debt service per unit of variable-rate exposure. */
   tierDebtServiceSensitivity: number;
   /** Default-rate response per pp of debt service ratio above the steady-state level. */
   tierDefaultStress: number;
+  /** Default-rate response per pp of negative output gap (recession channel),
+   * scaled by tier cyclicality. People lose jobs in recessions even if rates
+   * are low — this captures that empirical regularity. */
+  tierDefaultRecessionSensitivity: number;
+  /** Asymptotic floor (as fraction of initialDefaultRate) that defaults can
+   * approach in deep booms / sustained easy money but never reach. 0.2 = "in
+   * the best of times, defaults are still 20% of long-run baseline." */
+  tierDefaultMinRatio: number;
   /** Tier consumption response to a 100 bp rise in debt service ratio. */
   tierConsumptionDebtServiceBeta: number;
   /** Tier consumption response to its own income growth. */
@@ -130,6 +149,9 @@ export interface SimConfig {
   /** Per-completed-term decay in reappointment probability. Captures aging /
    * desire-for-change pressure that builds with tenure. */
   reappointmentTenureDecay: number;
+  /** Penalty applied per unit of average financialStress over tenure. Captures
+   * "did you blow up the financial system on the way to hitting your mandate." */
+  reappointmentStressPenalty: number;
 
   /** Weekly decay applied to financialStress carry-over. 0.92 ⇒ ~8w half-life. */
   financialStressDecay: number;
@@ -144,8 +166,22 @@ export interface SimConfig {
   financialStressReserveSensitivity: number;
   /** Stress impulse per (excess discount-spread move)². */
   financialStressDiscountSensitivity: number;
+  /** Stress impulse per (excess policy-rate move)². Reuses the small-move
+   * threshold so 25 bp adjustments stay free. */
+  financialStressPolicyRateSensitivity: number;
+  /** Multiplicative discount on the policy-rate pulse when an unevaluated
+   * forward guidance is in place AND the move is toward the guidance target.
+   * 0 = no discount, 1 = pulse fully cancelled. 0.7 ≈ "telegraphed moves cause
+   * 70% less market shock." Moves *against* an active guidance are NOT
+   * discounted — they're surprise reversals and arguably more shocking. */
+  guidanceStressDiscount: number;
   /** Spread (added to effectiveRealRate) per unit of financialStress. */
   financialStressToSpread: number;
+  /** Stress pulse added when the player supersedes unevaluated guidance. */
+  guidanceSupersedeStressPulse: number;
+  /** Max stress pulse on a guidance miss (scaled by miss size, same scale used
+   * for the credibility penalty: full at ≥100 bp miss, linear below). */
+  guidanceMissStressPulse: number;
 }
 
 export const DEFAULT_CONFIG: SimConfig = {
@@ -191,6 +227,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   tpShockSigma: 0.0008, // ~8 bp/q innovations on 10y
   levelShockPersistence: 0.70, // less persistent — money-market noise mean-reverts faster
   levelShockSigma: 0.0003, // ~3 bp/q parallel shift
+  expectationsMeanReversionYears: 4,
 
   equityGapBeta: 8.0,
   equityRateBeta: 4.0,
@@ -222,9 +259,13 @@ export const DEFAULT_CONFIG: SimConfig = {
   peerInitInflationSigma: 0.005,
   peerInitFxSigma: 0.05,
   peerInitSizeSigma: 0.20,
+  peerMaxRateMovePerQuarter: 0.01, // 100 bp
+  peerMinRateMoveThreshold: 0.005, // 50 bp
 
   tierDebtServiceSensitivity: 0.6,
   tierDefaultStress: 0.4,
+  tierDefaultRecessionSensitivity: 1.0,
+  tierDefaultMinRatio: 0.2,
   tierConsumptionDebtServiceBeta: 1.5,
   tierConsumptionIncomeBeta: 0.7,
   tierConsumptionGapElasticity: 0.10,
@@ -236,12 +277,17 @@ export const DEFAULT_CONFIG: SimConfig = {
   reappointmentMandateScale: 0.05,
   reappointmentCrisisPenalty: 5.0,
   reappointmentTenureDecay: 0.20,
+  reappointmentStressPenalty: 0.40,
 
   financialStressDecay: 0.92,
   financialStressSectorWeight: 0.04,
-  financialStressHouseholdWeight: 0.04,
+  financialStressHouseholdWeight: 0.06,
   financialStressSmallMoveThreshold: 0.0025, // 25 bp
   financialStressReserveSensitivity: 1500,
   financialStressDiscountSensitivity: 1500,
+  financialStressPolicyRateSensitivity: 3000,
+  guidanceStressDiscount: 0.70,
   financialStressToSpread: 0.005, // stress=1.0 ⇒ +50 bp on effective real rate
+  guidanceSupersedeStressPulse: 0.20,
+  guidanceMissStressPulse: 0.30,
 };

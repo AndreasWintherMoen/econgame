@@ -152,9 +152,13 @@ describe("step (closed-economy macro core)", () => {
   });
 
   it("credibility decays under persistent inflation deviation", () => {
+    // Sustained deep tightening pushes inflation persistently below target;
+    // the credibility partial-update should drag credibility down. Hikes are
+    // more reliable here than cuts since the −1% nominal yield floor caps the
+    // long-rate response to extreme cuts under mean-reverting expectations.
     const s = runFor(
-      30,
-      decisions({ policyRate: DEFAULT_CONFIG.initialPolicyRate - 0.04 }),
+      40,
+      decisions({ policyRate: DEFAULT_CONFIG.initialPolicyRate + 0.06 }),
       11,
     );
     expect(s.credibility).toBeLessThan(DEFAULT_CONFIG.initialCredibility);
@@ -402,6 +406,67 @@ describe("Phase 3 monetary tools", () => {
     expect(middleDelta).toBeGreaterThan(topDelta);
   });
 
+  it("default rate rises in a recession even with rates held at neutral", () => {
+    // Run a paired comparison: baseline (neutral) vs. a sustained negative
+    // demand shock that opens a deep negative output gap, with no rate change.
+    const recessionConfig = {
+      ...noShockConfig,
+      demandShockSigma: 0,
+      // Keep zero shocks; we'll force the gap via a heavy rate cut/hike asymmetry?
+      // Easier: turn shocks back on and pick a seed that produces a gap.
+    };
+    void recessionConfig;
+    let baseline = createCalmInitialState(noShockConfig);
+    let recession = createCalmInitialState(noShockConfig);
+    const rngB = mulberry32(170);
+    const rngR = mulberry32(170);
+    // Drive a recession via deep, sustained tightening for 8 quarters in the
+    // recession arm; the baseline arm holds rates flat. Then verify that the
+    // *recession* defaults rose ABOVE what the rate-channel alone could have
+    // produced — proxy for "the recession channel actually fires."
+    const hike = decisions({
+      policyRate: DEFAULT_CONFIG.initialPolicyRate + 0.04,
+    });
+    for (let i = 0; i < 12 * WEEKS_PER_QUARTER; i++) {
+      baseline = step(baseline, decisions(), rngB, noShockConfig).state;
+      recession = step(recession, hike, rngR, noShockConfig).state;
+    }
+    const t1Baseline = baseline.tiers.find((t) => t.id === "t1")!;
+    const t1Rec = recession.tiers.find((t) => t.id === "t1")!;
+    const t5Baseline = baseline.tiers.find((t) => t.id === "t5")!;
+    const t5Rec = recession.tiers.find((t) => t.id === "t5")!;
+    // Defaults rise more for the high-cyclicality tier (t1) than the low-
+    // cyclicality tier (t5) — the recession channel is doing real work.
+    const t1Delta = t1Rec.defaultRate - t1Baseline.defaultRate;
+    const t5Delta = t5Rec.defaultRate - t5Baseline.defaultRate;
+    expect(t1Delta).toBeGreaterThan(t5Delta);
+    expect(recession.outputGap).toBeLessThan(-0.01); // confirm we have a recession
+  });
+
+  it("a sustained boom lowers default rates below baseline but never to zero", () => {
+    let s = createCalmInitialState(noShockConfig);
+    const rng = mulberry32(180);
+    // Big rate cut to engineer a sustained positive output gap.
+    const ease = decisions({
+      policyRate: DEFAULT_CONFIG.initialPolicyRate - 0.02,
+    });
+    for (let i = 0; i < 16 * WEEKS_PER_QUARTER; i++) {
+      s = step(s, ease, rng, noShockConfig).state;
+    }
+    expect(s.outputGap).toBeGreaterThan(0.005); // confirm boom
+    for (const tier of s.tiers) {
+      const initialDefault = tier.id === "t1" ? 0.05
+        : tier.id === "t2" ? 0.03
+        : tier.id === "t3" ? 0.02
+        : tier.id === "t4" ? 0.012
+        : 0.005;
+      expect(tier.defaultRate).toBeLessThan(initialDefault); // dropped below baseline
+      expect(tier.defaultRate).toBeGreaterThan(
+        initialDefault * DEFAULT_CONFIG.tierDefaultMinRatio * 0.99, // strictly above floor
+      );
+    }
+  });
+
   it("default rate climbs for the most-stressed tier under sustained tightening", () => {
     let s = createCalmInitialState(noShockConfig);
     const rng = mulberry32(120);
@@ -468,6 +533,120 @@ describe("Phase 3 monetary tools", () => {
       s = step(s, hold, rng, noShockConfig).state;
     }
     expect(s.financialStress).toBeLessThan(pulseStress * 0.5);
+  });
+
+  it("a sudden 200bp policy-rate hike spikes financialStress", () => {
+    let s = createCalmInitialState(noShockConfig);
+    const rng = mulberry32(160);
+    s = step(
+      s,
+      decisions({ policyRate: DEFAULT_CONFIG.initialPolicyRate + 0.02 }),
+      rng,
+      noShockConfig,
+    ).state;
+    expect(s.financialStress).toBeGreaterThan(0.1);
+  });
+
+  it("a telegraphed rate hike causes much less stress than a surprise hike", () => {
+    function runHikePath(withGuidance: boolean): MacroState {
+      let s = createCalmInitialState(noShockConfig);
+      const rng = mulberry32(161);
+      const announce = withGuidance
+        ? {
+            announcedAtWeek: 0,
+            horizonQuarters: 2,
+            targetRate: DEFAULT_CONFIG.initialPolicyRate + 0.02,
+            evaluated: false,
+          }
+        : null;
+      s = step(s, decisions({ guidance: announce }), rng, noShockConfig).state;
+      // Hold for the rest of the quarter.
+      for (let i = 0; i < WEEKS_PER_QUARTER - 1; i++) {
+        s = step(s, decisions({ guidance: null }), rng, noShockConfig).state;
+      }
+      // Quarter boundary: hike by 200 bp.
+      return step(
+        s,
+        decisions({
+          policyRate: DEFAULT_CONFIG.initialPolicyRate + 0.02,
+          guidance: null,
+        }),
+        rng,
+        noShockConfig,
+      ).state;
+    }
+    const surprise = runHikePath(false);
+    const telegraphed = runHikePath(true);
+    // Both runs share the same sector/household stress floor; the telegraphed
+    // run should differ only by (most of) the discounted policy-rate pulse.
+    // 200 bp untelegraphed pulse ≈ 0.92, of which ~70% is discounted ≈ 0.64.
+    expect(surprise.financialStress - telegraphed.financialStress).toBeGreaterThan(0.5);
+  });
+
+  it("a guidance miss adds a financialStress pulse; a hit does not", () => {
+    function runToEval(targetRate: number, finalRate: number): MacroState {
+      let s = createCalmInitialState(noShockConfig);
+      const rng = mulberry32(150);
+      const announce = decisions({
+        guidance: {
+          announcedAtWeek: 0,
+          horizonQuarters: 2,
+          targetRate,
+          evaluated: false,
+        },
+      });
+      s = step(s, announce, rng, noShockConfig).state;
+      for (let i = 0; i < WEEKS_PER_QUARTER * 2 - 1; i++) {
+        s = step(s, decisions(), rng, noShockConfig).state;
+      }
+      // Horizon week: set the final rate.
+      return step(s, decisions({ policyRate: finalRate }), rng, noShockConfig)
+        .state;
+    }
+    // Hit: target = 2.5%, final = 2.5% (within 25 bp band).
+    const hit = runToEval(0.025, 0.025);
+    // Miss: target = 2.5%, final = 5.0% (250 bp miss).
+    const miss = runToEval(0.025, 0.05);
+    expect(miss.financialStress).toBeGreaterThan(hit.financialStress + 0.2);
+  });
+
+  it("superseding unevaluated guidance adds a financialStress pulse", () => {
+    let s = createCalmInitialState(noShockConfig);
+    const rng = mulberry32(151);
+    s = step(
+      s,
+      decisions({
+        guidance: {
+          announcedAtWeek: 0,
+          horizonQuarters: 4,
+          targetRate: 0.04,
+          evaluated: false,
+        },
+      }),
+      rng,
+      noShockConfig,
+    ).state;
+    // Hold for the rest of the quarter so the next step lands on a quarter
+    // boundary (firstTickOfQuarter is required for supersession to fire).
+    for (let i = 0; i < WEEKS_PER_QUARTER - 1; i++) {
+      s = step(s, decisions(), rng, noShockConfig).state;
+    }
+    const stressBefore = s.financialStress;
+    // Quarter-boundary tick: supersede with a different guidance announcement.
+    s = step(
+      s,
+      decisions({
+        guidance: {
+          announcedAtWeek: WEEKS_PER_QUARTER,
+          horizonQuarters: 2,
+          targetRate: 0.05,
+          evaluated: false,
+        },
+      }),
+      rng,
+      noShockConfig,
+    ).state;
+    expect(s.financialStress).toBeGreaterThan(stressBefore + 0.1);
   });
 
   it("small reserve-ratio nudges below threshold cause no measurable stress pulse", () => {

@@ -1,5 +1,54 @@
 import { useGameStore } from "../state/store";
-import { paramsForTier } from "../sim/households";
+import {
+  paramsForTier,
+  type TierParams,
+  type TierState,
+} from "../sim/households";
+import { WEEKS_PER_QUARTER } from "../sim/time";
+
+const WEEKS_PER_YEAR = WEEKS_PER_QUARTER * 4;
+
+/** Spread between policy rate and effective consumer/mortgage rate, used only
+ * for the displayed DSR. The simulation's internal `debtServiceRatio` is a
+ * deliberately reduced proxy used for delta-based stress and consumption
+ * calculations; the displayed value is recomputed here so the player sees a
+ * number comparable to real-world DSR (~5–15% for typical households). */
+const DISPLAY_MORTGAGE_SPREAD = 0.02; // 200 bp
+
+/** Realistic-looking DSR for the UI. Blends current and initial policy rates
+ * by variable-rate exposure (fixed-rate debt is "locked in" at origination),
+ * adds the mortgage spread, then expresses as a fraction of annual income. */
+function displayDebtServiceRatio(
+  params: TierParams,
+  dti: number,
+  policyRate: number,
+  initialPolicyRate: number,
+): number {
+  const effectiveRate =
+    params.variableRateExposure * policyRate +
+    (1 - params.variableRateExposure) * initialPolicyRate;
+  return dti * (effectiveRate + DISPLAY_MORTGAGE_SPREAD);
+}
+
+/** Annualized growth of a tier index (income or consumption). Uses trailing 1y
+ * if available, else annualizes from run start. Returns undefined at week 0. */
+function annualizedTierGrowth(
+  history: readonly { tiers: readonly TierState[] }[],
+  tierId: string,
+  pick: (t: TierState) => number,
+): number | undefined {
+  if (history.length < 2) return undefined;
+  const cur = history[history.length - 1]!.tiers.find((t) => t.id === tierId);
+  if (!cur) return undefined;
+  const lookback = Math.min(WEEKS_PER_YEAR, history.length - 1);
+  const past = history[history.length - 1 - lookback]!.tiers.find(
+    (t) => t.id === tierId,
+  );
+  if (!past) return undefined;
+  const pastVal = pick(past);
+  if (pastVal <= 0) return undefined;
+  return Math.pow(pick(cur) / pastVal, WEEKS_PER_YEAR / lookback) - 1;
+}
 
 const PANEL: React.CSSProperties = {
   background: "var(--bg-panel)",
@@ -50,7 +99,8 @@ export function HouseholdsTab() {
   const run = useGameStore((s) => s.run);
   if (!run) return null;
   const cur = run.history[run.history.length - 1]!;
-  const initial = run.history[0]!;
+  const initialPolicyRate = run.history[0]!.policyRate;
+  const isYoY = run.history.length - 1 >= WEEKS_PER_YEAR;
 
   return (
     <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 12 }}>
@@ -76,18 +126,24 @@ export function HouseholdsTab() {
               <th style={TH}>Debt / income</th>
               <th style={TH}>Debt service / income</th>
               <th style={TH}>Default rate</th>
-              <th style={TH}>Real income</th>
-              <th style={TH}>Real consumption</th>
+              <th style={TH}>Real income {isYoY ? "(YoY)" : "(ann.)"}</th>
+              <th style={TH}>Real consumption {isYoY ? "(YoY)" : "(ann.)"}</th>
               <th style={TH}>Stress</th>
             </tr>
           </thead>
           <tbody>
             {cur.tiers.map((t) => {
               const params = paramsForTier(t.id);
-              const initTier = initial.tiers.find((x) => x.id === t.id) ?? t;
-              const realIncomeChange = t.incomeIndex / initTier.incomeIndex - 1;
-              const realConsumptionChange =
-                t.consumptionIndex / initTier.consumptionIndex - 1;
+              const realIncomeChange = annualizedTierGrowth(
+                run.history,
+                t.id,
+                (x) => x.incomeIndex,
+              );
+              const realConsumptionChange = annualizedTierGrowth(
+                run.history,
+                t.id,
+                (x) => x.consumptionIndex,
+              );
               const stress = t.stress;
               return (
                 <tr key={t.id} style={{ background: stressColor(stress) }}>
@@ -95,15 +151,27 @@ export function HouseholdsTab() {
                   <td style={TD}>{(params.incomeShare * 100).toFixed(0)}%</td>
                   <td style={TD}>{(params.variableRateExposure * 100).toFixed(0)}%</td>
                   <td style={TD}>{t.debtToIncome.toFixed(2)}×</td>
-                  <td style={TD}>{pct(t.debtServiceRatio, 2)}</td>
+                  <td style={TD}>
+                    {pct(
+                      displayDebtServiceRatio(
+                        params,
+                        t.debtToIncome,
+                        cur.policyRate,
+                        initialPolicyRate,
+                      ),
+                      1,
+                    )}
+                  </td>
                   <td style={TD}>{pct(t.defaultRate, 2)}</td>
                   <td style={TD}>
-                    {realIncomeChange >= 0 ? "+" : ""}
-                    {(realIncomeChange * 100).toFixed(2)}%
+                    {realIncomeChange === undefined
+                      ? "—"
+                      : `${realIncomeChange >= 0 ? "+" : ""}${(realIncomeChange * 100).toFixed(2)}%`}
                   </td>
                   <td style={TD}>
-                    {realConsumptionChange >= 0 ? "+" : ""}
-                    {(realConsumptionChange * 100).toFixed(2)}%
+                    {realConsumptionChange === undefined
+                      ? "—"
+                      : `${realConsumptionChange >= 0 ? "+" : ""}${(realConsumptionChange * 100).toFixed(2)}%`}
                   </td>
                   <td style={TD}>
                     {stress < 0.3

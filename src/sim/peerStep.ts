@@ -119,10 +119,13 @@ export function stepPeer(
   // 3) Taylor rule for next-tick rate (smoothed). Peer central banks only set
   //    a new rate at the start of each quarter; the smoothing weight is the
   //    quarterly persistence applied directly. Between quarter boundaries the
-  //    rate is held. Cap the desired rate at a sane bound so a single bad
-  //    quarter can't push the rule into hyperinflation territory. Floor
+  //    rate is held. The Taylor target reads *expected* inflation (anchored),
+  //    not realised — this keeps the rule from chasing noise and from over-
+  //    reacting to fresh shocks before transmission has played out. The
+  //    desired rate is then capped so no single quarter can move the policy
+  //    rate by more than peerMaxRateMovePerQuarter (no Volcker shocks). Floor
   //    reflects modest negative-rate willingness (SNB/ECB/BOJ), not a hard
-  //    zero.
+  //    zero; ceiling stops the rule from running into hyperinflation territory.
   const NOMINAL_FLOOR = -0.01;
   const NOMINAL_CEILING = 0.25;
   let policyRate = prev.policyRate;
@@ -133,19 +136,35 @@ export function stepPeer(
         NOMINAL_CEILING,
         profile.neutralRealRate +
           prev.inflationTarget +
-          profile.taylorInflationCoef * (inflation - prev.inflationTarget) +
+          profile.taylorInflationCoef *
+            (inflationExpected - prev.inflationTarget) +
           profile.taylorOutputCoef * outputGap,
       ),
     );
     const desired =
       profile.taylorSmoothing * prev.policyRate +
       (1 - profile.taylorSmoothing) * taylorTarget;
-    // Quantise to 25 bp increments to match the player's decision granularity.
-    const RATE_STEP = 0.0025;
-    policyRate = Math.max(
-      NOMINAL_FLOOR,
-      Math.round(desired / RATE_STEP) * RATE_STEP,
+    const cap = config.peerMaxRateMovePerQuarter;
+    const cappedDesired = Math.max(
+      prev.policyRate - cap,
+      Math.min(prev.policyRate + cap, desired),
     );
+    // Inertia: hold the rate if the desired move is too small to justify
+    // touching the dial. Real CBs don't make 12.5 bp adjustments every
+    // quarter just because the Taylor rule drifted a little.
+    if (
+      Math.abs(cappedDesired - prev.policyRate) <
+      config.peerMinRateMoveThreshold
+    ) {
+      policyRate = prev.policyRate;
+    } else {
+      // Quantise to 25 bp increments to match the player's decision granularity.
+      const RATE_STEP = 0.0025;
+      policyRate = Math.max(
+        NOMINAL_FLOOR,
+        Math.round(cappedDesired / RATE_STEP) * RATE_STEP,
+      );
+    }
   }
 
   // 4) FX vs home: AR(1) shock; UIP-ish drift toward rate-differential implied

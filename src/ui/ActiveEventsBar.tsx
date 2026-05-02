@@ -48,6 +48,12 @@ const FLAVOR: React.CSSProperties = {
   color: "var(--text)",
 };
 
+const PEERS: React.CSSProperties = {
+  fontSize: 12,
+  color: "var(--text-dim)",
+  marginLeft: 6,
+};
+
 const REMAINING: React.CSSProperties = {
   fontSize: 11,
   color: "var(--text-dim)",
@@ -96,6 +102,9 @@ export function ActiveEventsBar() {
           const elapsedWeeks = cur.week - ev.startWeek;
           const elapsedQ = Math.floor(elapsedWeeks / WEEKS_PER_QUARTER) + 1;
           const isLast = i === cur.activeEvents.length - 1;
+          const peerNames = ev.peerTargets
+            .map((id) => cur.peers.find((p) => p.id === id)?.name)
+            .filter((n): n is string => !!n);
           return (
             <div
               key={`${ev.templateId}-${ev.startWeek}`}
@@ -104,6 +113,9 @@ export function ActiveEventsBar() {
               <div>
                 <span style={NAME}>{tmpl?.name ?? ev.templateId}</span>
                 <span style={FLAVOR}>{ev.flavorText}</span>
+                {peerNames.length > 0 && (
+                  <span style={PEERS}>· {peerNames.join(", ")}</span>
+                )}
               </div>
               <span style={REMAINING}>Q{elapsedQ} ongoing</span>
             </div>

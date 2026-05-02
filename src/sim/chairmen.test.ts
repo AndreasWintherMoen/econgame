@@ -57,6 +57,7 @@ describe("chairman reappointment", () => {
         weeksServed: 20 * WEEKS_PER_QUARTER,
         avgInflationDev: 0,
         avgOutputGap: 0,
+        avgFinancialStress: 0,
         finalCredibility: 0.3,
       },
       1,
@@ -67,6 +68,7 @@ describe("chairman reappointment", () => {
         weeksServed: 20 * WEEKS_PER_QUARTER,
         avgInflationDev: 0,
         avgOutputGap: 0,
+        avgFinancialStress: 0,
         finalCredibility: 0.95,
       },
       1,
@@ -81,6 +83,7 @@ describe("chairman reappointment", () => {
         weeksServed: 20 * WEEKS_PER_QUARTER,
         avgInflationDev: 0,
         avgOutputGap: 0,
+        avgFinancialStress: 0,
         finalCredibility: 0.85,
       },
       1,
@@ -91,6 +94,7 @@ describe("chairman reappointment", () => {
         weeksServed: 20 * WEEKS_PER_QUARTER,
         avgInflationDev: 0.04,
         avgOutputGap: 0,
+        avgFinancialStress: 0,
         finalCredibility: 0.85,
       },
       1,
@@ -105,6 +109,7 @@ describe("chairman reappointment", () => {
         weeksServed: 20 * WEEKS_PER_QUARTER,
         avgInflationDev: 0,
         avgOutputGap: 0,
+        avgFinancialStress: 0,
         finalCredibility: 0.85,
       },
       1,
@@ -115,6 +120,7 @@ describe("chairman reappointment", () => {
         weeksServed: 20 * WEEKS_PER_QUARTER,
         avgInflationDev: 0,
         avgOutputGap: -0.04,
+        avgFinancialStress: 0,
         finalCredibility: 0.85,
       },
       1,
@@ -168,6 +174,7 @@ describe("chairman reappointment", () => {
         weeksServed: 20 * WEEKS_PER_QUARTER,
         avgInflationDev: 0.05,
         avgOutputGap: -0.05,
+        avgFinancialStress: 0,
         finalCredibility: 0.20,
       },
       1,
@@ -176,11 +183,42 @@ describe("chairman reappointment", () => {
     expect(p).toBeLessThan(0.20);
   });
 
+  it("high average financial stress lowers reappointment probability", () => {
+    const calm = reappointmentProbability(
+      {
+        weeksServed: 20 * WEEKS_PER_QUARTER,
+        avgInflationDev: 0,
+        avgOutputGap: 0,
+        avgFinancialStress: 0,
+        finalCredibility: 0.85,
+      },
+      1,
+      DEFAULT_CONFIG,
+    );
+    const stressed = reappointmentProbability(
+      {
+        weeksServed: 20 * WEEKS_PER_QUARTER,
+        avgInflationDev: 0,
+        avgOutputGap: 0,
+        avgFinancialStress: 0.5,
+        finalCredibility: 0.85,
+      },
+      1,
+      DEFAULT_CONFIG,
+    );
+    expect(calm).toBeGreaterThan(stressed);
+    expect(calm - stressed).toBeCloseTo(
+      0.5 * DEFAULT_CONFIG.reappointmentStressPenalty,
+      6,
+    );
+  });
+
   it("longer-tenured chairs face lower reappointment probability", () => {
     const stats = {
       weeksServed: 20 * WEEKS_PER_QUARTER,
       avgInflationDev: 0,
       avgOutputGap: 0,
+      avgFinancialStress: 0,
       finalCredibility: 0.85,
     };
     const firstReappt = reappointmentProbability(stats, 1, DEFAULT_CONFIG);

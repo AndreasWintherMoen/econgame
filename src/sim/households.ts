@@ -5,8 +5,10 @@ export type TierId = "t1" | "t2" | "t3" | "t4" | "t5";
 
 export interface TierParams {
   id: TierId;
-  /** Display name. */
+  /** Display name (long, used in tables). */
   name: string;
+  /** Compact name (used in chart legends where horizontal space is tight). */
+  shortName: string;
   /** Share of aggregate income (sums to 1). */
   incomeShare: number;
   /** Debt as a fraction of annual income (DTI). */
@@ -40,6 +42,7 @@ export const DEFAULT_TIER_PARAMS: readonly TierParams[] = [
   {
     id: "t1",
     name: "Bottom quintile",
+    shortName: "1st quint",
     incomeShare: 0.03,
     initialDebtToIncome: 0.4,
     variableRateExposure: 0.25,
@@ -51,6 +54,7 @@ export const DEFAULT_TIER_PARAMS: readonly TierParams[] = [
   {
     id: "t2",
     name: "Lower middle",
+    shortName: "2nd quint",
     incomeShare: 0.08,
     initialDebtToIncome: 0.9,
     variableRateExposure: 0.55,
@@ -62,6 +66,7 @@ export const DEFAULT_TIER_PARAMS: readonly TierParams[] = [
   {
     id: "t3",
     name: "Middle",
+    shortName: "3rd quint",
     incomeShare: 0.14,
     initialDebtToIncome: 1.6,
     variableRateExposure: 0.75,
@@ -73,6 +78,7 @@ export const DEFAULT_TIER_PARAMS: readonly TierParams[] = [
   {
     id: "t4",
     name: "Upper middle",
+    shortName: "4th quint",
     incomeShare: 0.23,
     initialDebtToIncome: 1.4,
     variableRateExposure: 0.65,
@@ -84,6 +90,7 @@ export const DEFAULT_TIER_PARAMS: readonly TierParams[] = [
   {
     id: "t5",
     name: "Top quintile",
+    shortName: "5th quint",
     incomeShare: 0.52,
     initialDebtToIncome: 0.7,
     variableRateExposure: 0.45,
@@ -179,17 +186,34 @@ export function stepTiers(
       tier.consumptionIndex * (1 + consumptionGrowth),
     );
 
-    const stressDS = Math.max(0, debtServiceRatio - initialDebtServiceRatio);
-    const defaultRate = Math.max(
-      0,
-      Math.min(0.5, params.initialDefaultRate + config.tierDefaultStress * stressDS),
-    );
+    // Signed signals — both can be positive (worsen defaults) or negative
+    // (improve defaults in booms / low rates).
+    const dsrDelta = debtServiceRatio - initialDebtServiceRatio;
+    const cycleStress = -context.aggregateOutputGap * params.cyclicality;
+    const adjustment =
+      config.tierDefaultStress * dsrDelta +
+      config.tierDefaultRecessionSensitivity * cycleStress;
+    // Asymmetric: linear when worsening; exponential asymptote toward
+    // (minRatio × initialDefaultRate) when improving so good times can lower
+    // defaults but never to zero. Continuous and smooth at adjustment=0.
+    let defaultRate;
+    if (adjustment >= 0) {
+      defaultRate = params.initialDefaultRate + adjustment;
+    } else {
+      const headroom = 1 - config.tierDefaultMinRatio;
+      const factor =
+        config.tierDefaultMinRatio +
+        headroom *
+          Math.exp(adjustment / (params.initialDefaultRate * headroom));
+      defaultRate = params.initialDefaultRate * factor;
+    }
+    defaultRate = Math.min(0.5, defaultRate);
 
     // Composite stress: same shape the UI used to compute, now stored.
     // Real consumption change vs run start = consumptionIndex - 1 (initial = 1.0).
     const stress =
       Math.max(0, debtServiceRatio - initialDebtServiceRatio) * 80 +
-      Math.max(0, defaultRate - params.initialDefaultRate) * 20 +
+      Math.max(0, defaultRate - params.initialDefaultRate) * 40 +
       Math.max(0, 1 - consumptionIndex) * 5;
 
     return {

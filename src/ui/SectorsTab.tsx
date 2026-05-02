@@ -95,7 +95,7 @@ export function SectorsTab() {
               const p = paramsForSector(s.id);
               const initLev = initialLeverageById.get(s.id) ?? s.leverage;
               const dLev = (s.leverage - initLev) / initLev;
-              const annualizedCG = s.creditGrowth * 4;
+              const annualizedCG = s.creditGrowth * 52;
               const stress = s.stress;
               return (
                 <tr

@@ -22,6 +22,8 @@ export interface ChairmanStats {
   avgInflationDev: number;
   /** Average output gap over the chair's tenure. */
   avgOutputGap: number;
+  /** Average financialStress over the chair's tenure. */
+  avgFinancialStress: number;
   /** Most recent credibility during tenure. */
   finalCredibility: number;
 }
@@ -43,19 +45,23 @@ export function computeChairmanStats(
       weeksServed: 0,
       avgInflationDev: 0,
       avgOutputGap: 0,
+      avgFinancialStress: 0,
       finalCredibility: 0,
     };
   }
   let sumInflDev = 0;
   let sumGap = 0;
+  let sumStress = 0;
   for (const s of tenure) {
     sumInflDev += s.inflation - s.inflationTarget;
     sumGap += s.outputGap;
+    sumStress += s.financialStress;
   }
   return {
     weeksServed: n,
     avgInflationDev: sumInflDev / n,
     avgOutputGap: sumGap / n,
+    avgFinancialStress: sumStress / n,
     finalCredibility: tenure[tenure.length - 1]!.credibility,
   };
 }
@@ -76,6 +82,7 @@ export function reappointmentProbability(
     p -= Math.abs(stats.avgOutputGap) * config.reappointmentCrisisPenalty;
   }
   p -= termsServed * config.reappointmentTenureDecay;
+  p -= stats.avgFinancialStress * config.reappointmentStressPenalty;
   return Math.max(0.05, Math.min(0.95, p));
 }
 
@@ -133,7 +140,7 @@ export function applyTermEnd(
     ];
     return {
       chairmen: updated,
-      event: `${current.name} reappointed for term ${current.termsServed + 1} (probability ${(outcome.probability * 100).toFixed(0)}%, credibility ${(stats.finalCredibility * 100).toFixed(0)}%, avg inflation dev ${(stats.avgInflationDev * 100).toFixed(2)} pp, avg gap ${(stats.avgOutputGap * 100).toFixed(2)} pp).`,
+      event: `${current.name} reappointed for term ${current.termsServed + 1} (probability ${(outcome.probability * 100).toFixed(0)}%, credibility ${(stats.finalCredibility * 100).toFixed(0)}%, avg inflation dev ${(stats.avgInflationDev * 100).toFixed(2)} pp, avg gap ${(stats.avgOutputGap * 100).toFixed(2)} pp, avg fin. stress ${stats.avgFinancialStress.toFixed(2)}).`,
       credibilityBump: 0,
     };
   }

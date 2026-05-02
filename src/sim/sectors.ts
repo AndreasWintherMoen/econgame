@@ -13,6 +13,8 @@ export type SectorId =
 export interface SectorParams {
   id: SectorId;
   name: string;
+  /** Compact name (used in chart legends where horizontal space is tight). */
+  shortName: string;
   /** Share of aggregate real output. Sums to 1 across sectors. */
   outputWeight: number;
   /** Share of CPI basket. Sums to 1 across sectors. */
@@ -33,7 +35,10 @@ export interface SectorParams {
   initialLeverage: number;
   /** Initial employment share. Sums to 1 across sectors. */
   initialEmploymentShare: number;
-  /** Credit growth elasticity to (negative) real rate gap, per quarter. */
+  /** Credit growth elasticity to (negative) real rate gap, per quarter.
+   * Scaled so that a 1 pp negative real-rate gap × elasticity ≈ the additional
+   * annualised credit growth a sector would post (e.g. housing 1.5 ⇒ ~6 pp/y
+   * extra credit growth from a 1 pp rate cut). */
   creditElasticityToRate: number;
   /** Whether housing LTV cap targets this sector. */
   housingLtvAffected: boolean;
@@ -50,6 +55,7 @@ export const DEFAULT_SECTOR_PARAMS: readonly SectorParams[] = [
   {
     id: "housing",
     name: "Housing & construction",
+    shortName: "Housing",
     outputWeight: 0.10,
     cpiWeight: 0.18,
     rateSensitivity: 0.7,
@@ -60,12 +66,13 @@ export const DEFAULT_SECTOR_PARAMS: readonly SectorParams[] = [
     pcSlope: 0.30,
     initialLeverage: 1.5,
     initialEmploymentShare: 0.06,
-    creditElasticityToRate: 0.04,
+    creditElasticityToRate: 1.5,
     housingLtvAffected: true,
   },
   {
     id: "finance",
     name: "Financial services",
+    shortName: "Finance",
     outputWeight: 0.08,
     cpiWeight: 0.05,
     rateSensitivity: 0.4,
@@ -76,12 +83,13 @@ export const DEFAULT_SECTOR_PARAMS: readonly SectorParams[] = [
     pcSlope: 0.17,
     initialLeverage: 3.0,
     initialEmploymentShare: 0.05,
-    creditElasticityToRate: 0.025,
+    creditElasticityToRate: 1.2,
     housingLtvAffected: false,
   },
   {
     id: "mfgDurable",
     name: "Manufacturing (durable)",
+    shortName: "Mfg (dur)",
     outputWeight: 0.10,
     cpiWeight: 0.10,
     rateSensitivity: 0.5,
@@ -92,12 +100,13 @@ export const DEFAULT_SECTOR_PARAMS: readonly SectorParams[] = [
     pcSlope: 0.25,
     initialLeverage: 0.8,
     initialEmploymentShare: 0.08,
-    creditElasticityToRate: 0.025,
+    creditElasticityToRate: 0.6,
     housingLtvAffected: false,
   },
   {
     id: "mfgNondurable",
     name: "Manufacturing (nondurable)",
+    shortName: "Mfg (non-dur)",
     outputWeight: 0.07,
     cpiWeight: 0.10,
     rateSensitivity: 0.2,
@@ -108,12 +117,13 @@ export const DEFAULT_SECTOR_PARAMS: readonly SectorParams[] = [
     pcSlope: 0.22,
     initialLeverage: 0.7,
     initialEmploymentShare: 0.06,
-    creditElasticityToRate: 0.015,
+    creditElasticityToRate: 0.3,
     housingLtvAffected: false,
   },
   {
     id: "energy",
     name: "Energy",
+    shortName: "Energy",
     outputWeight: 0.08,
     cpiWeight: 0.08,
     rateSensitivity: 0.15,
@@ -124,12 +134,13 @@ export const DEFAULT_SECTOR_PARAMS: readonly SectorParams[] = [
     pcSlope: 0.34,
     initialLeverage: 0.9,
     initialEmploymentShare: 0.03,
-    creditElasticityToRate: 0.012,
+    creditElasticityToRate: 0.5,
     housingLtvAffected: false,
   },
   {
     id: "tech",
     name: "Tech",
+    shortName: "Tech",
     outputWeight: 0.10,
     cpiWeight: 0.05,
     rateSensitivity: 0.45,
@@ -140,12 +151,13 @@ export const DEFAULT_SECTOR_PARAMS: readonly SectorParams[] = [
     pcSlope: 0.17,
     initialLeverage: 0.5,
     initialEmploymentShare: 0.08,
-    creditElasticityToRate: 0.025,
+    creditElasticityToRate: 0.4,
     housingLtvAffected: false,
   },
   {
     id: "retail",
     name: "Retail & consumer services",
+    shortName: "Retail",
     outputWeight: 0.15,
     cpiWeight: 0.18,
     rateSensitivity: 0.3,
@@ -156,12 +168,13 @@ export const DEFAULT_SECTOR_PARAMS: readonly SectorParams[] = [
     pcSlope: 0.25,
     initialLeverage: 0.6,
     initialEmploymentShare: 0.18,
-    creditElasticityToRate: 0.02,
+    creditElasticityToRate: 0.4,
     housingLtvAffected: false,
   },
   {
     id: "healthcare",
     name: "Healthcare",
+    shortName: "Healthcare",
     outputWeight: 0.12,
     cpiWeight: 0.12,
     rateSensitivity: 0.05,
@@ -172,12 +185,13 @@ export const DEFAULT_SECTOR_PARAMS: readonly SectorParams[] = [
     pcSlope: 0.20,
     initialLeverage: 0.4,
     initialEmploymentShare: 0.16,
-    creditElasticityToRate: 0.005,
+    creditElasticityToRate: 0.1,
     housingLtvAffected: false,
   },
   {
     id: "government",
     name: "Government services",
+    shortName: "Government",
     outputWeight: 0.12,
     cpiWeight: 0.10,
     rateSensitivity: 0.05,
@@ -188,12 +202,13 @@ export const DEFAULT_SECTOR_PARAMS: readonly SectorParams[] = [
     pcSlope: 0.14,
     initialLeverage: 0.5,
     initialEmploymentShare: 0.18,
-    creditElasticityToRate: 0.005,
+    creditElasticityToRate: 0.05,
     housingLtvAffected: false,
   },
   {
     id: "agriculture",
     name: "Agriculture",
+    shortName: "Agri",
     outputWeight: 0.08,
     cpiWeight: 0.04,
     rateSensitivity: 0.15,
@@ -204,7 +219,7 @@ export const DEFAULT_SECTOR_PARAMS: readonly SectorParams[] = [
     pcSlope: 0.25,
     initialLeverage: 0.6,
     initialEmploymentShare: 0.12,
-    creditElasticityToRate: 0.012,
+    creditElasticityToRate: 0.3,
     housingLtvAffected: false,
   },
 ];

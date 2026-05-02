@@ -131,11 +131,15 @@ export function step(
   // 2. Forward guidance bookkeeping
   let guidance: ForwardGuidance | null = prev.guidance;
   let credibility = prev.credibility;
+  // Accumulator for guidance-driven financialStress pulses (supersession this
+  // section, miss eval below). Applied to financialStress after both have run.
+  let guidanceStressPulse = 0;
   const announcedNew =
     decisions.guidance !== null && decisions.guidance !== prev.guidance;
   if (announcedNew && decisions.guidance && firstTickOfQuarter) {
     if (prev.guidance && !prev.guidance.evaluated) {
       credibility = Math.max(0, credibility - config.guidanceMissPenalty);
+      guidanceStressPulse += config.guidanceSupersedeStressPulse;
       events.push({
         week: newWeek,
         kind: "decision",
@@ -353,12 +357,11 @@ export function step(
 
     const clampedGap = Math.max(-0.80, Math.min(0.50, newSectorGap));
     const dLeverage = (newLeverage - p.initialLeverage) / p.initialLeverage;
-    // Preserve the SectorsTab "× 4" annualisation convention so visual cutoffs
-    // (calm/elevated/hot) remain unchanged after lifting the formula.
-    const annualizedCG = creditGrowth * 4;
+    // creditGrowth is per-week → annualise by × 52.
+    const annualizedCG = creditGrowth * 52;
     const stress =
-      Math.max(0, -clampedGap) * 8 +
-      Math.max(0, dLeverage) * 1.5 +
+      Math.max(0, -clampedGap) * 12 +
+      Math.max(0, dLeverage) * 3 +
       Math.max(0, annualizedCG - 0.05) * 4;
 
     return {
@@ -423,6 +426,7 @@ export function step(
   const discountSpreadDelta = Math.abs(
     discountRate - policyRate - (prev.discountRate - prev.policyRate),
   );
+  const policyRateDelta = Math.abs(policyRate - prev.policyRate);
   const reserveExcess = Math.max(
     0,
     reserveDelta - config.financialStressSmallMoveThreshold,
@@ -431,12 +435,32 @@ export function step(
     0,
     discountSpreadDelta - config.financialStressSmallMoveThreshold,
   );
+  const policyRateExcess = Math.max(
+    0,
+    policyRateDelta - config.financialStressSmallMoveThreshold,
+  );
+  // Policy-rate pulse is discounted when the move was telegraphed via an
+  // unevaluated forward guidance pointing in the same direction. We use
+  // prev.guidance because if the player just superseded, the supersession
+  // pulse has already been counted separately.
+  let policyRateDiscountFactor = 1;
+  if (prev.guidance && !prev.guidance.evaluated) {
+    const moveDir = policyRate - prev.policyRate;
+    const guidanceDir = prev.guidance.targetRate - prev.policyRate;
+    if (moveDir !== 0 && moveDir * guidanceDir > 0) {
+      policyRateDiscountFactor = 1 - config.guidanceStressDiscount;
+    }
+  }
   const policyShockPulse =
     config.financialStressReserveSensitivity * reserveExcess * reserveExcess +
     config.financialStressDiscountSensitivity *
       discountExcess *
-      discountExcess;
-  const financialStress = Math.max(
+      discountExcess +
+    config.financialStressPolicyRateSensitivity *
+      policyRateExcess *
+      policyRateExcess *
+      policyRateDiscountFactor;
+  let financialStress = Math.max(
     0,
     config.financialStressDecay * prev.financialStress +
       config.financialStressSectorWeight * sectorStressAvg +
@@ -490,6 +514,7 @@ export function step(
         const penalty =
           config.guidanceMissPenalty * scale * mods.guidanceMissPenaltyMultiplier;
         credibility = Math.max(0, credibility - penalty);
+        guidanceStressPulse += config.guidanceMissStressPulse * scale;
         events.push({
           week: newWeek,
           kind: "milestone",
@@ -498,6 +523,12 @@ export function step(
       }
       guidance = { ...guidance, evaluated: true };
     }
+  }
+
+  // 9b. Apply any guidance-driven stress pulses (supersession + miss). Done
+  //     here so the eval block above has run and contributed to the pulse.
+  if (guidanceStressPulse > 0) {
+    financialStress = Math.max(0, financialStress + guidanceStressPulse);
   }
 
   // 10. Other macro updates — potential GDP grows weekly at the dt-scaled rate.

@@ -17,33 +17,55 @@ interface RateExpectInputs {
   policyRate: number;
   credibility: number;
   guidance: ForwardGuidance | null;
+  inflationTarget: number;
 }
 
+/** Average expected short rate over the next `monthsAhead` months, used as the
+ * "expected-rate-path" component of bond yields. Combines:
+ *   1. Current policy rate (baseline) and the guided path if a credible
+ *      forward guidance is in place.
+ *   2. Mean reversion toward the neutral nominal rate (= neutralRealRate +
+ *      inflationTarget). Without this, slope ≈ term premium and the yield-
+ *      curve-slope chart degenerates into the term-premium chart. */
 export function expectedAvgShortRate(
   s: RateExpectInputs,
   monthsAhead: number,
+  config: SimConfig,
   forwardGuidanceWeightMultiplier = 1,
 ): number {
   const cur = s.policyRate;
-  if (!s.guidance || s.guidance.evaluated) return cur;
-  const horizonMonths = s.guidance.horizonQuarters * 3;
-  const target = s.guidance.targetRate;
-  let guidedAvg: number;
-  if (monthsAhead <= horizonMonths) {
-    const endRate = cur + ((target - cur) * monthsAhead) / horizonMonths;
-    guidedAvg = (cur + endRate) / 2;
+  let baseline: number;
+  if (!s.guidance || s.guidance.evaluated) {
+    baseline = cur;
   } else {
-    const interpAvg = (cur + target) / 2;
-    const tail = monthsAhead - horizonMonths;
-    guidedAvg = (interpAvg * horizonMonths + target * tail) / monthsAhead;
+    const horizonMonths = s.guidance.horizonQuarters * 3;
+    const target = s.guidance.targetRate;
+    let guidedAvg: number;
+    if (monthsAhead <= horizonMonths) {
+      const endRate = cur + ((target - cur) * monthsAhead) / horizonMonths;
+      guidedAvg = (cur + endRate) / 2;
+    } else {
+      const interpAvg = (cur + target) / 2;
+      const tail = monthsAhead - horizonMonths;
+      guidedAvg = (interpAvg * horizonMonths + target * tail) / monthsAhead;
+    }
+    // Effective weight on the guided path = credibility × chair's forwardGuidanceWeight,
+    // clamped to [0, 1].
+    const effectiveWeight = Math.max(
+      0,
+      Math.min(1, s.credibility * forwardGuidanceWeightMultiplier),
+    );
+    baseline = effectiveWeight * guidedAvg + (1 - effectiveWeight) * cur;
   }
-  // Effective weight on the guided path = credibility × chair's forwardGuidanceWeight,
-  // clamped to [0, 1].
-  const effectiveWeight = Math.max(
-    0,
-    Math.min(1, s.credibility * forwardGuidanceWeightMultiplier),
-  );
-  return effectiveWeight * guidedAvg + (1 - effectiveWeight) * cur;
+
+  // Mean reversion: market expects rates to drift back to neutral over time.
+  // α(T) is the weight on neutral, growing from ~0 (short horizon) to 1 (very
+  // long horizon). With τ = 4 years: 3m ⇒ α ≈ 0.06; 10y ⇒ α ≈ 0.92.
+  const neutralNominal = config.neutralRealRate + s.inflationTarget;
+  const yearsAhead = monthsAhead / 12;
+  const reversionWeight =
+    1 - Math.exp(-yearsAhead / config.expectationsMeanReversionYears);
+  return (1 - reversionWeight) * baseline + reversionWeight * neutralNominal;
 }
 
 export function termPremium(
@@ -75,7 +97,7 @@ export function priceYieldCurve(
 ): YieldPoint[] {
   return STANDARD_TENORS_MONTHS.map((months) => {
     const raw =
-      expectedAvgShortRate(state, months, mods.forwardGuidanceWeight) +
+      expectedAvgShortRate(state, months, config, mods.forwardGuidanceWeight) +
       termPremium(
         months,
         state.cbBalanceSheet,
@@ -95,7 +117,7 @@ export function longTermNominalRate(
   mods: ChairModifiers = NEUTRAL_MODIFIERS,
 ): number {
   const raw =
-    expectedAvgShortRate(state, monthsAhead, mods.forwardGuidanceWeight) +
+    expectedAvgShortRate(state, monthsAhead, config, mods.forwardGuidanceWeight) +
     termPremium(
       monthsAhead,
       state.cbBalanceSheet,

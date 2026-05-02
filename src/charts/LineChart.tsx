@@ -7,6 +7,10 @@ export interface SeriesSpec {
   data: ReadonlyArray<readonly [number, number]>;
   color?: string;
   dashed?: boolean;
+  /** Optional fuller name shown in the legend tooltip on hover. Use when
+   * `name` is an abbreviation (e.g. "Mfg (dur)" with longName
+   * "Manufacturing (durable)"). */
+  longName?: string;
 }
 
 export interface ReferenceLine {
@@ -64,6 +68,27 @@ export function LineChart({
   const chartRef = useRef<ReactECharts | null>(null);
   const [locallyHovered, setLocallyHovered] = useState(false);
   const lastReportedX = useRef<number | null>(null);
+  // notMerge is on, so the chart's internal legend selection gets wiped on
+  // every re-render. Track it here and feed it back into the option so the
+  // user's "hide this series" clicks persist across hover-triggered renders.
+  const [legendSelected, setLegendSelected] = useState<
+    Record<string, boolean>
+  >({});
+
+  useEffect(() => {
+    const inst = chartRef.current?.getEchartsInstance();
+    if (!inst) return;
+    const handler = (...args: unknown[]) => {
+      const params = args[0] as
+        | { selected?: Record<string, boolean> }
+        | undefined;
+      if (params?.selected) setLegendSelected({ ...params.selected });
+    };
+    inst.on("legendselectchanged", handler);
+    return () => {
+      inst.off("legendselectchanged", handler);
+    };
+  }, []);
 
   useEffect(() => {
     const inst = chartRef.current?.getEchartsInstance();
@@ -142,6 +167,22 @@ export function LineChart({
       textStyle: { color: TEXT_DIM },
       top: title ? 24 : 4,
       right: 8,
+      icon: "circle",
+      itemWidth: 8,
+      itemHeight: 8,
+      itemGap: 8,
+      selected:
+        Object.keys(legendSelected).length > 0 ? legendSelected : undefined,
+      tooltip: {
+        show: series.some((s) => s.longName),
+        backgroundColor: "#0b0d10",
+        borderColor: BORDER,
+        textStyle: { color: TEXT },
+        formatter: (params: { name?: string }) => {
+          const match = series.find((s) => s.name === params.name);
+          return match?.longName ?? params.name ?? "";
+        },
+      },
     },
     grid: { left: 56, right: 16, top: title ? 56 : 32, bottom: 36 },
     tooltip: {
