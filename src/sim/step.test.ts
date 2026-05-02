@@ -19,6 +19,7 @@ const noShockConfig = {
   peerInitInflationSigma: 0,
   peerInitFxSigma: 0,
   peerInitSizeSigma: 0,
+  eventTriggerMultiplier: 0,
 };
 
 function decisions(overrides: Partial<Decisions> = {}): Decisions {

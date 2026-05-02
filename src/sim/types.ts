@@ -1,4 +1,5 @@
 import type { ChairmanRecord } from "./chairmen";
+import type { ActiveEvent } from "./events";
 import type { TierState } from "./households";
 import type { PeerCountry } from "./peers";
 import type { RNG } from "./rng";
@@ -66,6 +67,8 @@ export interface MacroState {
   commodityShock: number;
   /** Five income tiers (quintiles) representing heterogeneous households. */
   tiers: readonly TierState[];
+  /** Currently-running world events (their effects apply each quarter). */
+  activeEvents: readonly ActiveEvent[];
 }
 
 export interface Decisions {

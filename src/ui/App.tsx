@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useGameStore } from "../state/store";
+import { ActiveEventsBar } from "./ActiveEventsBar";
 import { ChairmanTab } from "./ChairmanTab";
 import { Dashboard } from "./Dashboard";
 import { EventsTab } from "./EventsTab";
@@ -95,6 +96,7 @@ export function App() {
       </header>
 
       <TopBar />
+      <ActiveEventsBar />
       <PolicyPanel />
       <Tabs<TabId> tabs={TABS} active={tab} onChange={setTab} />
       {tab === "dashboard" && <Dashboard />}

@@ -15,7 +15,7 @@ import type {
   SectorState,
 } from "../sim/types";
 
-const SCHEMA_VERSION = 10;
+const SCHEMA_VERSION = 11;
 const KEY_PREFIX = "slot:";
 export const AUTOSAVE_ID = "autosave";
 
@@ -91,10 +91,20 @@ function migrate(raw: SerializedRun): SerializedRun {
   if (s.schemaVersion === 7) s = migrateV7toV8(s);
   if (s.schemaVersion === 8) s = migrateV8toV9(s);
   if (s.schemaVersion === 9) s = migrateV9toV10(s);
+  if (s.schemaVersion === 10) s = migrateV10toV11(s);
   if (s.schemaVersion !== SCHEMA_VERSION) {
     throw new Error(`unsupported save schema version ${s.schemaVersion}`);
   }
   return s as SerializedRun;
+}
+
+function migrateV10toV11(s: AnyRun): AnyRun {
+  // v11 adds activeEvents: ActiveEvent[] on each MacroState. Default to empty.
+  const filledHistory: MacroState[] = (s.history as MacroState[]).map((m) => ({
+    ...m,
+    activeEvents: m.activeEvents ?? [],
+  }));
+  return { ...s, schemaVersion: 11, history: filledHistory };
 }
 
 // Migrations operate on a loose superset that may carry legacy fields

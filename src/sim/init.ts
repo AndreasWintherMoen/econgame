@@ -49,6 +49,7 @@ export function createCalmInitialState(
     peers: generatePeers(rng, config),
     fxIndex: 1.0,
     commodityShock: 0,
+    activeEvents: [],
     tiers: DEFAULT_TIER_PARAMS.map<TierState>((t) => ({
       id: t.id,
       incomeIndex: 1.0,

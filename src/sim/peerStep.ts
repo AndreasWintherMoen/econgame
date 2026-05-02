@@ -1,4 +1,8 @@
 import type { SimConfig } from "./config";
+import {
+  type ActiveEvent,
+  aggregatePeerEffects,
+} from "./events";
 import { sampleNormal } from "./normal";
 import type { PeerCountry } from "./peers";
 import type { RNG } from "./rng";
@@ -12,14 +16,29 @@ export interface HomeContext {
   commodityShock: number;
 }
 
+export interface PeerEventContext {
+  activeEvents: readonly ActiveEvent[];
+  newEvent: ActiveEvent | null;
+  currentQuarter: number;
+}
+
 export function stepPeer(
   prev: PeerCountry,
   home: HomeContext,
   rng: RNG,
   config: SimConfig,
+  eventCtx?: PeerEventContext,
 ): PeerCountry {
   const profile = prev.profile;
   void config;
+  const peerEv = eventCtx
+    ? aggregatePeerEffects(
+        eventCtx.activeEvents,
+        eventCtx.newEvent,
+        prev.id,
+        eventCtx.currentQuarter,
+      )
+    : null;
 
   // Shocks
   const demand = sampleNormal(rng, 0, profile.demandShockSigma);
@@ -30,19 +49,33 @@ export function stepPeer(
   // 1) Output gap (own IS): real-rate gap drives gap
   const realRate = prev.policyRate - prev.inflationExpected;
   const realRateGap = realRate - profile.neutralRealRate;
-  const outputGap =
-    profile.persistence * prev.outputGap -
-    profile.rateSensitivity * realRateGap +
-    demand;
+  const outputGap = Math.max(
+    -0.50,
+    Math.min(
+      0.30,
+      profile.persistence * prev.outputGap -
+        profile.rateSensitivity * realRateGap +
+        demand +
+        (peerEv?.triggerOutputGapShock ?? 0) +
+        (peerEv?.perQuarterOutputGapShock ?? 0),
+    ),
+  );
 
   // 2) Inflation (Phillips): anchored expectations + own gap + commodity supply
   const expectationsWeight = 0.7; // peers have decent (not perfect) anchoring
-  const inflation =
-    expectationsWeight * prev.inflationExpected +
-    (1 - expectationsWeight) * prev.inflation +
-    profile.pcSlope * prev.outputGap +
-    supplyIdiosyncratic +
-    supplyFromCommodity;
+  const inflation = Math.max(
+    -0.50,
+    Math.min(
+      0.50,
+      expectationsWeight * prev.inflationExpected +
+        (1 - expectationsWeight) * prev.inflation +
+        profile.pcSlope * prev.outputGap +
+        supplyIdiosyncratic +
+        supplyFromCommodity +
+        (peerEv?.triggerInflationShock ?? 0) +
+        (peerEv?.perQuarterInflationShock ?? 0),
+    ),
+  );
   const inflationExpected = 0.6 * prev.inflationTarget + 0.4 * inflation;
 
   // 3) Taylor rule for next-quarter rate (smoothed)
@@ -71,8 +104,9 @@ export function stepPeer(
   // additively nudge toward an implied target each quarter rather than tracking
   // the full UIP path.
   const fxTargetDelta = uipPull;
+  const eventFxMultiplier = peerEv?.fxVsHomeMultiplier ?? 1;
   const fxVsHomeRaw =
-    prev.fxVsHome * (1 + fxTargetDelta + fxShock - prev.fxShock);
+    prev.fxVsHome * (1 + fxTargetDelta + fxShock - prev.fxShock) * eventFxMultiplier;
   const fxVsHome = Math.max(0.2, Math.min(5.0, fxVsHomeRaw));
 
   return {

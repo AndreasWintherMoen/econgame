@@ -36,6 +36,8 @@ export interface SimConfig {
   supplyShockSigma: number;
   /** Multiplier on sector-idiosyncratic shock sigmas (1 default, 0 to silence). */
   sectorShockMultiplier: number;
+  /** Multiplier on event trigger probability (1 default, 0 to disable events for tests). */
+  eventTriggerMultiplier: number;
 
   cpiNoiseSigma: number;
   gdpNoiseSigma: number;
@@ -150,9 +152,10 @@ export const DEFAULT_CONFIG: SimConfig = {
   neutralRealRate: 0.0098,
   potentialGrowthAnnual: 0.02,
 
-  demandShockSigma: 0.012,
-  supplyShockSigma: 0.008,
+  demandShockSigma: 0.005,
+  supplyShockSigma: 0.003,
   sectorShockMultiplier: 1.0,
+  eventTriggerMultiplier: 1.0,
 
   cpiNoiseSigma: 0.002,
   gdpNoiseSigma: 0.005,

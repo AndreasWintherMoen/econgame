@@ -1,4 +1,11 @@
 import { DEFAULT_CONFIG, type SimConfig } from "./config";
+import {
+  type ActiveEvent,
+  aggregateHomeEffects,
+  cullExpired,
+  rollEvent,
+  templateById,
+} from "./events";
 import { stepTiers, tierGapContribution } from "./households";
 import { computeMarkets, longTermNominalRate } from "./markets";
 import { sampleNormal } from "./normal";
@@ -131,17 +138,46 @@ export function step(
     });
   }
 
-  // 3. Shocks
-  const commonDemandShock = sampleNormal(rng, 0, config.demandShockSigma);
-  const commonSupplyShock = sampleNormal(rng, 0, config.supplyShockSigma);
+  // 3. Events: cull expired, roll new, aggregate effects for this quarter
+  const survivingEvents = cullExpired(prev.activeEvents, newQuarter);
+  const newEvent = rollEvent(
+    rng,
+    prev.peers,
+    newQuarter,
+    config.eventTriggerMultiplier,
+  );
+  const activeEvents: readonly ActiveEvent[] =
+    newEvent && newEvent.durationQuarters > 0
+      ? [...survivingEvents, newEvent]
+      : survivingEvents;
+  if (newEvent) {
+    const tmpl = templateById(newEvent.templateId);
+    events.push({
+      quarter: newQuarter,
+      kind: "shock",
+      text: `${tmpl?.name ?? "Event"}: ${newEvent.flavorText}`,
+    });
+  }
+  const evHome = aggregateHomeEffects(survivingEvents, newEvent);
+
+  // 4. Background shocks (now reduced, since events are the main story driver)
+  const commonDemandShock =
+    sampleNormal(rng, 0, config.demandShockSigma) + evHome.demandShock;
+  const commonSupplyShock =
+    sampleNormal(rng, 0, config.supplyShockSigma) + evHome.supplyShock;
   const tpInnovation = sampleNormal(rng, 0, config.tpShockSigma);
-  const tpShock = config.tpShockPersistence * prev.tpShock + tpInnovation;
+  const tpShock =
+    config.tpShockPersistence * prev.tpShock +
+    tpInnovation +
+    evHome.termPremiumDelta;
   const levelInnovation = sampleNormal(rng, 0, config.levelShockSigma);
   const levelShock =
     config.levelShockPersistence * prev.levelShock + levelInnovation;
   const commodityInnovation = sampleNormal(rng, 0, config.commodityShockSigma);
   const commodityShock =
-    config.commodityShockPersistence * prev.commodityShock + commodityInnovation;
+    config.commodityShockPersistence * prev.commodityShock +
+    commodityInnovation +
+    evHome.commodityShock;
 
   // 3b. Peer evolution
   const peers = prev.peers.map((p) =>
@@ -154,6 +190,11 @@ export function step(
       },
       rng,
       config,
+      {
+        activeEvents: survivingEvents,
+        newEvent,
+        currentQuarter: newQuarter,
+      },
     ),
   );
 
@@ -176,7 +217,8 @@ export function step(
     fxInterventionEffect,
     config,
   );
-  const fxIndex = trade.fxIndex;
+  // Apply event trigger effect on home FX index (multiplicative)
+  const fxIndex = trade.fxIndex * evHome.homeFxIndexMultiplier;
 
   // 4. Effective real rate
   const stateForCurve: MacroState = {
@@ -231,12 +273,14 @@ export function step(
       0,
       p.supplyShockSigma * config.sectorShockMultiplier,
     );
+    const evSectorShock = evHome.sectorShocks.get(p.id);
 
     const newSectorGap =
       p.persistence * prevSector.outputGap -
       p.rateSensitivity * laggedRealRateGap +
       p.commonDemandLoading * commonDemandShock +
-      sectorDemand;
+      sectorDemand +
+      (evSectorShock?.demand ?? 0);
 
     const newSectorInflation =
       alphaPi * prev.inflationExpected +
@@ -244,13 +288,15 @@ export function step(
       p.pcSlope * mods.pcSlopeMultiplier * prevSector.outputGap +
       p.commonDemandLoading * 0 + // (no extra coupling for inflation)
       commonSupplyShock +
-      sectorSupply;
+      sectorSupply +
+      (evSectorShock?.supply ?? 0);
 
     const macropruModifier = macroprudentialModifier(p, decisions, config, mods);
     const baseCreditGrowth =
       p.creditElasticityToRate * (-laggedRealRateGap) +
       0.005; // structural credit growth ≈ trend output growth (2%/yr)
-    const creditGrowth = baseCreditGrowth * macropruModifier;
+    const creditGrowth =
+      baseCreditGrowth * macropruModifier * evHome.creditGrowthMultiplier;
 
     const trendQuarterly = config.potentialGrowthAnnual / 4;
     const newLeverage = Math.max(
@@ -336,6 +382,8 @@ export function step(
   const adjustSpeed = Math.min(0.9, baseSpeed * mods.credibilityDecayMultiplier);
   credibility =
     (1 - adjustSpeed) * credibility + adjustSpeed * targetCred;
+  // Event trigger credibility delta (one-shot)
+  credibility = Math.max(0, Math.min(1, credibility + evHome.credibilityDelta));
 
   // 9. Forward guidance evaluation at horizon
   if (guidance && !guidance.evaluated) {
@@ -399,9 +447,10 @@ export function step(
     fxIndex,
     commodityShock,
     tiers: newTiers,
+    activeEvents,
     markets: prev.markets,
   };
-  const markets = computeMarkets(
+  const marketsBase = computeMarkets(
     newStateForMarkets,
     prev.markets,
     prev,
@@ -409,6 +458,14 @@ export function step(
     config,
     mods,
   );
+  // Apply event trigger effect on equity index (one-time multiplicative jump)
+  const markets = {
+    ...marketsBase,
+    equityIndex: Math.max(
+      0.01,
+      marketsBase.equityIndex * evHome.equityShockMultiplier,
+    ),
+  };
 
   return {
     state: { ...newStateForMarkets, markets },
