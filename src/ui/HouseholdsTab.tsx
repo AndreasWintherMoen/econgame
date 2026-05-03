@@ -30,24 +30,22 @@ function displayDebtServiceRatio(
   return dti * (effectiveRate + DISPLAY_MORTGAGE_SPREAD);
 }
 
-/** Annualized growth of a tier index (income or consumption). Uses trailing 1y
- * if available, else annualizes from run start. Returns undefined at week 0. */
+/** Trailing 1y growth of a tier index (income or consumption). Runs always
+ * have ≥10y of pre-game history so the lookback is always available. */
 function annualizedTierGrowth(
   history: readonly { tiers: readonly TierState[] }[],
   tierId: string,
   pick: (t: TierState) => number,
 ): number | undefined {
-  if (history.length < 2) return undefined;
+  if (history.length <= WEEKS_PER_YEAR) return undefined;
   const cur = history[history.length - 1]!.tiers.find((t) => t.id === tierId);
-  if (!cur) return undefined;
-  const lookback = Math.min(WEEKS_PER_YEAR, history.length - 1);
-  const past = history[history.length - 1 - lookback]!.tiers.find(
+  const past = history[history.length - 1 - WEEKS_PER_YEAR]!.tiers.find(
     (t) => t.id === tierId,
   );
-  if (!past) return undefined;
+  if (!cur || !past) return undefined;
   const pastVal = pick(past);
   if (pastVal <= 0) return undefined;
-  return Math.pow(pick(cur) / pastVal, WEEKS_PER_YEAR / lookback) - 1;
+  return pick(cur) / pastVal - 1;
 }
 
 const PANEL: React.CSSProperties = {
@@ -100,7 +98,6 @@ export function HouseholdsTab() {
   if (!run) return null;
   const cur = run.history[run.history.length - 1]!;
   const initialPolicyRate = run.history[0]!.policyRate;
-  const isYoY = run.history.length - 1 >= WEEKS_PER_YEAR;
 
   return (
     <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 12 }}>
@@ -126,8 +123,8 @@ export function HouseholdsTab() {
               <th style={TH}>Debt / income</th>
               <th style={TH}>Debt service / income</th>
               <th style={TH}>Default rate</th>
-              <th style={TH}>Real income {isYoY ? "(YoY)" : "(ann.)"}</th>
-              <th style={TH}>Real consumption {isYoY ? "(YoY)" : "(ann.)"}</th>
+              <th style={TH}>Real income</th>
+              <th style={TH}>Real consumption</th>
               <th style={TH}>Stress</th>
             </tr>
           </thead>

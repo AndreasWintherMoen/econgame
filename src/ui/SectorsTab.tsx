@@ -1,5 +1,55 @@
+import { LineChart } from "../charts/LineChart";
+import {
+  type TimeSeriesAxisProps,
+  useTimeSeriesAxis,
+} from "../charts/useTimeSeriesAxis";
 import { useGameStore } from "../state/store";
-import { DEFAULT_SECTOR_PARAMS, paramsForSector } from "../sim/sectors";
+import { DEFAULT_SECTOR_PARAMS, paramsForSector, type SectorId } from "../sim/sectors";
+import { WEEKS_PER_QUARTER } from "../sim/time";
+import type { MacroState } from "../sim/types";
+import { TimeRangeSelector } from "./TimeRangeSelector";
+
+const WEEKS_PER_YEAR = WEEKS_PER_QUARTER * 4;
+
+// Distinct colors for the 10 sector lines, ordered to match
+// DEFAULT_SECTOR_PARAMS so adjacent sectors stay visually distinguishable.
+const SECTOR_COLORS = [
+  "#4ea1ff", // housing
+  "#ffb84d", // finance
+  "#7ee787", // mfgDurable
+  "#ff7eb6", // mfgNondurable
+  "#bc8cff", // energy
+  "#79b8ff", // tech
+  "#fcc419", // retail
+  "#51cf66", // healthcare
+  "#ff8787", // government
+  "#a3a8b8", // agriculture
+];
+
+function visibleHistory(
+  history: readonly MacroState[],
+  axis: TimeSeriesAxisProps,
+): readonly MacroState[] {
+  return history.filter((s) => s.week >= axis.xMin && s.week <= axis.xMax);
+}
+
+/** Trailing 1y change in a sector's leverage. Runs always have ≥10y of pre-
+ * game history, so the lookback is always available. Returns undefined only
+ * if the run is somehow shorter than a year. */
+function leverageYoY(
+  history: readonly { week: number; sectors: readonly { id: SectorId; leverage: number }[] }[],
+  sectorId: SectorId,
+): number | undefined {
+  if (history.length <= WEEKS_PER_YEAR) return undefined;
+  const cur = history[history.length - 1]!.sectors.find(
+    (s) => s.id === sectorId,
+  );
+  const past = history[history.length - 1 - WEEKS_PER_YEAR]!.sectors.find(
+    (s) => s.id === sectorId,
+  );
+  if (!cur || !past || past.leverage <= 0) return undefined;
+  return cur.leverage / past.leverage - 1;
+}
 
 const PANEL: React.CSSProperties = {
   background: "var(--bg-panel)",
@@ -49,12 +99,28 @@ function stressColor(stress: number): string {
 
 export function SectorsTab() {
   const run = useGameStore((s) => s.run);
+  const axis = useTimeSeriesAxis();
   if (!run) return null;
   const cur = run.history[run.history.length - 1]!;
+  const visible = visibleHistory(run.history, axis);
 
-  const initialLeverageById = new Map(
-    DEFAULT_SECTOR_PARAMS.map((p) => [p.id, p.initialLeverage]),
-  );
+  const creditGrowthSeries = DEFAULT_SECTOR_PARAMS.map((p, i) => ({
+    name: p.shortName,
+    longName: p.name,
+    color: SECTOR_COLORS[i],
+    data: visible.map(
+      (s) => [s.week, (s.sectors[i]?.creditGrowth ?? 0) * 52 * 100] as const,
+    ),
+  }));
+
+  const leverageSeries = DEFAULT_SECTOR_PARAMS.map((p, i) => ({
+    name: p.shortName,
+    longName: p.name,
+    color: SECTOR_COLORS[i],
+    data: visible.map(
+      (s) => [s.week, s.sectors[i]?.leverage ?? p.initialLeverage] as const,
+    ),
+  }));
 
   return (
     <div
@@ -93,8 +159,7 @@ export function SectorsTab() {
           <tbody>
             {cur.sectors.map((s) => {
               const p = paramsForSector(s.id);
-              const initLev = initialLeverageById.get(s.id) ?? s.leverage;
-              const dLev = (s.leverage - initLev) / initLev;
+              const dLev = leverageYoY(run.history, s.id);
               const annualizedCG = s.creditGrowth * 52;
               const stress = s.stress;
               return (
@@ -115,8 +180,9 @@ export function SectorsTab() {
                   </td>
                   <td style={TD}>{s.leverage.toFixed(2)}×</td>
                   <td style={TD}>
-                    {dLev >= 0 ? "+" : ""}
-                    {(dLev * 100).toFixed(1)}%
+                    {dLev === undefined
+                      ? "—"
+                      : `${dLev >= 0 ? "+" : ""}${(dLev * 100).toFixed(1)}%`}
                   </td>
                   <td style={TD}>
                     {stress < 0.3
@@ -130,6 +196,47 @@ export function SectorsTab() {
             })}
           </tbody>
         </table>
+      </div>
+
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "flex-end",
+        }}
+      >
+        <TimeRangeSelector />
+      </div>
+
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "1fr 1fr",
+          gap: 12,
+        }}
+      >
+        <div style={PANEL}>
+          <LineChart
+            title="Sector credit growth (a.r.)"
+            yName="%"
+            yFormatter={(v) => `${v.toFixed(1)}%`}
+            series={creditGrowthSeries}
+            refLines={[{ value: 0 }]}
+            height={320}
+            yScale
+            {...axis}
+          />
+        </div>
+        <div style={PANEL}>
+          <LineChart
+            title="Sector leverage (debt / output)"
+            yName="×"
+            yFormatter={(v) => `${v.toFixed(2)}×`}
+            series={leverageSeries}
+            height={320}
+            yScale
+            {...axis}
+          />
+        </div>
       </div>
     </div>
   );

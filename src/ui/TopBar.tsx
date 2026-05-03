@@ -57,17 +57,17 @@ function bp(delta: number): string {
 
 const WEEKS_PER_YEAR = WEEKS_PER_QUARTER * 4;
 
-/** Annualized stock-market return: trailing 1y if available, else annualized from start.
- * Returns undefined when there's no prior history (week 0). */
+/** Trailing 1y stock-market return. Runs always have ≥10y of pre-game history,
+ * so the trailing window is always available. Returns undefined only if the
+ * history is too short to look back a year. */
 function equityAnnualizedGrowth(
   history: readonly { markets: { equityIndex: number } }[],
 ): number | undefined {
-  if (history.length < 2) return undefined;
+  if (history.length <= WEEKS_PER_YEAR) return undefined;
   const cur = history[history.length - 1].markets.equityIndex;
-  const lookback = Math.min(WEEKS_PER_YEAR, history.length - 1);
-  const past = history[history.length - 1 - lookback].markets.equityIndex;
+  const past = history[history.length - 1 - WEEKS_PER_YEAR].markets.equityIndex;
   if (past <= 0) return undefined;
-  return Math.pow(cur / past, WEEKS_PER_YEAR / lookback) - 1;
+  return cur / past - 1;
 }
 
 export function TopBar() {
@@ -76,7 +76,6 @@ export function TopBar() {
   const cur = currentMacro(run);
   const release = latestRelease(run);
   const equityGrowth = equityAnnualizedGrowth(run.history);
-  const equityIsYoY = run.history.length - 1 >= WEEKS_PER_YEAR;
   const longYield =
     cur.markets.yieldCurve.find((p) => p.months === 120)?.rate ?? cur.policyRate;
 
@@ -178,9 +177,7 @@ export function TopBar() {
         >
           {equityGrowth !== undefined ? signedPct(equityGrowth, 1) : "—"}
         </span>
-        <span style={SUB}>
-          {equityIsYoY ? "YoY" : "annualized"} · 10y {pct(longYield, 1)}
-        </span>
+        <span style={SUB}>YoY · 10y {pct(longYield, 1)}</span>
       </div>
 
       <div style={{ ...KPI_STYLE, borderRight: "none" }}>

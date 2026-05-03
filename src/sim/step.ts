@@ -535,7 +535,13 @@ export function step(
   const potentialGDP =
     prev.potentialGDP * (1 + (config.potentialGrowthAnnual / 4) * DT);
   const realGDP = potentialGDP * (1 + outputGap);
-  const unemployment = prev.naturalUnemployment - config.okunCoef * outputGap;
+  // Unemployment partially adjusts toward its Okun-implied target each tick,
+  // so it lags output (labour hoarding in downturns, jobless recoveries). The
+  // quarterly adjustment speed is scaled to weekly cadence.
+  const okunTarget = prev.naturalUnemployment - config.okunCoef * outputGap;
+  const uAlpha = partialAlphaWeekly(config.unemploymentAdjustSpeed);
+  const unemployment =
+    (1 - uAlpha) * prev.unemployment + uAlpha * okunTarget;
 
   // 11. Markets
   const newStateForMarkets: MacroState = {

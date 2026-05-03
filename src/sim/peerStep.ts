@@ -141,9 +141,21 @@ export function stepPeer(
           profile.taylorOutputCoef * outputGap,
       ),
     );
+    // Crisis damper: when the un-smoothed Taylor target drifts far from the
+    // current rate, the smoothing weight decays exponentially so the peer
+    // moves decisively. Without this, heavy smoothing + the inertia threshold
+    // can pin peers at the wrong rate during deflationary depressions or
+    // hyperinflations — desired moves get chronically squashed below the
+    // 50 bp threshold and the rule never fires. Real CBs cut 75–100 bp at a
+    // time in 2008/2020-style emergencies; this brings that behaviour back.
+    const targetGap = Math.abs(taylorTarget - prev.policyRate);
+    const smoothingDamper = Math.exp(
+      -targetGap / config.peerSmoothingCrisisScale,
+    );
+    const effectiveSmoothing = profile.taylorSmoothing * smoothingDamper;
     const desired =
-      profile.taylorSmoothing * prev.policyRate +
-      (1 - profile.taylorSmoothing) * taylorTarget;
+      effectiveSmoothing * prev.policyRate +
+      (1 - effectiveSmoothing) * taylorTarget;
     const cap = config.peerMaxRateMovePerQuarter;
     const cappedDesired = Math.max(
       prev.policyRate - cap,

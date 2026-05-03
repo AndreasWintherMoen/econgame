@@ -166,6 +166,10 @@ export function LineChart({
       show: series.length > 1,
       textStyle: { color: TEXT_DIM },
       top: title ? 24 : 4,
+      // Constrain to the right portion of the chart so many-item legends wrap
+      // into 2+ rows next to the title rather than overflowing across the
+      // y-axis. Few-item legends still fit on one row inside this band.
+      left: title ? "35%" : 8,
       right: 8,
       icon: "circle",
       itemWidth: 8,
@@ -184,7 +188,14 @@ export function LineChart({
         },
       },
     },
-    grid: { left: 56, right: 16, top: title ? 56 : 32, bottom: 36 },
+    // Reserve more vertical space above the plot when the legend is likely to
+    // wrap to a second row (>5 series in the constrained-width legend band).
+    grid: {
+      left: 56,
+      right: 16,
+      top: title ? (series.length > 5 ? 84 : 64) : 32,
+      bottom: 36,
+    },
     tooltip: {
       trigger: "axis",
       backgroundColor: "#0b0d10",

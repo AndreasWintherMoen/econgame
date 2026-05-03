@@ -368,6 +368,37 @@ describe("Phase 3 monetary tools", () => {
     expect(anyMoved).toBe(true);
   });
 
+  it("peer in deep deflation cuts aggressively (smoothing crisis damper)", () => {
+    // Force a peer into catastrophic deflation by hand, then run a few
+    // quarters and verify it actually cuts. Without the smoothing crisis
+    // damper, heavy default smoothing + the 50 bp inertia threshold would
+    // pin the peer at its starting rate while the desired Taylor target was
+    // 100s of bp lower.
+    const initial = createCalmInitialState(noShockConfig);
+    const targetPeerIdx = 0;
+    const startingRate = 0.06; // 6% — well above neutral
+    const stressedPeers = initial.peers.map((p, i) =>
+      i === targetPeerIdx
+        ? {
+            ...p,
+            inflation: -0.20, // -20% inflation, hyperdeflation
+            inflationExpected: -0.15,
+            outputGap: -0.40, // depression
+            policyRate: startingRate,
+          }
+        : p,
+    );
+    let s = { ...initial, peers: stressedPeers };
+    const rng = mulberry32(900);
+    for (let i = 0; i < 6 * WEEKS_PER_QUARTER; i++) {
+      s = step(s, decisions(), rng, noShockConfig).state;
+    }
+    const peerAfter = s.peers[targetPeerIdx]!;
+    // Should have cut multiple times — 6 quarters × 100 bp/q cap = up to 6 pp.
+    // Conservative assertion: at least 3 pp of cuts (300 bp) over 6 quarters.
+    expect(startingRate - peerAfter.policyRate).toBeGreaterThan(0.03);
+  });
+
   it("home rate hike strengthens home FX (peer FX vs home rises)", () => {
     const { a: baseline, b: hike } = runPaired(
       12,

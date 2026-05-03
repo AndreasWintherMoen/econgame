@@ -27,29 +27,26 @@ function visibleHistory(
   return history.filter((s) => s.week >= axis.xMin && s.week <= axis.xMax);
 }
 
-/** Income-share-weighted YoY growth of a tier-level index, sampled at every
- * point in `visible`. Uses trailing 1y if available at that point, else
- * annualises from run start. Returns [week, percent] pairs. */
+/** Income-share-weighted trailing-1y growth of a tier-level index, sampled at
+ * every point in `visible` that has at least a year of history behind it.
+ * Returns [week, percent] pairs. */
 function computeAggregateYoY(
   fullHistory: readonly MacroState[],
   visible: readonly MacroState[],
   pick: (t: MacroState["tiers"][number]) => number,
 ): ReadonlyArray<readonly [number, number]> {
-  if (fullHistory.length < 2) return [];
   return visible
     .map((s) => {
       const idxInFull = fullHistory.indexOf(s);
-      if (idxInFull <= 0) return null;
-      const lookback = Math.min(WEEKS_PER_YEAR, idxInFull);
-      const past = fullHistory[idxInFull - lookback]!;
+      if (idxInFull < WEEKS_PER_YEAR) return null;
+      const past = fullHistory[idxInFull - WEEKS_PER_YEAR]!;
       let weighted = 0;
       for (let i = 0; i < s.tiers.length; i++) {
         const params = DEFAULT_TIER_PARAMS[i]!;
         const cur = pick(s.tiers[i]!);
         const prev = pick(past.tiers[i]!);
         if (prev <= 0) continue;
-        const annualized = Math.pow(cur / prev, WEEKS_PER_YEAR / lookback) - 1;
-        weighted += params.incomeShare * annualized;
+        weighted += params.incomeShare * (cur / prev - 1);
       }
       return [s.week, weighted * 100] as const;
     })
@@ -203,7 +200,7 @@ export function MarketsTab() {
         </div>
         <div style={PANEL}>
           <LineChart
-            title="Real income vs consumption (YoY)"
+            title="Real income vs consumption"
             yName="%"
             yFormatter={(v) => `${v.toFixed(2)}%`}
             series={[

@@ -17,6 +17,12 @@ export interface SimConfig {
   pcSlope: number;
 
   okunCoef: number;
+  /** Per-quarter speed at which unemployment partially adjusts toward its
+   * Okun-implied target. <1 means firms hoard labour in downturns and hire
+   * back slowly in recoveries — empirically unemployment lags output by 1–2
+   * quarters. Quarterly α ≈ 0.30 ⇒ ~1.5q lag. Weekly α is derived via
+   * partialAlphaWeekly. */
+  unemploymentAdjustSpeed: number;
 
   credibilityAdjustSpeed: number;
   /** Extra adjust-speed per unit of |inflation deviation|. Big deviations decay credibility faster. */
@@ -114,6 +120,15 @@ export interface SimConfig {
    * desired move is below this. Stops the Taylor rule from making tiny 25 bp
    * adjustments every quarter when nothing has materially changed. */
   peerMinRateMoveThreshold: number;
+  /** Scale (in fractional rate units) over which a peer's smoothing weight
+   * decays as the un-smoothed Taylor target drifts away from current rate.
+   * Smaller value = smoothing breaks down faster (peer reacts more decisively
+   * in crises). At target gap = scale, smoothing weight is multiplied by
+   * 1/e ≈ 0.37. At 4× scale, by ~0.018 (essentially off). Without this damper,
+   * heavy smoothing + the inertia threshold can trap peers in catastrophic
+   * deflation/inflation while their desired move is chronically too small to
+   * fire. */
+  peerSmoothingCrisisScale: number;
 
   /** Pass-through from policy rate to tier debt service per unit of variable-rate exposure. */
   tierDebtServiceSensitivity: number;
@@ -199,6 +214,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   pcSlope: 0.15,
 
   okunCoef: 0.4,
+  unemploymentAdjustSpeed: 0.30, // ≈1.5q half-life of labour-hoarding lag
 
   credibilityAdjustSpeed: 0.05,
   credibilityDecayDeviationCoef: 2.0,
@@ -261,6 +277,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   peerInitSizeSigma: 0.20,
   peerMaxRateMovePerQuarter: 0.01, // 100 bp
   peerMinRateMoveThreshold: 0.005, // 50 bp
+  peerSmoothingCrisisScale: 0.025, // 250 bp ⇒ smoothing damps ~37% at this gap
 
   tierDebtServiceSensitivity: 0.6,
   tierDefaultStress: 0.4,
