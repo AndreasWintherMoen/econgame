@@ -389,6 +389,11 @@ export function step(
     0.20,
     0.50,
   );
+  const housingParams = DEFAULT_SECTOR_PARAMS.find((p) => p.id === "housing")!;
+  const housingSector = newSectors.find((s) => s.id === "housing")!;
+  const housingLeverageDeviation =
+    (housingSector.leverage - housingParams.initialLeverage) /
+    housingParams.initialLeverage;
   const newTiers = stepTiers(
     prev.tiers,
     {
@@ -396,6 +401,7 @@ export function step(
       aggregateOutputGap: provisionalGap,
       trendWeeklyGrowth: trendWeekly,
       initialPolicyRate: config.initialPolicyRate,
+      housingLeverageDeviation,
     },
     config,
   );

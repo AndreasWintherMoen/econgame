@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_CONFIG } from "./config";
+import { DEFAULT_CONFIG, type SimConfig } from "./config";
 import { createCalmInitialState } from "./init";
 import { mulberry32 } from "./rng";
 import { paramsForSector } from "./sectors";
@@ -330,6 +330,44 @@ describe("Phase 3 monetary tools", () => {
     expect(
       Math.abs(tightRetail.creditGrowth - baselineRetail.creditGrowth),
     ).toBeLessThan(0.001);
+  });
+
+  it("housing leverage amplifies household defaults under stress but stays inert in good times", () => {
+    // A heavily-levered housing book, as if years of loose LTV had run.
+    const elevateHousing = (s: MacroState): MacroState => ({
+      ...s,
+      sectors: s.sectors.map((sec) =>
+        sec.id === "housing" ? { ...sec, leverage: sec.leverage * 2.5 } : sec,
+      ),
+    });
+    const sumDefaults = (s: MacroState): number =>
+      s.tiers.reduce((acc, t) => acc + t.defaultRate, 0);
+    const run = (config: SimConfig, d: Decisions, quarters: number): MacroState => {
+      let s = elevateHousing(createCalmInitialState(config));
+      const rng = mulberry32(99);
+      for (let i = 0; i < quarters * WEEKS_PER_QUARTER; i++) {
+        s = step(s, d, rng, config).state;
+      }
+      return s;
+    };
+
+    const noGain: SimConfig = { ...noShockConfig, leverageFragilityGain: 0 };
+    const hike = decisions({ policyRate: DEFAULT_CONFIG.initialPolicyRate + 0.02 });
+    const cut = decisions({ policyRate: DEFAULT_CONFIG.initialPolicyRate - 0.02 });
+
+    // Effect of the fragility gain = defaults(gain on) − defaults(gain off),
+    // measured on the *same* elevated-leverage book and RNG.
+    const stressEffect =
+      sumDefaults(run(noShockConfig, hike, 8)) - sumDefaults(run(noGain, hike, 8));
+    const boomEffect = Math.abs(
+      sumDefaults(run(noShockConfig, cut, 8)) - sumDefaults(run(noGain, cut, 8)),
+    );
+
+    // Downturn: the levered book defaults materially harder with the gain on.
+    expect(stressEffect).toBeGreaterThan(0.005);
+    // Boom: default stress is negative, so the gain is all but inert — its
+    // residual effect is negligible (orders of magnitude below the downturn).
+    expect(boomEffect).toBeLessThan(stressEffect * 0.01);
   });
 
   it("aggregate inflation is the cpi-weighted rollup of sectors", () => {

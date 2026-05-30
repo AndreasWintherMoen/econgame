@@ -133,6 +133,10 @@ export interface HouseholdContext {
   trendWeeklyGrowth: number;
   /** Initial policy rate (anchoring the steady-state debt service for stress calc). */
   initialPolicyRate: number;
+  /** Housing-sector leverage deviation from baseline ((leverage − initial) /
+   * initial). Amplifies the worsening direction of default stress only — see
+   * config.leverageFragilityGain. */
+  housingLeverageDeviation: number;
 }
 
 function computeDebtServiceRatio(
@@ -190,9 +194,18 @@ export function stepTiers(
     // (improve defaults in booms / low rates).
     const dsrDelta = debtServiceRatio - initialDebtServiceRatio;
     const cycleStress = -context.aggregateOutputGap * params.cyclicality;
-    const adjustment =
+    // "Double trigger": accumulated housing leverage (driven by the LTV cap)
+    // amplifies how hard defaults worsen when a rate/recession shock fires, but
+    // is inert in calm times — so it only multiplies a *positive* adjustment.
+    const fragility =
+      1 +
+      config.leverageFragilityGain *
+        Math.max(0, context.housingLeverageDeviation);
+    const rawAdjustment =
       config.tierDefaultStress * dsrDelta +
       config.tierDefaultRecessionSensitivity * cycleStress;
+    const adjustment =
+      rawAdjustment > 0 ? rawAdjustment * fragility : rawAdjustment;
     // Asymmetric: linear when worsening; exponential asymptote toward
     // (minRatio × initialDefaultRate) when improving so good times can lower
     // defaults but never to zero. Continuous and smooth at adjustment=0.

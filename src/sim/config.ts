@@ -192,6 +192,13 @@ export interface SimConfig {
    * approach in deep booms / sustained easy money but never reach. 0.2 = "in
    * the best of times, defaults are still 20% of long-run baseline." */
   tierDefaultMinRatio: number;
+  /** How strongly accumulated housing-sector leverage amplifies the *worsening*
+   * of household defaults. A high-LTV (thinly-capitalised) housing book defaults
+   * harder when a rate shock or recession hits, but adds no extra defaults in
+   * calm times — the "double trigger": thin equity only bites when a cash-flow
+   * or cycle shock is also firing. Multiplier on positive default stress is
+   * 1 + gain × max(0, housing leverage deviation from baseline). 0 disables it. */
+  leverageFragilityGain: number;
   /** Tier consumption response to a 100 bp rise in debt service ratio. */
   tierConsumptionDebtServiceBeta: number;
   /** Tier consumption response to its own income growth. */
@@ -343,6 +350,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   tierDefaultStress: 0.4,
   tierDefaultRecessionSensitivity: 1.0,
   tierDefaultMinRatio: 0.2,
+  leverageFragilityGain: 0.5,
   tierConsumptionDebtServiceBeta: 1.5,
   tierConsumptionIncomeBeta: 0.7,
   tierConsumptionGapElasticity: 0.10,
