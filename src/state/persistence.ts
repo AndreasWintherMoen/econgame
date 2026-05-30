@@ -88,6 +88,15 @@ export function deserializeRun(s: SerializedRun): RunState {
       peers: h.peers.map((p) => ({
         ...p,
         equityIndex: p.equityIndex ?? 100,
+        // Old saves predate the Taylor-rule momentum history buffers —
+        // initialise them filled with the current value so all momentum
+        // lookbacks (1q, YoY) read zero on the first quarter post-load.
+        inflationHistory:
+          p.inflationHistory ?? new Array<number>(4).fill(p.inflation),
+        outputGapHistory:
+          p.outputGapHistory ?? new Array<number>(4).fill(p.outputGap),
+        // Old saves predate the reversal-hysteresis tracker.
+        lastPolicyMove: p.lastPolicyMove ?? 0,
       })),
       activeEvents: h.activeEvents.map((e) => ({
         ...e,

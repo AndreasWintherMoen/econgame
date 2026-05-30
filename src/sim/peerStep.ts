@@ -126,18 +126,38 @@ export function stepPeer(
   //    reflects modest negative-rate willingness (SNB/ECB/BOJ), not a hard
   //    zero; ceiling stops the rule from running into hyperinflation territory.
   const NOMINAL_FLOOR = -0.01;
-  const NOMINAL_CEILING = 0.25;
   let policyRate = prev.policyRate;
   if (home.firstTickOfQuarter) {
+    // Forward-looking momentum terms: respond to *change* not just level.
+    // Two horizons:
+    //   • 1-quarter: catches sudden moves (e.g. inflation accelerating
+    //     from 1% → 2% in one quarter)
+    //   • Year-over-year: catches slow drift the 1q view misses (e.g. 0.1%/q
+    //     creep that adds up to 0.4% over a year)
+    // Both fire even when the level is still inside target — peer starts
+    // moving before the data crosses the line, which matters because of
+    // the 2q transmission lag.
+    const infl1qAgo = prev.inflationHistory[0] ?? prev.inflation;
+    const inflYoYAgo = prev.inflationHistory[3] ?? prev.inflation;
+    const gap1qAgo = prev.outputGapHistory[0] ?? prev.outputGap;
+    const gapYoYAgo = prev.outputGapHistory[3] ?? prev.outputGap;
+    const inflationMomentum1Q = inflation - infl1qAgo;
+    const inflationMomentumYoY = inflation - inflYoYAgo;
+    const outputGapMomentum1Q = outputGap - gap1qAgo;
+    const outputGapMomentumYoY = outputGap - gapYoYAgo;
     const taylorTarget = Math.max(
       NOMINAL_FLOOR,
       Math.min(
-        NOMINAL_CEILING,
+        config.peerNominalRateCeiling,
         profile.neutralRealRate +
           prev.inflationTarget +
           profile.taylorInflationCoef *
             (inflationExpected - prev.inflationTarget) +
-          profile.taylorOutputCoef * outputGap,
+          config.peerTaylorInflationMomentumCoef * inflationMomentum1Q +
+          config.peerTaylorInflationMomentumCoefYoY * inflationMomentumYoY +
+          profile.taylorOutputCoef * outputGap +
+          config.peerTaylorOutputMomentumCoef * outputGapMomentum1Q +
+          config.peerTaylorOutputMomentumCoefYoY * outputGapMomentumYoY,
       ),
     );
     // Crisis damper: when the un-smoothed Taylor target drifts far from the
@@ -151,31 +171,85 @@ export function stepPeer(
     const smoothingDamper = Math.exp(
       -targetGap / config.peerSmoothingCrisisScale,
     );
-    const effectiveSmoothing = profile.taylorSmoothing * smoothingDamper;
+    // Floor the effective smoothing — even in deep crises, peers retain
+    // significant inertia so per-quarter moves stay measured. Without the
+    // floor the damper goes near zero at moderate gaps and peers chase the
+    // target with 200 bp+ moves every quarter when much smaller adjustments
+    // would do. The crisis damper still matters: it shifts the effective
+    // smoothing from the high default (0.93) toward the floor (0.8), so big
+    // gaps still produce bigger moves than small gaps — just bounded.
+    const effectiveSmoothing = Math.max(
+      config.peerSmoothingFloor,
+      profile.taylorSmoothing * smoothingDamper,
+    );
     const desired =
       effectiveSmoothing * prev.policyRate +
       (1 - effectiveSmoothing) * taylorTarget;
-    const cap = config.peerMaxRateMovePerQuarter;
+    // Adaptive cap: in true crises (large target gap) the per-quarter cap
+    // expands so peers can do Volcker-style 200-500 bp moves rather than
+    // chasing inflation up at +100 bp/q indefinitely. Normal conditions are
+    // unaffected (the max(1, ...) keeps the baseline cap as a floor).
+    const capScale = Math.max(
+      1,
+      targetGap / config.peerMaxMoveCrisisScale,
+    );
+    const cap = config.peerMaxRateMovePerQuarter * capScale;
     const cappedDesired = Math.max(
       prev.policyRate - cap,
       Math.min(prev.policyRate + cap, desired),
     );
-    // Inertia: hold the rate if the desired move is too small to justify
-    // touching the dial. Real CBs don't make 12.5 bp adjustments every
-    // quarter just because the Taylor rule drifted a little.
-    if (
-      Math.abs(cappedDesired - prev.policyRate) <
-      config.peerMinRateMoveThreshold
-    ) {
-      policyRate = prev.policyRate;
+    // Quantise the desired move to 25 bp steps, but force at least one step
+    // when the raw desired direction is meaningfully non-zero. Without this
+    // "force at least one step" rule, the smoothing floor + naive rounding
+    // creates a deadband where peer can't track gaps below ~83 bp — small
+    // desired moves round to 0 and peer freezes. The 5 bp noise threshold
+    // ignores quarter-to-quarter noise but lets peer always make 25 bp
+    // progress when there's a real signal.
+    //
+    // All comparisons in integer bp to dodge float precision (e.g.
+    // 0.02 - 0.0225 = -0.0024999999999999988, not exactly -0.0025).
+    const RATE_STEP = 0.0025;
+    const NOISE_BP = 5;
+    const desiredMoveBp = Math.round(
+      Math.abs(cappedDesired - prev.policyRate) * 10000,
+    );
+    let proposedRate: number;
+    if (desiredMoveBp < NOISE_BP) {
+      // Below noise floor — hold.
+      proposedRate = prev.policyRate;
     } else {
-      // Quantise to 25 bp increments to match the player's decision granularity.
-      const RATE_STEP = 0.0025;
-      policyRate = Math.max(
-        NOMINAL_FLOOR,
-        Math.round(cappedDesired / RATE_STEP) * RATE_STEP,
-      );
+      // Use floor (round-toward-fewer-steps) so peer never overshoots the
+      // raw desired move — encodes the gradualist preference for "many
+      // small moves" over "one big move". A 39 bp desired becomes a 25 bp
+      // move (one step), not a 50 bp move. The max(1, …) guarantees at
+      // least one 25 bp step when the noise floor is cleared, which closes
+      // the deadband: peer always makes progress toward the target.
+      const direction = cappedDesired > prev.policyRate ? 1 : -1;
+      const steps = Math.max(1, Math.floor(desiredMoveBp / 25));
+      proposedRate = prev.policyRate + direction * steps * RATE_STEP;
     }
+    const proposedMove = proposedRate - prev.policyRate;
+
+    // Reversal hysteresis: if the proposed move would REVERSE last quarter's
+    // actual move, require a much stronger signal to clear the inertia.
+    const lastMove = prev.lastPolicyMove ?? 0;
+    const isReversal =
+      lastMove !== 0 &&
+      proposedMove !== 0 &&
+      Math.sign(proposedMove) === -Math.sign(lastMove);
+    if (isReversal) {
+      const proposedMoveBp = Math.round(Math.abs(proposedMove) * 10000);
+      const reversalMinBp = Math.round(
+        config.peerMinRateMoveThreshold *
+          config.peerReversalThresholdMultiplier *
+          10000,
+      );
+      if (proposedMoveBp < reversalMinBp) {
+        proposedRate = prev.policyRate;
+      }
+    }
+
+    policyRate = Math.max(NOMINAL_FLOOR, proposedRate);
   }
 
   // 4) FX vs home: AR(1) shock; UIP-ish drift toward rate-differential implied
@@ -215,6 +289,21 @@ export function stepPeer(
     equityFromMarket * (peerEv?.equityShockMultiplier ?? 1),
   );
 
+  // Roll the rolling history buffers forward at quarter boundaries. New
+  // value goes to index 0, oldest (index PEER_HISTORY_LEN-1) is dropped.
+  // Between quarters we hold them — only quarter-boundary snapshots matter.
+  const inflationHistory = home.firstTickOfQuarter
+    ? [inflation, ...prev.inflationHistory.slice(0, -1)]
+    : prev.inflationHistory;
+  const outputGapHistory = home.firstTickOfQuarter
+    ? [outputGap, ...prev.outputGapHistory.slice(0, -1)]
+    : prev.outputGapHistory;
+  // Track the actual signed move on quarter boundaries (reset to 0 on a hold
+  // so the reversal hysteresis only fires after a genuine recent move).
+  const lastPolicyMove = home.firstTickOfQuarter
+    ? policyRate - prev.policyRate
+    : prev.lastPolicyMove ?? 0;
+
   return {
     ...prev,
     outputGap,
@@ -224,6 +313,9 @@ export function stepPeer(
     fxVsHome,
     fxShock,
     equityIndex,
+    inflationHistory,
+    outputGapHistory,
+    lastPolicyMove,
   };
 }
 

@@ -122,8 +122,9 @@ export interface SimConfig {
   peerInitFxSigma: number;
   /** σ for peer initial GDP-size dispersion (multiplicative). */
   peerInitSizeSigma: number;
-  /** Hard cap on |Δ policyRate| per quarter for peer central banks (in
-   * fractional rate units). Real CBs almost never move >100 bp in one go. */
+  /** Baseline cap on |Δ policyRate| per quarter for peer central banks (in
+   * fractional rate units). Most CB moves are ≤200 bp; the cap can expand
+   * further in true crises via peerMaxMoveCrisisScale. */
   peerMaxRateMovePerQuarter: number;
   /** Inertia threshold: peers hold their rate if the smoothed-and-capped
    * desired move is below this. Stops the Taylor rule from making tiny 25 bp
@@ -138,6 +139,46 @@ export interface SimConfig {
    * deflation/inflation while their desired move is chronically too small to
    * fire. */
   peerSmoothingCrisisScale: number;
+  /** Lower bound on the *effective* smoothing weight after the crisis damper.
+   * Even in extreme conditions, peers retain some inertia — they don't go
+   * full "ignore last quarter's rate". Floor 0.85 = peer moves at most 15%
+   * of the remaining target gap per quarter, which combined with 25 bp
+   * quantisation produces a deadband of roughly ±83 bp around the Taylor
+   * target. Below that, peer holds; above it, peer makes 25-50 bp moves.
+   * Encodes the gradualist real-CB preference: many small steps rather than
+   * fewer large ones. Adaptive cap and damper still let large gaps produce
+   * larger moves. */
+  peerSmoothingFloor: number;
+  /** Scale at which the peer's per-quarter rate-move cap *expands*. The
+   * effective cap = peerMaxRateMovePerQuarter × max(1, targetGap / scale).
+   * E.g. with scale = 0.05 (500 bp) and gap = 10 pp, cap doubles. Lets peer
+   * CBs make Volcker-style 200-500 bp moves in true hyperinflations rather
+   * than chasing inflation up indefinitely at +100 bp/q. */
+  peerMaxMoveCrisisScale: number;
+  /** Hard ceiling on peer nominal policy rate. Was 25%; raised so peers can
+   * actually fight hyperinflation (Brazil/Turkey/Argentina-style episodes
+   * have hit 30–80%). */
+  peerNominalRateCeiling: number;
+  /** Coefficient on 1-quarter inflation momentum (Δ inflation vs. start of
+   * last quarter). Captures sudden acceleration / deceleration. 0.4 ⇒ each
+   * pp/q of inflation change adds 40 bp to the Taylor target. Kept modest
+   * because 1q changes are noisy — the YoY coef does most of the trend work. */
+  peerTaylorInflationMomentumCoef: number;
+  /** Coefficient on year-over-year inflation momentum (Δ inflation vs. start
+   * of the same quarter one year ago). Catches slow-burn drift that a
+   * single-quarter view misses. Smaller than the 1q coef because the YoY
+   * window already aggregates 4 quarters of change. */
+  peerTaylorInflationMomentumCoefYoY: number;
+  /** Coefficient on 1-quarter output-gap momentum. */
+  peerTaylorOutputMomentumCoef: number;
+  /** Coefficient on year-over-year output-gap momentum. */
+  peerTaylorOutputMomentumCoefYoY: number;
+  /** Multiplier on the inertia threshold when the peer's desired move would
+   * REVERSE the previous quarter's actual move (cut after hike or vice versa).
+   * Captures the real-world reluctance to flip-flop — CBs strongly prefer
+   * consistency, and a reversal needs much stronger justification than a
+   * continuation. 3 ⇒ peer needs ~3× more signal to reverse direction. */
+  peerReversalThresholdMultiplier: number;
 
   /** Pass-through from policy rate to tier debt service per unit of variable-rate exposure. */
   tierDebtServiceSensitivity: number;
@@ -286,9 +327,17 @@ export const DEFAULT_CONFIG: SimConfig = {
   peerInitInflationSigma: 0.005,
   peerInitFxSigma: 0.05,
   peerInitSizeSigma: 0.20,
-  peerMaxRateMovePerQuarter: 0.01, // 100 bp
-  peerMinRateMoveThreshold: 0.005, // 50 bp
+  peerMaxRateMovePerQuarter: 0.02, // 200 bp
+  peerMinRateMoveThreshold: 0.0025, // 25 bp — peer can make standard 25 bp moves
   peerSmoothingCrisisScale: 0.025, // 250 bp ⇒ smoothing damps ~37% at this gap
+  peerSmoothingFloor: 0.85, // peer retains ≥85% inertia (≤15% move/q of gap)
+  peerMaxMoveCrisisScale: 0.05, // 500 bp ⇒ cap doubles when gap reaches this
+  peerNominalRateCeiling: 0.50, // 50% nominal ceiling (vs old 25%)
+  peerTaylorInflationMomentumCoef: 0.4,
+  peerTaylorInflationMomentumCoefYoY: 0.5,
+  peerTaylorOutputMomentumCoef: 0.2,
+  peerTaylorOutputMomentumCoefYoY: 0.25,
+  peerReversalThresholdMultiplier: 3.0,
 
   tierDebtServiceSensitivity: 0.6,
   tierDefaultStress: 0.4,

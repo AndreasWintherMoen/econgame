@@ -169,9 +169,24 @@ export interface PeerCountry {
   fxShock: number;
   /** Local equity index, 100 at run start (same model as home). */
   equityIndex: number;
+  /** Inflation snapshots from the last 4 quarters (index 0 = 1q ago, index 3
+   * = 4q ago / 1y ago). Powers the peer Taylor rule's momentum terms — the
+   * 1q view catches sudden moves, the YoY view catches slow drift. Updated
+   * at firstTickOfQuarter. */
+  inflationHistory: readonly number[];
+  /** Same buffer for output gap — same length, same convention. */
+  outputGapHistory: readonly number[];
+  /** Signed size of the previous quarter's actual policy-rate move. Powers
+   * the reversal-hysteresis check: a desired move in the OPPOSITE direction
+   * needs to clear a stiffer inertia threshold. Reset to 0 on a HOLD. */
+  lastPolicyMove: number;
   /** Static structural params (snapshot of profile + GDP share). */
   profile: PeerArchetypeProfile;
 }
+
+/** Length of the per-peer rolling history. Index 0 = 1q ago, index 3 = 4q ago.
+ * Sized for 1-quarter and year-over-year momentum lookbacks. */
+export const PEER_HISTORY_LEN = 4;
 
 /** Generate the 5 peer countries from the 5 non-default archetypes. Names are
  * deterministic per archetype (so the player learns to recognise them), but
@@ -212,6 +227,11 @@ export function generatePeers(rng: RNG, config: SimConfig): PeerCountry[] {
       fxVsHome,
       fxShock: 0,
       equityIndex: 100,
+      // Initialise history buffers with current values — momentum starts at
+      // zero in all lookback windows.
+      inflationHistory: new Array<number>(PEER_HISTORY_LEN).fill(inflation),
+      outputGapHistory: new Array<number>(PEER_HISTORY_LEN).fill(initialGap),
+      lastPolicyMove: 0,
       profile: { ...profile, gdpShareVsHome },
     };
   });

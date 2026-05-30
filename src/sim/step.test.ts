@@ -388,7 +388,7 @@ describe("Phase 3 monetary tools", () => {
           }
         : p,
     );
-    let s = { ...initial, peers: stressedPeers };
+    let s: MacroState = { ...initial, peers: stressedPeers };
     const rng = mulberry32(900);
     for (let i = 0; i < 6 * WEEKS_PER_QUARTER; i++) {
       s = step(s, decisions(), rng, noShockConfig).state;
