@@ -3,6 +3,7 @@ import { LineChart } from "../charts/LineChart";
 import { useTimeSeriesAxis } from "../charts/useTimeSeriesAxis";
 import { quarterLabel, useGameStore } from "../state/store";
 import { COUNTRY_ARCHETYPES } from "../sim/archetypes";
+import { softFloor } from "../sim/clamp";
 import { DEFAULT_CONFIG } from "../sim/config";
 import { EVENT_TEMPLATES } from "../sim/events";
 import type { PeerCountry } from "../sim/peers";
@@ -216,10 +217,18 @@ function PeerDetail({
   const realRate = peer.policyRate - peer.inflationExpected;
   // Peer unemployment isn't simulated as state — derive it via Okun's law
   // from the output gap, using the same global natural rate the home economy
-  // uses (the model doesn't differentiate per archetype yet).
+  // uses (the model doesn't differentiate per archetype yet). Apply the same
+  // soft frictional-unemployment floor as the home model so extreme positive
+  // output gaps don't display nonsensical negative unemployment.
   const NATURAL_U = DEFAULT_CONFIG.initialNaturalU;
   const OKUN = DEFAULT_CONFIG.okunCoef;
-  const unemployment = NATURAL_U - OKUN * peer.outputGap;
+  const peerUnemployment = (gap: number): number =>
+    softFloor(
+      NATURAL_U - OKUN * gap,
+      DEFAULT_CONFIG.unemploymentFrictionalFloor,
+      DEFAULT_CONFIG.unemploymentFloorScale,
+    );
+  const unemployment = peerUnemployment(peer.outputGap);
 
   // Build per-peer time series from run.history. Filter to the visible window
   // so charts with auto-scaled y-axes fit the selected range, not the full run.
@@ -248,7 +257,7 @@ function PeerDetail({
   );
   const fxSeries = series.map(({ week, p }) => [week, p.fxVsHome] as const);
   const unemploymentSeries = series.map(
-    ({ week, p }) => [week, (NATURAL_U - OKUN * p.outputGap) * 100] as const,
+    ({ week, p }) => [week, peerUnemployment(p.outputGap) * 100] as const,
   );
   const equitySeries = series.map(({ week, p }) => [week, p.equityIndex] as const);
 
@@ -455,7 +464,11 @@ function buildPeerNews(peer: PeerCountry, run: RunState): PeerNewsEntry[] {
 
     // Quarter-end stats release (mirrors home's PublishedStats cadence).
     if (week > 0 && week % WEEKS_PER_QUARTER === 0) {
-      const u = NATURAL_U - OKUN * curPeer.outputGap;
+      const u = softFloor(
+        NATURAL_U - OKUN * curPeer.outputGap,
+        DEFAULT_CONFIG.unemploymentFrictionalFloor,
+        DEFAULT_CONFIG.unemploymentFloorScale,
+      );
       const q = Math.floor(week / WEEKS_PER_QUARTER);
       out.push({
         week,

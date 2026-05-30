@@ -1,3 +1,4 @@
+import { softClamp, softFloor } from "./clamp";
 import { DEFAULT_CONFIG, type SimConfig } from "./config";
 import {
   type ActiveEvent,
@@ -355,7 +356,9 @@ export function step(
       Math.min(15, prevSector.leverage * (1 + creditGrowth - trendWeekly)),
     );
 
-    const clampedGap = Math.max(-0.80, Math.min(0.50, newSectorGap));
+    // Soft clamp lets the curve approach the limit smoothly instead of
+    // slamming into a flat line. Sector-level can swing more than aggregate.
+    const clampedGap = softClamp(newSectorGap, 0.40, 0.80);
     const dLeverage = (newLeverage - p.initialLeverage) / p.initialLeverage;
     // creditGrowth is per-week → annualise by × 52.
     const annualizedCG = creditGrowth * 52;
@@ -367,7 +370,7 @@ export function step(
     return {
       id: p.id,
       outputGap: clampedGap,
-      inflation: Math.max(-0.50, Math.min(0.50, newSectorInflation)),
+      inflation: softClamp(newSectorInflation, 0.30, 0.60),
       leverage: newLeverage,
       creditGrowth,
       employmentShare: prevSector.employmentShare,
@@ -381,9 +384,10 @@ export function step(
     return acc + w * s.outputGap;
   }, 0);
   const trendWeekly = (config.potentialGrowthAnnual / 4) * DT;
-  const provisionalGap = Math.max(
-    -0.50,
-    Math.min(0.30, sectoralGap + trade.netExportsContribution),
+  const provisionalGap = softClamp(
+    sectoralGap + trade.netExportsContribution,
+    0.20,
+    0.50,
   );
   const newTiers = stepTiers(
     prev.tiers,
@@ -401,15 +405,12 @@ export function step(
     config,
     trendWeekly,
   );
-  const outputGap = Math.max(
-    -0.50,
-    Math.min(0.30, provisionalGap + tierContribution),
-  );
+  const outputGap = softClamp(provisionalGap + tierContribution, 0.20, 0.50);
   const aggInflation = newSectors.reduce((acc, s, i) => {
     const w = DEFAULT_SECTOR_PARAMS[i]!.cpiWeight;
     return acc + w * s.inflation;
   }, 0);
-  const inflation = Math.max(-0.50, Math.min(0.50, aggInflation));
+  const inflation = softClamp(aggInflation, 0.25, 0.50);
 
   // 6b. Financial stress aggregate. Decays each week; spikes on big monetary
   //     moves and on weighted micro-stress. Already feeds back into next tick's
@@ -537,11 +538,18 @@ export function step(
   const realGDP = potentialGDP * (1 + outputGap);
   // Unemployment partially adjusts toward its Okun-implied target each tick,
   // so it lags output (labour hoarding in downturns, jobless recoveries). The
-  // quarterly adjustment speed is scaled to weekly cadence.
+  // quarterly adjustment speed is scaled to weekly cadence. Then a soft floor
+  // (frictional unemployment) prevents unrealistic 0% / negative readings in
+  // extreme overheating without a visible kink at normal levels.
   const okunTarget = prev.naturalUnemployment - config.okunCoef * outputGap;
   const uAlpha = partialAlphaWeekly(config.unemploymentAdjustSpeed);
-  const unemployment =
+  const rawUnemployment =
     (1 - uAlpha) * prev.unemployment + uAlpha * okunTarget;
+  const unemployment = softFloor(
+    rawUnemployment,
+    config.unemploymentFrictionalFloor,
+    config.unemploymentFloorScale,
+  );
 
   // 11. Markets
   const newStateForMarkets: MacroState = {

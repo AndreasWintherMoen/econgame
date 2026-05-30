@@ -1,3 +1,4 @@
+import { softClamp } from "./clamp";
 import type { SimConfig } from "./config";
 import {
   type ActiveEvent,
@@ -73,33 +74,31 @@ export function stepPeer(
   //    rate sensitivity is a flow rate (× dt).
   const realRate = prev.policyRate - prev.inflationExpected;
   const realRateGap = realRate - profile.neutralRealRate;
-  const outputGap = Math.max(
-    -0.50,
-    Math.min(
-      0.30,
-      arPersistWeekly(profile.persistence) * prev.outputGap -
-        profile.rateSensitivity * DT * realRateGap +
-        demand +
-        (peerEv?.triggerOutputGapShock ?? 0) +
-        (peerEv?.perQuarterOutputGapShock ?? 0),
-    ),
+  // Soft clamps replace hard min/max so charts approach extremes smoothly
+  // rather than slamming into a flat absorbing line.
+  const outputGap = softClamp(
+    arPersistWeekly(profile.persistence) * prev.outputGap -
+      profile.rateSensitivity * DT * realRateGap +
+      demand +
+      (peerEv?.triggerOutputGapShock ?? 0) +
+      (peerEv?.perQuarterOutputGapShock ?? 0),
+    0.20,
+    0.50,
   );
 
   // 2) Inflation (Phillips): partial-update on expectations + own gap (flow) +
   //    commodity supply.
   const expectationsAlpha = partialAlphaWeekly(0.7);
-  const inflation = Math.max(
-    -0.50,
-    Math.min(
-      0.50,
-      expectationsAlpha * prev.inflationExpected +
-        (1 - expectationsAlpha) * prev.inflation +
-        profile.pcSlope * DT * prev.outputGap +
-        supplyIdiosyncratic +
-        supplyFromCommodity +
-        (peerEv?.triggerInflationShock ?? 0) +
-        (peerEv?.perQuarterInflationShock ?? 0),
-    ),
+  const inflation = softClamp(
+    expectationsAlpha * prev.inflationExpected +
+      (1 - expectationsAlpha) * prev.inflation +
+      profile.pcSlope * DT * prev.outputGap +
+      supplyIdiosyncratic +
+      supplyFromCommodity +
+      (peerEv?.triggerInflationShock ?? 0) +
+      (peerEv?.perQuarterInflationShock ?? 0),
+    0.30,
+    0.60,
   );
   // Inflation expectations anchor to target. The anchor strength scales with
   // |inflation − target|: when the bank is missing badly, credibility / forward

@@ -23,6 +23,15 @@ export interface SimConfig {
    * quarters. Quarterly α ≈ 0.30 ⇒ ~1.5q lag. Weekly α is derived via
    * partialAlphaWeekly. */
   unemploymentAdjustSpeed: number;
+  /** Asymptotic floor on unemployment ("frictional unemployment"). Real
+   * unemployment never reaches 0% even at extreme overheating — there's
+   * always job churn, transitions, mismatches. Combined with
+   * unemploymentFloorScale via a softplus shift so the floor is invisible
+   * at normal levels but smoothly catches the rare extreme. */
+  unemploymentFrictionalFloor: number;
+  /** Scale (transition width) of the soft floor. Smaller = sharper bend
+   * near the floor; larger = smoother but more visible distortion above. */
+  unemploymentFloorScale: number;
 
   credibilityAdjustSpeed: number;
   /** Extra adjust-speed per unit of |inflation deviation|. Big deviations decay credibility faster. */
@@ -215,6 +224,8 @@ export const DEFAULT_CONFIG: SimConfig = {
 
   okunCoef: 0.4,
   unemploymentAdjustSpeed: 0.30, // ≈1.5q half-life of labour-hoarding lag
+  unemploymentFrictionalFloor: 0.02, // 2% — invisible above ~2.5%, asymptote below
+  unemploymentFloorScale: 0.002, // 20 bp transition width
 
   credibilityAdjustSpeed: 0.05,
   credibilityDecayDeviationCoef: 2.0,
