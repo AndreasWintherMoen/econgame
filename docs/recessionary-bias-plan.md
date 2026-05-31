@@ -98,6 +98,24 @@ adjustment / fiscal stabilizers), or let the effective neutral real rate slowly 
 prevailing rate (endogenous r\*). Either yields a hump-shaped impulse response and stops small
 wedges from accumulating. Prefer fixing roots 1–3 first; this is the backstop.
 
+## FX / trade channel (deferred here from the 2026-05 pass — re-tune jointly)
+
+Two FX/trade findings were deliberately deferred to this work because they strengthen a *gap*
+input and need re-calibration, not a piecemeal patch:
+- **Trade channel ~13× too weak** (`peerStep.ts:351-354`): `netExportsContribution` is `×DT`-scaled
+  but added to the freshly-rebuilt aggregate gap (which doesn't accumulate), so it transmits at
+  ~1/13 strength. Drop the `×DT` on both terms (the elasticities are contemporaneous *level*
+  relationships per `config.ts:107-110`) and fix the header comment at `peerStep.ts:329-331`.
+- **Home FX shocks have no persistence** (`step.ts:247-266`, `peerStep.ts:332-358`): `fxIndex` is
+  rebuilt memorylessly each tick (`void prevFxIndex`), so the crisis safe-haven multiplier and FX
+  intervention revert within a week (and the crisis multiplier never even reaches the gap — it's
+  applied to the stored index *after* net exports are computed). Add an AR(1) `homeFxShock` state
+  (mirroring `tpShock`/`commodityShock`) that the event multiplier and intervention nudge and that
+  decays over several quarters; route it into `netExportsContribution`. Drop the dead `prevFxIndex`
+  param.
+
+Both visibly increase gap volatility once un-throttled, so re-eyeball the harness tails after.
+
 ## Bias-coupled minor findings to fold in (don't patch piecemeal — they move the mean/tail)
 
 - `tierGapContribution` small steady-state negative bias — benchmark consumption growth against

@@ -31,8 +31,6 @@ export interface SectorState {
   leverage: number;
   /** Per-week credit growth, after macroprudential modifiers. */
   creditGrowth: number;
-  /** Static employment share (Phase 4 doesn't reallocate workers across sectors). */
-  employmentShare: number;
   /** Composite stress index: negative gap + leverage build + hot credit growth.
    * 0 ≈ calm, ~0.7+ severe. Feeds the macro financialStress aggregate. */
   stress: number;

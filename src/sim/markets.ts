@@ -1,3 +1,4 @@
+import { softClamp } from "./clamp";
 import type { SimConfig } from "./config";
 import { sampleNormal } from "./normal";
 import type { RNG } from "./rng";
@@ -18,6 +19,9 @@ interface RateExpectInputs {
   credibility: number;
   guidance: ForwardGuidance | null;
   inflationTarget: number;
+  /** Current week — used to compute the guidance's *remaining* horizon so the
+   * guided path stays time-consistent as the announcement ages. */
+  week: number;
 }
 
 /** Average expected short rate over the next `monthsAhead` months, used as the
@@ -38,10 +42,16 @@ export function expectedAvgShortRate(
   if (!s.guidance || s.guidance.evaluated) {
     baseline = cur;
   } else {
-    // Guard against a 0-quarter horizon (would divide by zero → NaN poisoning
-    // every yield/IS/equity term). The UI clamps it, but the pure core must not
-    // rely on that for a caller/loaded-save that bypasses the panel.
-    const horizonMonths = Math.max(1, s.guidance.horizonQuarters * 3);
+    // Ramp over the *remaining* horizon, not the full original one — as the
+    // promise date nears, the near/medium tenors must converge to the target
+    // instead of perpetually re-ramping from "now". elapsed is clamped ≥0; the
+    // remaining horizon is guarded ≥1 month (also blocks a 0-quarter NaN).
+    const totalHorizonMonths = s.guidance.horizonQuarters * 3;
+    const elapsedMonths = Math.max(
+      0,
+      ((s.week - s.guidance.announcedAtWeek) / WEEKS_PER_QUARTER) * 3,
+    );
+    const horizonMonths = Math.max(1, totalHorizonMonths - elapsedMonths);
     const target = s.guidance.targetRate;
     let guidedAvg: number;
     if (monthsAhead <= horizonMonths) {
@@ -81,7 +91,16 @@ export function termPremium(
   const yearsAhead = monthsAhead / 12;
   if (yearsAhead < 0.5) return 0;
   const baseline = config.termPremiumPerYear * yearsAhead;
-  const excess = cbBalanceSheet - config.cbBalanceSheetNeutral;
+  // Saturate the balance-sheet excess so QE/QT term-premium compression has
+  // diminishing returns instead of growing linearly without bound (which let a
+  // huge balance sheet push the reported 10y premium to absurd negatives). The
+  // soft clamp leaves the normal range (|excess| ≲ 200) untouched and asymptotes
+  // beyond it, in line with the project's soft-limiter house style.
+  const excess = softClamp(
+    cbBalanceSheet - config.cbBalanceSheetNeutral,
+    200,
+    400,
+  );
   const compression =
     config.qeTermPremiumElasticity * qeMultiplier * excess * yearsAhead;
   const noise = tpShock * (yearsAhead / 10);

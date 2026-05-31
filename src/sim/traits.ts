@@ -29,8 +29,6 @@ export interface ChairModifierEffects {
   initialCredibilityBonus?: number;
   /** Multiplies credibility decay speed (lower = chair more resilient). */
   credibilityDecayMultiplier?: number;
-  /** Multiplies sectoral Phillips slope. */
-  pcSlopeMultiplier?: number;
   /** Multiplies how much credibility weights forward-guidance pricing. */
   forwardGuidanceWeight?: number;
   /** Multiplies the credibility +bp from a guidance hit. */
@@ -69,7 +67,6 @@ export interface ChairTrait {
 export interface ChairModifiers {
   initialCredibilityBonus: number;
   credibilityDecayMultiplier: number;
-  pcSlopeMultiplier: number;
   forwardGuidanceWeight: number;
   guidanceHitBonusMultiplier: number;
   guidanceMissPenaltyMultiplier: number;
@@ -83,7 +80,6 @@ export interface ChairModifiers {
 export const NEUTRAL_MODIFIERS: ChairModifiers = {
   initialCredibilityBonus: 0,
   credibilityDecayMultiplier: 1,
-  pcSlopeMultiplier: 1,
   forwardGuidanceWeight: 1,
   guidanceHitBonusMultiplier: 1,
   guidanceMissPenaltyMultiplier: 1,
@@ -357,8 +353,6 @@ export function combineModifiers(
         e.credibilityDecayMultiplier,
         f,
       );
-    if (e.pcSlopeMultiplier !== undefined)
-      m.pcSlopeMultiplier *= scaleMultiplier(e.pcSlopeMultiplier, f);
     if (e.forwardGuidanceWeight !== undefined)
       m.forwardGuidanceWeight *= scaleMultiplier(e.forwardGuidanceWeight, f);
     if (e.guidanceHitBonusMultiplier !== undefined)

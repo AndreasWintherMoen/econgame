@@ -321,7 +321,6 @@ export function step(
       inflation: prev.inflation,
       leverage: p.initialLeverage,
       creditGrowth: 0,
-      employmentShare: p.initialEmploymentShare,
       stress: 0,
     };
 
@@ -347,7 +346,7 @@ export function step(
     const newSectorInflation =
       alphaPi * prev.inflationExpected +
       (1 - alphaPi) * prevSector.inflation +
-      p.pcSlope * mods.pcSlopeMultiplier * DT * prevSector.outputGap +
+      p.pcSlope * DT * prevSector.outputGap +
       commonSupplyShock +
       sectorSupply +
       (evSectorShock?.supply ?? 0);
@@ -360,10 +359,12 @@ export function step(
       baseCreditGrowth * macropruModifier * evHome.creditGrowthMultiplier;
 
     const trendWeekly = (config.potentialGrowthAnnual / 4) * DT;
-    const newLeverage = Math.max(
-      0.05,
-      Math.min(15, prevSector.leverage * (1 + creditGrowth - trendWeekly)),
-    );
+    const rawLeverage = prevSector.leverage * (1 + creditGrowth - trendWeekly);
+    // Hard floor near 0 (a true non-negativity invariant), but a one-sided SOFT
+    // ceiling at 15 so sustained easy money approaches the cap smoothly instead
+    // of slamming into a flat absorbing line (consistent with the soft-limiter
+    // house style used for the gap/inflation clamps just below).
+    const newLeverage = Math.max(0.05, 15 - softFloor(15 - rawLeverage, 0, 1));
 
     // Soft clamp lets the curve approach the limit smoothly instead of
     // slamming into a flat line. Sector-level can swing more than aggregate.
@@ -382,7 +383,6 @@ export function step(
       inflation: softClamp(newSectorInflation, 0.30, 0.60),
       leverage: newLeverage,
       creditGrowth,
-      employmentShare: prevSector.employmentShare,
       stress,
     };
   });

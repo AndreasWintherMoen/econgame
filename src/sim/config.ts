@@ -182,6 +182,11 @@ export interface SimConfig {
 
   /** Pass-through from policy rate to tier debt service per unit of variable-rate exposure. */
   tierDebtServiceSensitivity: number;
+  /** Interest *income* a tier earns on its savings, per unit savingsRate per unit
+   * policy rate (quarterly). Nets against gross debt service, so high-savings
+   * tiers (the top quintile) are cushioned by — or even net benefit from — higher
+   * rates, while high-variable-debt middle tiers are hurt. 0 disables the channel. */
+  tierSavingsIncomeSensitivity: number;
   /** Default-rate response per pp of debt service ratio above the steady-state level. */
   tierDefaultStress: number;
   /** Default-rate response per pp of negative output gap (recession channel),
@@ -347,6 +352,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   peerReversalThresholdMultiplier: 3.0,
 
   tierDebtServiceSensitivity: 0.6,
+  tierSavingsIncomeSensitivity: 1.0,
   tierDefaultStress: 0.4,
   tierDefaultRecessionSensitivity: 1.0,
   tierDefaultMinRatio: 0.2,
