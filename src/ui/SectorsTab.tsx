@@ -5,11 +5,9 @@ import {
 } from "../charts/useTimeSeriesAxis";
 import { useGameStore } from "../state/store";
 import { DEFAULT_SECTOR_PARAMS, paramsForSector, type SectorId } from "../sim/sectors";
-import { WEEKS_PER_QUARTER } from "../sim/time";
-import type { MacroState } from "../sim/types";
+import { currentMacro, type MacroState } from "../sim/types";
+import { pct, signedPct, stressColor, trailingYoY } from "./format";
 import { TimeRangeSelector } from "./TimeRangeSelector";
-
-const WEEKS_PER_YEAR = WEEKS_PER_QUARTER * 4;
 
 // Distinct colors for the 10 sector lines, ordered to match
 // DEFAULT_SECTOR_PARAMS so adjacent sectors stay visually distinguishable.
@@ -34,21 +32,16 @@ function visibleHistory(
 }
 
 /** Trailing 1y change in a sector's leverage. Runs always have ≥10y of pre-
- * game history, so the lookback is always available. Returns undefined only
- * if the run is somehow shorter than a year. */
+ * game history, so the lookback is always available. Returns null only if the
+ * run is somehow shorter than a year. */
 function leverageYoY(
   history: readonly { week: number; sectors: readonly { id: SectorId; leverage: number }[] }[],
   sectorId: SectorId,
-): number | undefined {
-  if (history.length <= WEEKS_PER_YEAR) return undefined;
-  const cur = history[history.length - 1]!.sectors.find(
-    (s) => s.id === sectorId,
-  );
-  const past = history[history.length - 1 - WEEKS_PER_YEAR]!.sectors.find(
-    (s) => s.id === sectorId,
-  );
-  if (!cur || !past || past.leverage <= 0) return undefined;
-  return cur.leverage / past.leverage - 1;
+): number | null {
+  return trailingYoY(history, (s) => {
+    const sector = s.sectors.find((x) => x.id === sectorId);
+    return sector ? sector.leverage : 0;
+  });
 }
 
 const PANEL: React.CSSProperties = {
@@ -82,26 +75,11 @@ const TD: React.CSSProperties = {
 
 const TD_LEFT: React.CSSProperties = { ...TD, textAlign: "left" };
 
-function pct(v: number, d = 2): string {
-  return `${(v * 100).toFixed(d)}%`;
-}
-
-function stressColor(stress: number): string {
-  // 0 = green, 1 = red
-  const t = Math.max(0, Math.min(1, stress));
-  if (t < 0.5) {
-    const k = t / 0.5;
-    return `rgba(126, 231, 135, ${0.15 + 0.25 * (1 - k)})`;
-  }
-  const k = (t - 0.5) / 0.5;
-  return `rgba(255, 123, 114, ${0.15 + 0.45 * k})`;
-}
-
 export function SectorsTab() {
   const run = useGameStore((s) => s.run);
   const axis = useTimeSeriesAxis();
   if (!run) return null;
-  const cur = run.history[run.history.length - 1]!;
+  const cur = currentMacro(run);
   const visible = visibleHistory(run.history, axis);
 
   const creditGrowthSeries = DEFAULT_SECTOR_PARAMS.map((p, i) => ({
@@ -180,9 +158,7 @@ export function SectorsTab() {
                   </td>
                   <td style={TD}>{s.leverage.toFixed(2)}×</td>
                   <td style={TD}>
-                    {dLev === undefined
-                      ? "—"
-                      : `${dLev >= 0 ? "+" : ""}${(dLev * 100).toFixed(1)}%`}
+                    {dLev === null ? "—" : signedPct(dLev, 1)}
                   </td>
                   <td style={TD}>
                     {stress < 0.3

@@ -1,4 +1,5 @@
 import { quarterLabel, useGameStore } from "../state/store";
+import { pct } from "./format";
 
 const TABLE: React.CSSProperties = {
   width: "100%",
@@ -25,10 +26,6 @@ const TD: React.CSSProperties = {
 };
 
 const TD_LEFT: React.CSSProperties = { ...TD, textAlign: "left" };
-
-function pct(v: number, d = 2): string {
-  return `${(v * 100).toFixed(d)}%`;
-}
 
 export function HistoryTab() {
   const run = useGameStore((s) => s.run);

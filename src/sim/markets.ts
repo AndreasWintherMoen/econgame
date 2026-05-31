@@ -2,9 +2,7 @@ import { softClamp } from "./clamp";
 import type { SimConfig } from "./config";
 import { sampleNormal } from "./normal";
 import type { RNG } from "./rng";
-import { WEEKS_PER_QUARTER, noiseSigmaWeekly } from "./time";
-
-const WEEKS_PER_YEAR = WEEKS_PER_QUARTER * 4;
+import { WEEKS_PER_QUARTER, WEEKS_PER_YEAR, noiseSigmaWeekly } from "./time";
 import { NEUTRAL_MODIFIERS, type ChairModifiers } from "./traits";
 import {
   type ForwardGuidance,

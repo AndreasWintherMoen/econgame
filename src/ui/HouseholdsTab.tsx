@@ -4,9 +4,8 @@ import {
   type TierParams,
   type TierState,
 } from "../sim/households";
-import { WEEKS_PER_QUARTER } from "../sim/time";
-
-const WEEKS_PER_YEAR = WEEKS_PER_QUARTER * 4;
+import { currentMacro } from "../sim/types";
+import { pct, signedPct, stressColor, trailingYoY } from "./format";
 
 /** Spread between policy rate and effective consumer/mortgage rate, used only
  * for the displayed DSR. The simulation's internal `debtServiceRatio` is a
@@ -36,16 +35,11 @@ function annualizedTierGrowth(
   history: readonly { tiers: readonly TierState[] }[],
   tierId: string,
   pick: (t: TierState) => number,
-): number | undefined {
-  if (history.length <= WEEKS_PER_YEAR) return undefined;
-  const cur = history[history.length - 1]!.tiers.find((t) => t.id === tierId);
-  const past = history[history.length - 1 - WEEKS_PER_YEAR]!.tiers.find(
-    (t) => t.id === tierId,
-  );
-  if (!cur || !past) return undefined;
-  const pastVal = pick(past);
-  if (pastVal <= 0) return undefined;
-  return pick(cur) / pastVal - 1;
+): number | null {
+  return trailingYoY(history, (s) => {
+    const tier = s.tiers.find((t) => t.id === tierId);
+    return tier ? pick(tier) : 0;
+  });
 }
 
 const PANEL: React.CSSProperties = {
@@ -79,24 +73,10 @@ const TD: React.CSSProperties = {
 
 const TD_LEFT: React.CSSProperties = { ...TD, textAlign: "left" };
 
-function pct(v: number, d = 2): string {
-  return `${(v * 100).toFixed(d)}%`;
-}
-
-function stressColor(stress: number): string {
-  const t = Math.max(0, Math.min(1, stress));
-  if (t < 0.5) {
-    const k = t / 0.5;
-    return `rgba(126, 231, 135, ${0.15 + 0.25 * (1 - k)})`;
-  }
-  const k = (t - 0.5) / 0.5;
-  return `rgba(255, 123, 114, ${0.15 + 0.45 * k})`;
-}
-
 export function HouseholdsTab() {
   const run = useGameStore((s) => s.run);
   if (!run) return null;
-  const cur = run.history[run.history.length - 1]!;
+  const cur = currentMacro(run);
   const initialPolicyRate = run.history[0]!.policyRate;
 
   return (
@@ -161,14 +141,14 @@ export function HouseholdsTab() {
                   </td>
                   <td style={TD}>{pct(t.defaultRate, 2)}</td>
                   <td style={TD}>
-                    {realIncomeChange === undefined
+                    {realIncomeChange === null
                       ? "—"
-                      : `${realIncomeChange >= 0 ? "+" : ""}${(realIncomeChange * 100).toFixed(2)}%`}
+                      : signedPct(realIncomeChange)}
                   </td>
                   <td style={TD}>
-                    {realConsumptionChange === undefined
+                    {realConsumptionChange === null
                       ? "—"
-                      : `${realConsumptionChange >= 0 ? "+" : ""}${(realConsumptionChange * 100).toFixed(2)}%`}
+                      : signedPct(realConsumptionChange)}
                   </td>
                   <td style={TD}>
                     {stress < 0.3

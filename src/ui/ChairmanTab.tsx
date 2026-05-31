@@ -1,7 +1,9 @@
 import { quarterLabel, useGameStore } from "../state/store";
 import { computeChairmanStats } from "../sim/chairmen";
 import { WEEKS_PER_QUARTER } from "../sim/time";
+import { currentMacro } from "../sim/types";
 import { traitById, tierStars } from "../sim/traits";
+import { pp } from "./format";
 import { TraitDescription } from "./TraitDescription";
 
 const PANEL: React.CSSProperties = {
@@ -58,15 +60,11 @@ const TD: React.CSSProperties = {
 };
 const TD_LEFT: React.CSSProperties = { ...TD, textAlign: "left" };
 
-function pp(v: number, d = 2): string {
-  return `${v >= 0 ? "+" : ""}${(v * 100).toFixed(d)} pp`;
-}
-
 export function ChairmanTab() {
   const run = useGameStore((s) => s.run);
   const config = useGameStore((s) => s.config);
   if (!run) return null;
-  const cur = run.history[run.history.length - 1]!;
+  const cur = currentMacro(run);
   const currentChair = run.chairmen[run.chairmen.length - 1]!;
   const termLengthWeeks = config.termLengthQuarters * WEEKS_PER_QUARTER;
   const termEndWeek =
