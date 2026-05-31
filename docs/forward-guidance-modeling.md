@@ -1,5 +1,11 @@
 # Forward Guidance — Modeling Gap & Improvement Options
 
+> **Status:** the gap described here is still unfixed. None of the improvement options
+> below (notably option A — suppressing mean reversion proportional to credibility ×
+> remaining horizon) has been implemented. Line/symbol references may have drifted; verify
+> against `src/sim/markets.ts` before relying on them. See `docs/ARCHITECTURE.md` for how
+> guidance fits the wider model.
+
 ## Current behavior (as of this writing)
 
 Forward guidance in the game has the following effects:

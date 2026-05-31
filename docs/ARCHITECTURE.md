@@ -1,0 +1,247 @@
+# econgame — Architecture (as built)
+
+This describes the simulation **as it actually exists today**, for a future Claude Code
+session that needs to understand or change it. It is intentionally honest about what's
+real, what's a stub, and what's still rough. When code and this doc disagree, the code
+wins — fix the doc.
+
+For the project's *values and working style*, see `CLAUDE.md`. For the player-facing lever
+guide, see `POLICY.md`.
+
+---
+
+## The shape of it
+
+- **Frontend & sim:** TypeScript + React + Vite SPA, browser-only, no backend.
+- **Sim** lives in `src/sim/` as pure functions. **UI** in `src/ui/`. **App/UI state** in
+  `src/state/` (Zustand store + IndexedDB persistence). **Charts** wrap ECharts in
+  `src/charts/`.
+- The simulation never imports React. The UI reads sim state; the sim knows nothing about
+  the UI.
+
+### Time: weekly engine, quarterly decisions
+
+The engine ticks **weekly** — `src/sim/time.ts` defines `WEEKS_PER_QUARTER = 13` and
+`DT = 1/13`. But the **player acts quarterly**: a quarter is 13 weekly `step()` calls under
+constant decisions, then end-of-quarter housekeeping (publish stats, reappointment check,
+record decisions).
+
+This weekly/quarterly split is fundamental and easy to trip over:
+
+- Most coefficients in `config.ts` are written **per-quarter** and scaled to weekly inside
+  `step`/`stepPeer` via `× DT` (flows), `arPersistWeekly` / `arSigmaWeekly` (AR(1) states),
+  `partialAlphaWeekly` (partial-adjustment speeds), or `noiseSigmaWeekly` (i.i.d. noise).
+  **When you add a term, scale it the same way** or 13 weekly applications will be ~13×
+  too strong.
+- Some things only happen on quarter boundaries (`isQuarterStart` / `firstTickOfQuarter`):
+  peer central banks re-set their rate, decision-change events are logged, guidance is
+  announced/superseded, peer history buffers roll forward.
+
+### 10-year warmup
+
+`startNewRun` (`src/state/store.ts`) pre-simulates **40 quarters (10 years)** under a
+procedurally-generated "founder" chair driven by a Taylor rule (`founderTaylorDecisions`),
+then hands over to the player. So **every run starts with ≥10 years of populated history**
+— charts and YoY stats are never empty at game start, and never need an "annualize from
+start" fallback. The founder reads the *true* macro state (no release lag), since it's not
+a player.
+
+### Determinism
+
+All randomness flows from a single seeded PRNG (`mulberry32`, `src/sim/rng.ts`) threaded
+through `step`. Same seed + same decisions ⇒ identical trajectory. Save/load and the
+determinism test depend on this. **Never** use `Math.random()` or `Date.now()` inside the
+sim. (The store uses `Math.random()` only to pick a *fresh seed* for a new run — that's
+outside the deterministic core.)
+
+---
+
+## The step pipeline
+
+`step(prev, decisions, rng, config = DEFAULT_CONFIG, mods = NEUTRAL_MODIFIERS)` in
+`src/sim/step.ts` returns `{ state, events }`. One weekly tick, in order:
+
+1. **Apply decisions** — policy rate, discount rate, reserve ratio, QE flow (added to the
+   CB balance sheet `× DT`), LTV cap, capital-ratio min. Decision-change events are logged
+   only on the first week of the quarter.
+2. **Forward-guidance bookkeeping** — announce new guidance / detect supersession (a
+   supersession of unevaluated guidance costs credibility + a stress pulse).
+3. **Events** — cull expired, maybe roll a new world event, aggregate its home effects
+   (`src/sim/events.ts`).
+4. **Background shocks** — demand, supply, term-premium (slope) AR(1), level AR(1),
+   commodity AR(1). All weekly-scaled.
+5. **Peers** — each peer steps (`src/sim/peerStep.ts` → `stepPeer`); then trade/FX
+   contribution to the home output gap (`computeHomeTrade`).
+6. **Effective real rate** — blends short and long real rates, plus discount-spread,
+   reserve, and financial-stress spreads; compared to neutral to get the real-rate gap,
+   which is **lagged** through a ring buffer (`realRateGapBuffer`, length =
+   `isLagQuarters × 13`) to model transmission lag.
+7. **Sectors** — 10 sectors each update output gap (IS), inflation (Phillips), credit
+   growth & leverage (with macroprudential modifiers), and a composite stress index
+   (`src/sim/sectors.ts`).
+8. **Aggregate rollup** — GDP output gap = output-weighted sector gaps + net exports +
+   household-consumption contribution; CPI inflation = CPI-weighted sector inflation. Soft
+   limiters keep extremes smooth (see "Soft limiters").
+9. **Households** — 5 income tiers update income, debt service, consumption, and default
+   rate, including the housing-leverage "double trigger" (`src/sim/households.ts`).
+10. **Financial stress** — decays weekly; spikes on large policy moves (discounted if a
+    move was telegraphed via guidance) and on weighted sector/household stress; feeds back
+    into next tick's effective real rate as a credit spread.
+11. **Inflation expectations** — credibility-weighted blend of target and realized
+    inflation (anchored expectations).
+12. **Credibility** — partial-adjusts toward a target set by inflation deviation; event
+    deltas applied.
+13. **Guidance evaluation** — at the horizon, hit (within band → +credibility) or miss
+    (scaled −credibility + stress pulse).
+14. **Other macro** — potential GDP grows; real GDP = potential × (1 + gap); unemployment
+    partial-adjusts toward its Okun target then through a soft frictional floor.
+15. **Markets** — yield curve, term premium, equity index (`src/sim/markets.ts`).
+
+`MacroState` (the full state object) is defined in `src/sim/types.ts`. `Decisions` (the
+player's quarterly inputs) and `PublishedStats` (the lagged/noisy release) live there too.
+
+---
+
+## What's genuinely simulated
+
+These have real internal dynamics worth trusting and building on:
+
+- **Macro core** — output gap (IS with lagged real rate), expectations-augmented Phillips
+  curve, Okun's-law unemployment, credibility-anchored inflation expectations. Tuned to
+  show transmission lags and emergent business cycles.
+- **10 sectors** (`src/sim/sectors.ts`) — housing, finance, durable/nondurable mfg, energy,
+  tech, retail, healthcare, government, agriculture. Each has its own rate sensitivity,
+  Phillips slope, leverage, credit elasticity, and shock loadings. Aggregates are weighted
+  rollups of sectors. Housing is the rate-sensitive fault line; healthcare/government are
+  near-inert. The housing LTV cap targets the housing sector only; the capital-ratio min
+  hits all sectors.
+- **5 household tiers** (`src/sim/households.ts`) — income quintiles with realistic-ish DTI,
+  variable-rate exposure, MPC, cyclicality, and default rates. Rate hikes hit high-LTV
+  middle tiers hardest; the top tier benefits modestly via interest income. Includes the
+  "double trigger": accumulated housing leverage amplifies how hard defaults worsen in a
+  shock, but is inert in calm times.
+- **Markets** (`src/sim/markets.ts`) — yield curve (short = policy rate + noise; long =
+  expected avg future short rate + term premium), term premium responding to QE, equity
+  index (gap-beta + rate-beta + risk premium + noise). Forward guidance shifts the expected
+  short-rate path weighted by credibility (see the gap doc below).
+- **World events** (`src/sim/events.ts`) — 10 templated event types (bank failure, oil
+  shock, pandemic, bubble pop, peer war, peer coup, fiscal stimulus, productivity boom,
+  sovereign crisis, natural disaster), each with 3 severity tiers, randomized
+  severity/duration, and home-or-peer hosting. Effects are hidden from the player — only
+  flavor text shows; the player infers severity from words and downstream data.
+- **Chairmen & traits** (`src/sim/chairmen.ts`, `src/sim/traits.ts`) — named chairs with
+  term limits and a reappointment check; each chair carries a trait that nudges sim
+  parameters (bidirectional — every trait has a downside). Successors are procedurally
+  generated; the world continues across chairs.
+- **Financial stress** — an aggregate index that couples micro stress and abrupt policy
+  moves back into the credit channel.
+
+## What's a stub (don't over-trust it)
+
+- **Foreign peers (`src/sim/peers.ts`, `src/sim/peerStep.ts`)** — 5 peers from fixed
+  archetypes. Each is a **thin mean-field model**: one aggregate output gap (IS), one
+  inflation (Phillips), an anchored expectation, a smoothed Taylor-rule policy rate, an
+  FX-vs-home rate (UIP-ish + AR(1) shock), and an equity index. **There is no economy
+  underneath** — no sectors, households, banks, or markets per peer, just AR(1) noise
+  around targets. This is why peer history charts look unrealistic. The peer Taylor rule
+  itself has been heavily tuned (momentum terms, crisis damper, adaptive cap, reversal
+  hysteresis) but it's polishing a fundamentally watered-down model. See "Known weak spots."
+- **No banking subsystem.** Earlier planning docs described named banks with loan books,
+  NIM/NPL, capital ratios, and interbank contagion. **None of that was built** and it was
+  never a firm design commitment. Banks exist only abstractly via sector leverage,
+  credit growth, the capital-ratio-min lever, and bank-failure *events*. If you see a
+  reference to a "Banking tab" or named banks anywhere, it's vestigial — there is none.
+
+## Player tools (8 levers)
+
+Defined by the `Decisions` interface; documented for players in `POLICY.md`. Briefly:
+policy rate, discount rate, reserve ratio, open-market ops (QE/QT), forward guidance,
+housing LTV cap, capital-ratio minimum, FX intervention. **Emergency liquidity facilities**
+appear in old design docs as a 9th tool but were **never implemented as a player lever** —
+"emergency"-flavored effects exist only inside the event system.
+
+---
+
+## Calibration philosophy
+
+- **All tunables in `src/sim/config.ts`** (`SimConfig` / `DEFAULT_CONFIG`), each with a
+  doc-comment explaining what it does and why it's set where it is. Keep new knobs there
+  rather than inlining constants.
+- **Calibrate to plausible orders of magnitude, not real-world parameter estimates.** The
+  target feel (from the old model spec, still a reasonable north star): roughly one mild
+  recession every 6–10 years on average without policy errors, with high variance; rate
+  hikes bite output after ~2 quarters and inflation after ~3–4; QE compresses long yields
+  more than short. Verify with the scenario harness rather than solving analytically.
+- **Soft limiters, not hard clamps.** `src/sim/clamp.ts` provides `softClamp` (tanh-based
+  symmetric limiter) and `softFloor` (softplus floor). These replaced hard `Math.min/max`
+  clamps so charts approach extremes smoothly instead of slamming into flat absorbing
+  lines. Prefer these for any new bounded quantity; reserve hard clamps for true invariants
+  (e.g. credibility ∈ [0,1], non-negative indices).
+
+---
+
+## Save / load
+
+`src/state/persistence.ts` serializes the `RunState` to IndexedDB (autosave each quarter +
+named slots). Because the run is deterministic from its seed and decisions, the saved state
+is the full history plus the PRNG state. Changing the shape of `MacroState`/`RunState` can
+break old autosaves — `boot()` falls back to setup if an autosave fails to deserialize.
+
+---
+
+## Verification
+
+(Repeated from `CLAUDE.md` because it's the crux of changing the sim safely.)
+
+1. `make test` — `src/sim/step.test.ts` (core relationships, determinism) and
+   `src/sim/scenarios.test.ts` (a harness that prints multi-decade trajectory tables; run
+   with `--reporter=verbose` and read the console output).
+2. **Headless trajectory dump** — step the sim from a seed and inspect the key series. Best
+   tool for "does a 30-year run look realistic?" *(Not built yet; worth adding.)*
+3. **Playwright** — the store is on `window.__store`, so you can read exact sim values from
+   a running game. Use for UI/interaction checks; read numbers via the store, not canvas
+   screenshots.
+
+---
+
+## Known weak spots & intended reworks
+
+- **Foreign nations rework (wanted).** The peers are the known weak point. The intent is to
+  give each peer a **full simulation with parity to the home country** — real sectors,
+  households, markets, the works — instead of today's mean-field stub, so their histories
+  look as believable as home's. This is planned as its own focused session. Don't pour more
+  tuning into the existing thin peer model expecting it to look realistic; the ceiling is
+  low by construction.
+- **Forward-guidance transmission gap (unfixed).** `docs/forward-guidance-modeling.md`
+  analyzes a real structural gap: mean reversion toward neutral dominates long-tenor
+  expected rates, so guidance barely moves long yields exactly when it should matter most
+  (at the ZLB). The recommended fix (suppress mean reversion proportional to credibility ×
+  remaining horizon) is **not yet implemented**. Read that doc before touching guidance.
+- **General mechanics audit.** The sim has grown organically and is due a pass for bugs and
+  realism inaccuracies across all mechanics — also planned as its own session.
+
+---
+
+## File map (`src/sim/`)
+
+| File | What |
+|---|---|
+| `step.ts` | The weekly step function — the core pipeline. |
+| `types.ts` | `MacroState`, `Decisions`, `PublishedStats`, `RunState`. |
+| `config.ts` | All tunable parameters (`SimConfig` / `DEFAULT_CONFIG`). |
+| `time.ts` | Weekly/quarterly constants and per-quarter→per-week scaling helpers. |
+| `init.ts` | Initial calm state + run construction. |
+| `sectors.ts` | 10-sector parameters and sector identities. |
+| `households.ts` | 5 income tiers + the default "double trigger". |
+| `markets.ts` | Yield curve, term premium, equity, forward-guidance pricing. |
+| `peers.ts` / `peerStep.ts` | Foreign peers (the stub) + trade/FX coupling. |
+| `events.ts` | World-event catalog and effect aggregation. |
+| `chairmen.ts` / `traits.ts` | Chair persona, reappointment, trait modifiers. |
+| `clamp.ts` | `softClamp` / `softFloor` limiters. |
+| `publish.ts` | Lagged + noisy official stat releases. |
+| `rng.ts` / `normal.ts` | Seeded PRNG and normal sampling. |
+| `*.test.ts` | Unit tests + the scenario/printing harness. |
+
+UI lives in `src/ui/` (tabs: Economy/Dashboard, Sectors, Households, Foreign, Markets,
+History, News & events, Chairman, plus the Policy panel). State/persistence in
+`src/state/`.
