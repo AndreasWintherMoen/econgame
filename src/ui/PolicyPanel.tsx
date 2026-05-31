@@ -1,10 +1,4 @@
-import { useState } from "react";
-import {
-  type PendingDecisions,
-  quarterLabel,
-  useGameStore,
-} from "../state/store";
-import { WEEKS_PER_QUARTER } from "../sim/time";
+import { useGameStore } from "../state/store";
 import { currentMacro } from "../sim/types";
 
 const GRID: React.CSSProperties = {
@@ -62,15 +56,6 @@ const BTN: React.CSSProperties = {
   fontSize: 12,
 };
 
-const BTN_PRIMARY: React.CSSProperties = {
-  ...BTN,
-  background: "#1d3a5f",
-  borderColor: "#2d5a8f",
-  color: "#cde0ff",
-  fontWeight: 600,
-  fontSize: 13,
-  padding: "6px 14px",
-};
 
 const INPUT: React.CSSProperties = {
   background: "#0b0d10",
@@ -263,13 +248,7 @@ export function PolicyPanel() {
       </div>
 
       <div style={SECTION_WIDE}>
-        <ForecastSection
-          currentRate={cur.policyRate}
-          currentGuidance={cur.guidance}
-          currentWeek={cur.week}
-          pendingGuidance={pending.guidance}
-          onAnnounce={(g) => patchPending({ guidance: g })}
-        />
+        <ForecastSection path={cur.guidance} />
       </div>
     </div>
   );
@@ -540,105 +519,25 @@ function OmoSection({
   );
 }
 
-function ForecastSection({
-  currentRate,
-  currentGuidance,
-  currentWeek,
-  pendingGuidance,
-  onAnnounce,
-}: {
-  currentRate: number;
-  currentGuidance: import("../sim/types").ForwardGuidance | null;
-  currentWeek: number;
-  pendingGuidance: PendingDecisions["guidance"];
-  onAnnounce: (g: PendingDecisions["guidance"]) => void;
-}) {
-  const [targetPct, setTargetPct] = useState<string>(
-    (currentRate * 100).toFixed(2),
-  );
-  const [horizon, setHorizon] = useState<string>("4");
-
-  const targetRate = Number.parseFloat(targetPct) / 100;
-  const horizonNum = Number.parseInt(horizon, 10);
-  const formValid = Number.isFinite(targetRate) && Number.isFinite(horizonNum) && horizonNum >= 1;
-
-  const horizonWeek =
-    currentGuidance && !currentGuidance.evaluated
-      ? currentGuidance.announcedAtWeek +
-        currentGuidance.horizonQuarters * WEEKS_PER_QUARTER
-      : 0;
-  const quartersToGo =
-    currentGuidance && !currentGuidance.evaluated
-      ? Math.ceil((horizonWeek - currentWeek) / WEEKS_PER_QUARTER)
-      : 0;
-  const activeText =
-    currentGuidance && !currentGuidance.evaluated
-      ? `active: ${(currentGuidance.targetRate * 100).toFixed(2)}% by ${quarterLabel(horizonWeek)} · ${quartersToGo}q to go`
-      : "no active guidance";
-
-  const queuedText = pendingGuidance
-    ? `queued: ${(pendingGuidance.targetRate * 100).toFixed(2)}% in ${pendingGuidance.horizonQuarters}q`
-    : "";
-
+// MVP Stage 1 stub: read-only summary of the standing rate path. The interactive
+// path editor (numeric steppers for the +1y/+2y/+3y control points) + the
+// path-vs-market view land in MVP Stage 5. See docs/forward-guidance-redesign.md.
+function ForecastSection({ path }: { path: import("../sim/types").RatePath }) {
+  const pointsText =
+    path.points.length === 0
+      ? "flat (no forward shape set)"
+      : path.points
+          .map((p) => `${(p.rate * 100).toFixed(2)}% in ${p.horizonQuarters}q`)
+          .join(" · ");
   return (
     <div>
       <div style={HEADER_ROW}>
-        <h3 style={TITLE}>Forward Guidance</h3>
-        <span style={CURRENT}>
-          {activeText}
-          {queuedText && ` · ${queuedText}`}
-        </span>
+        <h3 style={TITLE}>Rate Path</h3>
+        <span style={CURRENT}>anchor {(path.anchorRate * 100).toFixed(2)}%</span>
       </div>
       <div style={HINT}>
-        Announce your intended future rate. Markets price it in (proportional to
-        credibility). Hits build credibility, misses cost it. Replacing an active
-        guidance counts as a miss.
-      </div>
-      <div style={ROW}>
-        <span style={{ fontSize: 12, color: "var(--text-dim)" }}>target rate:</span>
-        <input
-          style={INPUT}
-          type="number"
-          step={0.25}
-          min={0}
-          max={25}
-          value={targetPct}
-          onChange={(e) => setTargetPct(e.target.value)}
-        />
-        <span style={{ fontSize: 12, color: "var(--text-dim)" }}>%</span>
-        <span style={{ marginLeft: 8, fontSize: 12, color: "var(--text-dim)" }}>
-          horizon:
-        </span>
-        <input
-          style={{ ...INPUT, width: 60 }}
-          type="number"
-          step={1}
-          min={1}
-          max={20}
-          value={horizon}
-          onChange={(e) => setHorizon(e.target.value)}
-        />
-        <span style={{ fontSize: 12, color: "var(--text-dim)" }}>quarters</span>
-
-        {pendingGuidance ? (
-          <button type="button" style={BTN} onClick={() => onAnnounce(null)}>
-            unqueue
-          </button>
-        ) : (
-          <button
-            type="button"
-            style={BTN_PRIMARY}
-            disabled={!formValid}
-            onClick={() =>
-              onAnnounce({
-                targetRate,
-                horizonQuarters: Math.max(1, horizonNum),
-              })
-            }
-          >
-            queue announcement
-          </button>
-        )}
+        Your published policy-rate forecast (the "rentebane"). {pointsText}. The
+        annual rate-path assessment + editor arrive later in this build.
       </div>
     </div>
   );

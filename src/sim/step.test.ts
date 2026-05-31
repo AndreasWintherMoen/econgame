@@ -240,54 +240,9 @@ describe("Phase 3 monetary tools", () => {
     expect(qeRun.outputGap).toBeGreaterThan(baseline.outputGap);
   });
 
-  it("forward guidance hit raises credibility", () => {
-    let s = createCalmInitialState(noShockConfig);
-    const rng = mulberry32(7);
-    // Announce at week 0: in 2 quarters, rate will be 3.0%.
-    const announce = decisions({
-      policyRate: DEFAULT_CONFIG.initialPolicyRate,
-      guidance: {
-        announcedAtWeek: 0,
-        horizonQuarters: 2,
-        targetRate: 0.03,
-        evaluated: false,
-      },
-    });
-    s = step(s, announce, rng, noShockConfig).state;
-    // Hold rate for ~2 quarters of weekly ticks so we land just before the
-    // guidance horizon (week 26 = 2 quarters after announcement).
-    for (let i = 0; i < WEEKS_PER_QUARTER * 2 - 1; i++) {
-      s = step(s, decisions(), rng, noShockConfig).state;
-    }
-    const credBeforeEval = s.credibility;
-    // Hit the target on the horizon week.
-    s = step(s, decisions({ policyRate: 0.03 }), rng, noShockConfig).state;
-    expect(s.credibility).toBeGreaterThan(credBeforeEval);
-    expect(s.guidance?.evaluated).toBe(true);
-  });
-
-  it("forward guidance miss drops credibility", () => {
-    let s = createCalmInitialState(noShockConfig);
-    const rng = mulberry32(8);
-    const announce = decisions({
-      policyRate: DEFAULT_CONFIG.initialPolicyRate,
-      guidance: {
-        announcedAtWeek: 0,
-        horizonQuarters: 2,
-        targetRate: 0.03,
-        evaluated: false,
-      },
-    });
-    s = step(s, announce, rng, noShockConfig).state;
-    for (let i = 0; i < WEEKS_PER_QUARTER * 2 - 1; i++) {
-      s = step(s, decisions(), rng, noShockConfig).state;
-    }
-    const credBeforeEval = s.credibility;
-    // Miss by 200 bp.
-    s = step(s, decisions({ policyRate: 0.05 }), rng, noShockConfig).state;
-    expect(s.credibility).toBeLessThan(credBeforeEval);
-    expect(s.guidance?.evaluated).toBe(true);
-  });
+  // (Removed) The old forward-guidance hit/miss credibility tests are gone with the
+  // redesign — guidance is now a rate path scored by surprise, not a one-tick target
+  // check (see docs/forward-guidance-redesign.md; surprise→stress lands in MVP Stage 3).
 
   it("yield curve fluctuates week-to-week under constant decisions", () => {
     let s = createCalmInitialState();
@@ -647,107 +602,9 @@ describe("Phase 3 monetary tools", () => {
     expect(s.financialStress).toBeGreaterThan(0.1);
   });
 
-  it("a telegraphed rate hike causes much less stress than a surprise hike", () => {
-    function runHikePath(withGuidance: boolean): MacroState {
-      let s = createCalmInitialState(noShockConfig);
-      const rng = mulberry32(161);
-      const announce = withGuidance
-        ? {
-            announcedAtWeek: 0,
-            horizonQuarters: 2,
-            targetRate: DEFAULT_CONFIG.initialPolicyRate + 0.02,
-            evaluated: false,
-          }
-        : null;
-      s = step(s, decisions({ guidance: announce }), rng, noShockConfig).state;
-      // Hold for the rest of the quarter.
-      for (let i = 0; i < WEEKS_PER_QUARTER - 1; i++) {
-        s = step(s, decisions({ guidance: null }), rng, noShockConfig).state;
-      }
-      // Quarter boundary: hike by 200 bp.
-      return step(
-        s,
-        decisions({
-          policyRate: DEFAULT_CONFIG.initialPolicyRate + 0.02,
-          guidance: null,
-        }),
-        rng,
-        noShockConfig,
-      ).state;
-    }
-    const surprise = runHikePath(false);
-    const telegraphed = runHikePath(true);
-    // Both runs share the same sector/household stress floor; the telegraphed
-    // run should differ only by (most of) the discounted policy-rate pulse.
-    // 200 bp untelegraphed pulse ≈ 0.92, of which ~70% is discounted ≈ 0.64.
-    expect(surprise.financialStress - telegraphed.financialStress).toBeGreaterThan(0.5);
-  });
-
-  it("a guidance miss adds a financialStress pulse; a hit does not", () => {
-    function runToEval(targetRate: number, finalRate: number): MacroState {
-      let s = createCalmInitialState(noShockConfig);
-      const rng = mulberry32(150);
-      const announce = decisions({
-        guidance: {
-          announcedAtWeek: 0,
-          horizonQuarters: 2,
-          targetRate,
-          evaluated: false,
-        },
-      });
-      s = step(s, announce, rng, noShockConfig).state;
-      for (let i = 0; i < WEEKS_PER_QUARTER * 2 - 1; i++) {
-        s = step(s, decisions(), rng, noShockConfig).state;
-      }
-      // Horizon week: set the final rate.
-      return step(s, decisions({ policyRate: finalRate }), rng, noShockConfig)
-        .state;
-    }
-    // Hit: target = 2.5%, final = 2.5% (within 25 bp band).
-    const hit = runToEval(0.025, 0.025);
-    // Miss: target = 2.5%, final = 5.0% (250 bp miss).
-    const miss = runToEval(0.025, 0.05);
-    expect(miss.financialStress).toBeGreaterThan(hit.financialStress + 0.2);
-  });
-
-  it("superseding unevaluated guidance adds a financialStress pulse", () => {
-    let s = createCalmInitialState(noShockConfig);
-    const rng = mulberry32(151);
-    s = step(
-      s,
-      decisions({
-        guidance: {
-          announcedAtWeek: 0,
-          horizonQuarters: 4,
-          targetRate: 0.04,
-          evaluated: false,
-        },
-      }),
-      rng,
-      noShockConfig,
-    ).state;
-    // Hold for the rest of the quarter so the next step lands on a quarter
-    // boundary (firstTickOfQuarter is required for supersession to fire).
-    for (let i = 0; i < WEEKS_PER_QUARTER - 1; i++) {
-      s = step(s, decisions(), rng, noShockConfig).state;
-    }
-    const stressBefore = s.financialStress;
-    // Quarter-boundary tick: supersede with a different guidance announcement.
-    s = step(
-      s,
-      decisions({
-        guidance: {
-          announcedAtWeek: WEEKS_PER_QUARTER,
-          horizonQuarters: 2,
-          targetRate: 0.05,
-          evaluated: false,
-        },
-      }),
-      rng,
-      noShockConfig,
-    ).state;
-    expect(s.financialStress).toBeGreaterThan(stressBefore + 0.1);
-  });
+  // (Removed) The telegraphed-discount, guidance-miss-pulse, and supersede-pulse
+  // stress tests are gone with the redesign (single-announcement guidance removed).
+  // The surprise→stress mechanic that replaces them lands in MVP Stage 3.
 
   it("small reserve-ratio nudges below threshold cause no measurable stress pulse", () => {
     let s = createCalmInitialState(noShockConfig);

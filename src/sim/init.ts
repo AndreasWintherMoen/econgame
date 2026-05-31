@@ -41,7 +41,12 @@ export function createCalmInitialState(
     naturalUnemployment: config.initialNaturalU,
     credibility: startingCredibility,
     inflationTarget: config.initialInflationTarget,
-    guidance: null,
+    guidance: {
+      publishedAtWeek: 0,
+      anchorRate: config.initialPolicyRate,
+      points: [],
+      revisionCount: 0,
+    },
     realRateGapBuffer: new Array<number>(
       config.isLagQuarters * WEEKS_PER_QUARTER,
     ).fill(0),

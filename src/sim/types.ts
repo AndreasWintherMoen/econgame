@@ -5,11 +5,34 @@ import type { PeerCountry } from "./peers";
 import type { RNG } from "./rng";
 import type { SectorId } from "./sectors";
 
-export interface ForwardGuidance {
-  announcedAtWeek: number;
+/** One horizon→expected-rate control point on the published rate path. */
+export interface RatePathPoint {
+  /** Quarters ahead of the publish week (>0, strictly ascending). */
   horizonQuarters: number;
-  targetRate: number;
-  evaluated: boolean;
+  /** Expected policy rate at that horizon (annualized fraction). */
+  rate: number;
+}
+
+/** The bank's STANDING published policy-rate forecast (the "rentebane"). Always
+ * present once the player is in control (never null). Revised once a year at the
+ * annual assessment; rolls forward and re-anchors to the current rate each quarter
+ * in between. The yield curve mean-reverts toward THIS path, not toward neutral
+ * (forward-guidance-redesign.md §4.1). Empty `points` = flat at `anchorRate`. */
+export interface RatePath {
+  /** Week the current forward shape was last published/revised. */
+  publishedAtWeek: number;
+  /** Policy rate at the anchor (re-set to the current rate each quarter). Stored so
+   * transmission/replay never has to reconstruct the rate at publish time. */
+  anchorRate: number;
+  /** Sorted-ascending forward control points (typically 0–3). */
+  points: readonly RatePathPoint[];
+  /** Monotonic count of REVISIONS (not re-anchors) — over-communication signal. */
+  revisionCount: number;
+}
+
+/** The player's annual decision to revise the path's forward shape (null = leave it). */
+export interface RatePathRevision {
+  points: readonly RatePathPoint[];
 }
 
 export interface YieldPoint {
@@ -64,7 +87,8 @@ export interface MacroState {
   naturalUnemployment: number;
   credibility: number;
   inflationTarget: number;
-  guidance: ForwardGuidance | null;
+  /** Standing published rate path (the "rentebane") — never null once in control. */
+  guidance: RatePath;
   realRateGapBuffer: readonly number[];
   /** AR(1) slope shock — scales with tenor; anchors the short end. */
   tpShock: number;
@@ -94,7 +118,9 @@ export interface Decisions {
   reserveRatio: number;
   /** Total QE/QT amount for the quarter; distributed evenly across weeks. */
   qeQuarterly: number;
-  guidance: ForwardGuidance | null;
+  /** Annual rate-path revision (null = no revision this quarter). Only honored at
+   * the annual assessment boundary; ignored off-cycle. */
+  guidance: RatePathRevision | null;
   /** Housing LTV cap, fraction (0.80 default). Lower = tighter; targets housing only. */
   housingLtvCap: number;
   /** Minimum bank capital ratio, fraction (0.10 default). Higher = tighter; affects all sectors. */

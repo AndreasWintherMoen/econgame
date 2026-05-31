@@ -15,7 +15,6 @@ import type { RNG } from "./rng";
 import { DEFAULT_SECTOR_PARAMS, type SectorParams } from "./sectors";
 import {
   DT,
-  WEEKS_PER_QUARTER,
   arPersistWeekly,
   arSigmaWeekly,
   isQuarterStart,
@@ -25,7 +24,7 @@ import {
 import { NEUTRAL_MODIFIERS, type ChairModifiers } from "./traits";
 import type {
   Decisions,
-  ForwardGuidance,
+  RatePath,
   MacroState,
   QuarterEvent,
   SectorState,
@@ -143,34 +142,24 @@ export function step(
     }
   }
 
-  // 2. Forward guidance bookkeeping
-  let guidance: ForwardGuidance | null = prev.guidance;
+  // 2. Forward guidance — roll the standing rate path forward, re-anchored to the
+  //    current rate. A submitted revision (decisions.guidance) replaces the forward
+  //    shape and bumps revisionCount. (Annual-cadence gating + surprise scoring land
+  //    in later MVP stages; for now the path is carried but does not yet transmit.)
   let credibility = prev.credibility;
-  // Accumulator for guidance-driven financialStress pulses (supersession this
-  // section, miss eval below). Applied to financialStress after both have run.
-  let guidanceStressPulse = 0;
-  const announcedNew =
-    decisions.guidance !== null && decisions.guidance !== prev.guidance;
-  if (announcedNew && decisions.guidance && firstTickOfQuarter) {
-    if (prev.guidance && !prev.guidance.evaluated) {
-      credibility = Math.max(0, credibility - config.guidanceMissPenalty);
-      guidanceStressPulse += config.guidanceSupersedeStressPulse;
-      events.push({
-        week: newWeek,
-        kind: "decision",
-        text: `Forward guidance superseded — credibility −${(config.guidanceMissPenalty * 100).toFixed(0)} pp`,
-      });
-    }
-    guidance = {
-      announcedAtWeek: newWeek,
-      horizonQuarters: decisions.guidance.horizonQuarters,
-      targetRate: decisions.guidance.targetRate,
-      evaluated: false,
-    };
+  const prevPath = prev.guidance;
+  const revised = decisions.guidance !== null && firstTickOfQuarter;
+  const guidance: RatePath = {
+    publishedAtWeek: revised ? newWeek : prevPath.publishedAtWeek,
+    anchorRate: policyRate,
+    points: revised ? decisions.guidance!.points : prevPath.points,
+    revisionCount: revised ? prevPath.revisionCount + 1 : prevPath.revisionCount,
+  };
+  if (revised) {
     events.push({
       week: newWeek,
       kind: "decision",
-      text: `Forward guidance: ${fmtPct(guidance.targetRate)} in ${guidance.horizonQuarters}q`,
+      text: `Rate path revised (${guidance.points.length} horizon point${guidance.points.length === 1 ? "" : "s"})`,
     });
   }
 
@@ -509,18 +498,11 @@ export function step(
     0,
     policyRateDelta - config.financialStressSmallMoveThreshold,
   );
-  // Policy-rate pulse is discounted when the move was telegraphed via an
-  // unevaluated forward guidance pointing in the same direction. We use
-  // prev.guidance because if the player just superseded, the supersession
-  // pulse has already been counted separately.
-  let policyRateDiscountFactor = 1;
-  if (prev.guidance && !prev.guidance.evaluated) {
-    const moveDir = policyRate - prev.policyRate;
-    const guidanceDir = prev.guidance.targetRate - prev.policyRate;
-    if (moveDir !== 0 && moveDir * guidanceDir > 0) {
-      policyRateDiscountFactor = 1 - config.guidanceStressDiscount;
-    }
-  }
+  // Policy-rate stress pulse. The old binary "telegraphed-move" discount (keyed on
+  // the single-announcement guidance) is removed; the surprise→stress mechanic
+  // (MVP Stage 3) will replace it by scoring the move against the market-expected
+  // path. Until then there is no discount.
+  const policyRateDiscountFactor = 1;
   const policyShockPulse =
     config.financialStressReserveSensitivity * reserveExcess * reserveExcess +
     config.financialStressDiscountSensitivity *
@@ -608,41 +590,10 @@ export function step(
   // Event trigger credibility delta (one-shot — not scaled)
   credibility = Math.max(0, Math.min(1, credibility + evHome.credibilityDelta));
 
-  // 9. Forward guidance evaluation at horizon (in weeks now)
-  if (guidance && !guidance.evaluated) {
-    const horizonWeek =
-      guidance.announcedAtWeek + guidance.horizonQuarters * WEEKS_PER_QUARTER;
-    if (newWeek >= horizonWeek) {
-      const dev = Math.abs(policyRate - guidance.targetRate);
-      if (dev <= config.guidanceHitBand) {
-        const bonus = config.guidanceHitBonus * mods.guidanceHitBonusMultiplier;
-        credibility = Math.min(1, credibility + bonus);
-        events.push({
-          week: newWeek,
-          kind: "milestone",
-          text: `Guidance hit: ${fmtPct(guidance.targetRate)} target, ${fmtPct(policyRate)} actual. Credibility +${(bonus * 100).toFixed(0)} pp.`,
-        });
-      } else {
-        const scale = Math.min(1, dev / config.guidanceMissFullScaleBand);
-        const penalty =
-          config.guidanceMissPenalty * scale * mods.guidanceMissPenaltyMultiplier;
-        credibility = Math.max(0, credibility - penalty);
-        guidanceStressPulse += config.guidanceMissStressPulse * scale;
-        events.push({
-          week: newWeek,
-          kind: "milestone",
-          text: `Guidance miss: ${fmtPct(guidance.targetRate)} target, ${fmtPct(policyRate)} actual. Credibility −${(penalty * 100).toFixed(1)} pp.`,
-        });
-      }
-      guidance = { ...guidance, evaluated: true };
-    }
-  }
-
-  // 9b. Apply any guidance-driven stress pulses (supersession + miss). Done
-  //     here so the eval block above has run and contributed to the pulse.
-  if (guidanceStressPulse > 0) {
-    financialStress = Math.max(0, financialStress + guidanceStressPulse);
-  }
+  // 9. (Removed) The old horizon hit/miss evaluation of the single-announcement
+  //    guidance is gone with the redesign. Credibility consequences of guidance now
+  //    come from the surprise→stress / forecast-error mechanic (MVP Stage 3), not a
+  //    one-tick target check. See docs/forward-guidance-redesign.md.
 
   // 10. Other macro updates — potential GDP grows weekly at the dt-scaled rate.
   const potentialGDP = prev.potentialGDP * (1 + trendWeekly);

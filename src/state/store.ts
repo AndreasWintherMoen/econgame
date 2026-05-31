@@ -19,7 +19,7 @@ import {
 import { combineModifiers, rollTraits } from "../sim/traits";
 import {
   type Decisions,
-  type ForwardGuidance,
+  type RatePathRevision,
   type MacroState,
   type PublishedStats,
   type QuarterEvent,
@@ -54,7 +54,7 @@ export const TIME_RANGE_WEEKS: Readonly<Record<TimeRange, number>> = {
  * only the guidance shape differs (the UI tracks just target+horizon; the sim's
  * announcedAtWeek/evaluated are filled in by buildDecisionsFromPending). */
 export type PendingDecisions = Omit<Decisions, "guidance"> & {
-  guidance: { targetRate: number; horizonQuarters: number } | null;
+  guidance: RatePathRevision | null;
 };
 
 interface SetupDefaults {
@@ -142,21 +142,16 @@ function pendingFromMacro(m: MacroState): PendingDecisions {
   };
 }
 
-function buildDecisionsFromPending(p: PendingDecisions, atWeek: number): Decisions {
-  const guidance: ForwardGuidance | null = p.guidance
-    ? {
-        announcedAtWeek: atWeek,
-        horizonQuarters: p.guidance.horizonQuarters,
-        targetRate: p.guidance.targetRate,
-        evaluated: false,
-      }
-    : null;
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- atWeek used again in Stage 4 (annual-cadence gating)
+function buildDecisionsFromPending(p: PendingDecisions, _atWeek: number): Decisions {
   return {
     policyRate: p.policyRate,
     discountRate: p.discountRate,
     reserveRatio: p.reserveRatio,
     qeQuarterly: p.qeQuarterly,
-    guidance,
+    // The rate-path revision passes straight through; step applies it (only at the
+    // annual assessment boundary — Stage 4).
+    guidance: p.guidance,
     housingLtvCap: p.housingLtvCap,
     capitalRatioMin: p.capitalRatioMin,
     fxIntervention: p.fxIntervention,

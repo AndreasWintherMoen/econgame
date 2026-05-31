@@ -2,10 +2,10 @@ import { softClamp } from "./clamp";
 import type { SimConfig } from "./config";
 import { sampleNormal } from "./normal";
 import type { RNG } from "./rng";
-import { WEEKS_PER_QUARTER, WEEKS_PER_YEAR, noiseSigmaWeekly } from "./time";
+import { WEEKS_PER_YEAR, noiseSigmaWeekly } from "./time";
 import { NEUTRAL_MODIFIERS, type ChairModifiers } from "./traits";
 import {
-  type ForwardGuidance,
+  type RatePath,
   type MacroState,
   type MarketsState,
   STANDARD_TENORS_MONTHS,
@@ -14,12 +14,10 @@ import {
 
 interface RateExpectInputs {
   policyRate: number;
-  credibility: number;
-  guidance: ForwardGuidance | null;
   inflationTarget: number;
-  /** Current week — used to compute the guidance's *remaining* horizon so the
-   * guided path stays time-consistent as the announcement ages. */
-  week: number;
+  /** Standing published rate path. The curve-follows-path engine (MVP Stage 2)
+   * will revert toward this; Stage 1 keeps the neutral-reversion baseline. */
+  guidance: RatePath;
 }
 
 /** Average expected short rate over the next `monthsAhead` months, used as the
@@ -33,41 +31,11 @@ export function expectedAvgShortRate(
   s: RateExpectInputs,
   monthsAhead: number,
   config: SimConfig,
-  forwardGuidanceWeightMultiplier = 1,
 ): number {
-  const cur = s.policyRate;
-  let baseline: number;
-  if (!s.guidance || s.guidance.evaluated) {
-    baseline = cur;
-  } else {
-    // Ramp over the *remaining* horizon, not the full original one — as the
-    // promise date nears, the near/medium tenors must converge to the target
-    // instead of perpetually re-ramping from "now". elapsed is clamped ≥0; the
-    // remaining horizon is guarded ≥1 month (also blocks a 0-quarter NaN).
-    const totalHorizonMonths = s.guidance.horizonQuarters * 3;
-    const elapsedMonths = Math.max(
-      0,
-      ((s.week - s.guidance.announcedAtWeek) / WEEKS_PER_QUARTER) * 3,
-    );
-    const horizonMonths = Math.max(1, totalHorizonMonths - elapsedMonths);
-    const target = s.guidance.targetRate;
-    let guidedAvg: number;
-    if (monthsAhead <= horizonMonths) {
-      const endRate = cur + ((target - cur) * monthsAhead) / horizonMonths;
-      guidedAvg = (cur + endRate) / 2;
-    } else {
-      const interpAvg = (cur + target) / 2;
-      const tail = monthsAhead - horizonMonths;
-      guidedAvg = (interpAvg * horizonMonths + target * tail) / monthsAhead;
-    }
-    // Effective weight on the guided path = credibility × chair's forwardGuidanceWeight,
-    // clamped to [0, 1].
-    const effectiveWeight = Math.max(
-      0,
-      Math.min(1, s.credibility * forwardGuidanceWeightMultiplier),
-    );
-    baseline = effectiveWeight * guidedAvg + (1 - effectiveWeight) * cur;
-  }
+  // MVP Stage 1: baseline = the current policy rate (the curve-follows-path engine
+  // that reverts toward s.guidance.points lands in Stage 2). Behaviorally identical
+  // to the old no-active-guidance case, which is what the tests/sweep exercise.
+  const baseline = s.policyRate;
 
   // Mean reversion: market expects rates to drift back to neutral over time.
   // α(T) is the weight on neutral, growing from ~0 (short horizon) to 1 (very
@@ -117,7 +85,7 @@ export function priceYieldCurve(
 ): YieldPoint[] {
   return STANDARD_TENORS_MONTHS.map((months) => {
     const raw =
-      expectedAvgShortRate(state, months, config, mods.forwardGuidanceWeight) +
+      expectedAvgShortRate(state, months, config) +
       termPremium(
         months,
         state.cbBalanceSheet,
@@ -137,7 +105,7 @@ export function longTermNominalRate(
   mods: ChairModifiers = NEUTRAL_MODIFIERS,
 ): number {
   const raw =
-    expectedAvgShortRate(state, monthsAhead, config, mods.forwardGuidanceWeight) +
+    expectedAvgShortRate(state, monthsAhead, config) +
     termPremium(
       monthsAhead,
       state.cbBalanceSheet,
