@@ -151,6 +151,20 @@ export interface SimConfig {
    * near-unstable deflation loop from gaining a free lever. */
   pathEasingSlumpFloor: number;
 
+  // --- Surprise → stress / credibility (forward-guidance redesign, MVP Stage 3).
+  // Deviating from your published path costs stress + a little credibility; the
+  // stress magnitude reuses financialStressPolicyRateSensitivity/SmallMoveThreshold
+  // (so an un-telegraphed move ≡ the old raw-move pulse). ---
+  /** Permanent floor on the market's weight on the inertial (prior-rate) component
+   * of its expectation: the path's weight is capped at (1 − this), so a move can
+   * never be fully telegraphed away. The anti-farming keystone — surprise on a move
+   * has a hard residual no matter how credibly you pre-announced it. */
+  surpriseFloorWeight: number;
+  /** Credibility lost per unit of surprise (after the dead-band). Gentle — moving
+   * the rate against what you communicated dents predictability, but it's a nudge,
+   * not the old 10pp guidance-miss hammer. */
+  surpriseCredScale: number;
+
   /** Equity model. */
   equityGapBeta: number;
   equityRateBeta: number;
@@ -447,6 +461,8 @@ export const DEFAULT_CONFIG: SimConfig = {
   pathBelievabilityWeight: 0.7, // markets price ~70% of a credible path
   pathMaxEasingPull: 0.015, // ≤150 bp of downward long-rate pull from the path
   pathEasingSlumpFloor: -0.08, // easing transmission → 0 by an 8% output gap
+  surpriseFloorWeight: 0.15, // telegraphing cuts surprise by ≤85%, never to zero
+  surpriseCredScale: 2.0, // a 100 bp un-telegraphed surprise ≈ −1.5 pp credibility
 
   equityGapBeta: 8.0,
   equityRateBeta: 4.0,

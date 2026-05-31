@@ -166,10 +166,13 @@ describe("two-horizon spiral-floor sweep", () => {
       `upside: best gap ${signed(bestGap)} · hottest inflation ${signed(hottestInf)}`,
     );
     // The deflation floor must stay bounded (no worse than the flat-path sweep's
-    // ~−18.6%), and the stimulus must not run away into an overheating cartoon.
+    // ~−18.6%). The upside overheats more once surprise→stress is in (publishing a
+    // dovish path and then NEVER delivering eats a per-quarter surprise/credibility
+    // hit that de-anchors expectations upward) — that's correct, just a pathological
+    // promise-and-hold; bound it well short of a runaway cartoon, not tightly.
     expect(worstGap).toBeGreaterThan(-0.30);
-    expect(bestGap).toBeLessThan(0.40);
-    expect(hottestInf).toBeLessThan(0.30);
+    expect(bestGap).toBeLessThan(0.45);
+    expect(hottestInf).toBeLessThan(0.35);
   }, 120_000);
 
   it("+6pp disinflation still drives inflation well below target (lever intact)", () => {

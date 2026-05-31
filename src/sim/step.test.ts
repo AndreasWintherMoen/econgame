@@ -746,3 +746,66 @@ describe("near-term inflation expectation (two horizons, Phase 1)", () => {
     );
   });
 });
+
+describe("surprise → stress / credibility (forward-guidance MVP Stage 3)", () => {
+  const cur0 = DEFAULT_CONFIG.initialPolicyRate;
+
+  // From calm: optionally publish a 1y path point in Q1 (telegraphing), hold the
+  // rate through Q1, then hike `hikeBp` at the Q2 boundary. Returns the Q2 state.
+  function hikeRun(
+    telegraph1yRate: number | null,
+    hikeBp: number,
+    seed: number,
+  ): MacroState {
+    let s = createCalmInitialState(noShockConfig);
+    const rng = mulberry32(seed);
+    s = step(
+      s,
+      decisions({
+        guidance:
+          telegraph1yRate !== null
+            ? { points: [{ horizonQuarters: 4, rate: telegraph1yRate }] }
+            : null,
+      }),
+      rng,
+      noShockConfig,
+    ).state;
+    for (let i = 0; i < WEEKS_PER_QUARTER - 1; i++) {
+      s = step(s, decisions({ guidance: null }), rng, noShockConfig).state;
+    }
+    const r = cur0 + hikeBp / 10000;
+    return step(
+      s,
+      decisions({
+        policyRate: r,
+        discountRate: r + DEFAULT_CONFIG.defaultDiscountSpread,
+        guidance: null,
+      }),
+      rng,
+      noShockConfig,
+    ).state;
+  }
+
+  it("an un-telegraphed hike spikes stress; a telegraphed one barely does", () => {
+    // 1y point = cur0 + 4×100bp ⇒ the near-term (~1q) implied rate moves ~100bp,
+    // so a 100bp hike is what the path already told markets to expect.
+    const untelegraphed = hikeRun(null, 100, 5);
+    const telegraphed = hikeRun(cur0 + 0.04, 100, 5);
+    expect(untelegraphed.financialStress).toBeGreaterThan(
+      telegraphed.financialStress + 0.1,
+    );
+  });
+
+  it("surprise can't be fully zeroed — a telegraphed move still leaves residual stress", () => {
+    const telBig = hikeRun(cur0 + 0.16, 400, 6); // perfectly telegraph a 400bp move
+    const unBig = hikeRun(null, 400, 6);
+    expect(telBig.financialStress).toBeGreaterThan(0); // floor: never free
+    expect(telBig.financialStress).toBeLessThan(unBig.financialStress);
+  });
+
+  it("an un-telegraphed move costs more credibility than a telegraphed one", () => {
+    const untelegraphed = hikeRun(null, 200, 7);
+    const telegraphed = hikeRun(cur0 + 0.08, 200, 7);
+    expect(untelegraphed.credibility).toBeLessThan(telegraphed.credibility);
+  });
+});

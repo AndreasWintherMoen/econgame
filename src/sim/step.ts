@@ -8,7 +8,7 @@ import {
   templateById,
 } from "./events";
 import { DEFAULT_TIER_PARAMS, stepTiers, tierGapContribution } from "./households";
-import { computeMarkets, longTermNominalRate } from "./markets";
+import { computeMarkets, longTermNominalRate, pathRateAt } from "./markets";
 import { sampleNormal } from "./normal";
 import { computeHomeTrade, stepPeer } from "./peerStep";
 import type { RNG } from "./rng";
@@ -161,6 +161,28 @@ export function step(
       kind: "decision",
       text: `Rate path revised (${guidance.points.length} horizon point${guidance.points.length === 1 ? "" : "s"})`,
     });
+  }
+
+  // Surprise — how far this quarter's rate move deviated from what the market
+  // expected, given the path published BEFORE the move. The baseline blends the
+  // path's near-term (~1q) implied rate with the inertial prior rate; the path's
+  // weight is CAPPED below 1 (surpriseFloorWeight) so a move can never be fully
+  // telegraphed away — you can't farm zero-surprise moves. With no path the
+  // baseline = the prior rate, so surprise = the raw move (the pre-redesign
+  // behavior). It drives both the financial-stress pulse (below) and a small
+  // credibility nick (deviating from your communicated path dents your
+  // predictability). Computed once per quarter.
+  let surprise = 0;
+  if (firstTickOfQuarter) {
+    const wPrev = Math.min(prev.credibility, 1 - config.surpriseFloorWeight);
+    const marketExpected =
+      wPrev * pathRateAt(prevPath, 3) + (1 - wPrev) * prev.policyRate;
+    surprise = Math.max(
+      0,
+      Math.abs(policyRate - marketExpected) -
+        config.financialStressSmallMoveThreshold,
+    );
+    credibility = Math.max(0, credibility - config.surpriseCredScale * surprise);
   }
 
   // 3. Events: cull expired, roll new, aggregate effects for this tick
@@ -485,7 +507,6 @@ export function step(
   const discountSpreadDelta = Math.abs(
     discountRate - policyRate - (prev.discountRate - prev.policyRate),
   );
-  const policyRateDelta = Math.abs(policyRate - prev.policyRate);
   const reserveExcess = Math.max(
     0,
     reserveDelta - config.financialStressSmallMoveThreshold,
@@ -494,24 +515,16 @@ export function step(
     0,
     discountSpreadDelta - config.financialStressSmallMoveThreshold,
   );
-  const policyRateExcess = Math.max(
-    0,
-    policyRateDelta - config.financialStressSmallMoveThreshold,
-  );
-  // Policy-rate stress pulse. The old binary "telegraphed-move" discount (keyed on
-  // the single-announcement guidance) is removed; the surprise→stress mechanic
-  // (MVP Stage 3) will replace it by scoring the move against the market-expected
-  // path. Until then there is no discount.
-  const policyRateDiscountFactor = 1;
+  // Policy-rate stress pulse is now driven by SURPRISE (the move vs. the
+  // market-expected path, computed in §2), not the raw move — so a move you
+  // telegraphed via your rate path lands softly, while an un-telegraphed one
+  // spikes stress (with no path, surprise = raw move = the old behavior).
   const policyShockPulse =
     config.financialStressReserveSensitivity * reserveExcess * reserveExcess +
     config.financialStressDiscountSensitivity *
       discountExcess *
       discountExcess +
-    config.financialStressPolicyRateSensitivity *
-      policyRateExcess *
-      policyRateExcess *
-      policyRateDiscountFactor;
+    config.financialStressPolicyRateSensitivity * surprise * surprise;
   let financialStress = Math.max(
     0,
     config.financialStressDecay * prev.financialStress +
