@@ -131,6 +131,26 @@ export interface SimConfig {
    * to neutral over this horizon — without this, slope = term premium. */
   expectationsMeanReversionYears: number;
 
+  // --- Curve-follows-path (forward-guidance redesign, MVP Stage 2). The yield
+  // curve mean-reverts toward the published rate path WITHIN the path's horizon,
+  // and toward neutral only for the bond-life past it — so guidance moves long
+  // rates and horizon genuinely matters. Spiral safety lives in the easing-side
+  // cap + slump-gate, validated by the ≥1000-seed sweep (NOT the credibility
+  // stock, which decouples from the spiral regime). See forward-guidance-redesign.md. ---
+  /** How much of the published path the market prices in (0..1). <1 = markets only
+   * partially believe a forecast; the tightening direction uses this fully, the
+   * easing direction is additionally capped + slump-gated below. */
+  pathBelievabilityWeight: number;
+  /** Hard cap (in rate space) on how far the path may pull the expected-rate path
+   * BELOW the neutral-reverting baseline — the "no long-rate remote control" bound
+   * on the spiral-relevant easing direction. */
+  pathMaxEasingPull: number;
+  /** Output gap (negative) at which easing-direction path transmission fully
+   * attenuates. The easing pull is scaled by clamp01(1 + gap/floor), so a credible
+   * easing path adds ~no demand injection once a slump is deep — keeping the
+   * near-unstable deflation loop from gaining a free lever. */
+  pathEasingSlumpFloor: number;
+
   /** Equity model. */
   equityGapBeta: number;
   equityRateBeta: number;
@@ -421,6 +441,12 @@ export const DEFAULT_CONFIG: SimConfig = {
   levelShockPersistence: 0.70, // less persistent — money-market noise mean-reverts faster
   levelShockSigma: 0.0003, // ~3 bp/q parallel shift
   expectationsMeanReversionYears: 4,
+
+  // Curve-follows-path (MVP Stage 2). Defaults are starting points; the easing cap
+  // + slump-floor are the spiral guard and get validated/tuned against the sweep.
+  pathBelievabilityWeight: 0.7, // markets price ~70% of a credible path
+  pathMaxEasingPull: 0.015, // ≤150 bp of downward long-rate pull from the path
+  pathEasingSlumpFloor: -0.08, // easing transmission → 0 by an 8% output gap
 
   equityGapBeta: 8.0,
   equityRateBeta: 4.0,

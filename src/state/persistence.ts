@@ -10,7 +10,7 @@ import type {
 } from "../sim/types";
 
 // Bumped to 18: forward-guidance redesign MVP Stage 1 — MacroState.guidance is now
-// a RatePath (the standing "rentebane") instead of a single ForwardGuidance
+// a RatePath (the standing rate path) instead of a single ForwardGuidance
 // announcement; Decisions.guidance is a RatePathRevision. (Engine still reverts to
 // neutral at this stage; curve-follows-path transmission lands in Stage 2.)
 // Bumped to 17: two-horizon expectations (Phase 1) — MacroState gained

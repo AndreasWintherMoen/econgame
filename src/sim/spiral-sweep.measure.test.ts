@@ -127,6 +127,51 @@ describe("two-horizon spiral-floor sweep", () => {
     expect(worstInf).toBeGreaterThan(-0.30);
   }, 120_000);
 
+  it("aggressive easing PATH held through a passive slump does not destabilize the floor", () => {
+    // The stress-test's dangerous case: a credible aggressive-low rate PATH (curve-
+    // follows-path transmits it → lower long rates → demand injection) published and
+    // held while the economy passively slides. Confirm the easing cap + slump-gate
+    // keep the deflation floor bounded AND the stimulus doesn't blow up into
+    // overheating. The path promises ~0.5% over 3y; the rate itself is held passive.
+    const easingPoints = [
+      { horizonQuarters: 4, rate: 0.005 },
+      { horizonQuarters: 12, rate: 0.005 },
+    ];
+    let worstGap = 0;
+    let worstInf = 0;
+    let bestGap = 0;
+    let hottestInf = 0;
+    for (let seed = 1; seed <= SEEDS; seed++) {
+      const init = createCalmInitialState(DEFAULT_CONFIG, mulberry32(seed));
+      let s: MacroState = {
+        ...init,
+        guidance: { ...init.guidance, points: easingPoints },
+      };
+      const rng = mulberry32(seed * 1_000_003);
+      for (let q = 0; q < QUARTERS; q++) {
+        s = runQuarter(s, decisions(GAME_START_RATE), rng);
+        if (s.outputGap < worstGap) worstGap = s.outputGap;
+        if (s.inflation < worstInf) worstInf = s.inflation;
+        if (s.outputGap > bestGap) bestGap = s.outputGap;
+        if (s.inflation > hottestInf) hottestInf = s.inflation;
+      }
+    }
+    console.log(
+      `\n━━━ Aggressive easing-path passive hold (${SEEDS} seeds × ${QUARTERS}q) ━━━`,
+    );
+    console.log(
+      `floor: worst gap ${signed(worstGap)} · worst inflation ${signed(worstInf)}`,
+    );
+    console.log(
+      `upside: best gap ${signed(bestGap)} · hottest inflation ${signed(hottestInf)}`,
+    );
+    // The deflation floor must stay bounded (no worse than the flat-path sweep's
+    // ~−18.6%), and the stimulus must not run away into an overheating cartoon.
+    expect(worstGap).toBeGreaterThan(-0.30);
+    expect(bestGap).toBeLessThan(0.40);
+    expect(hottestInf).toBeLessThan(0.30);
+  }, 120_000);
+
   it("+6pp disinflation still drives inflation well below target (lever intact)", () => {
     const holdRate = NEUTRAL_NOMINAL + 0.06;
     const dq = 40; // 10y

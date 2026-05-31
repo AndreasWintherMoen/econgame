@@ -15,36 +15,101 @@ import {
 interface RateExpectInputs {
   policyRate: number;
   inflationTarget: number;
-  /** Standing published rate path. The curve-follows-path engine (MVP Stage 2)
-   * will revert toward this; Stage 1 keeps the neutral-reversion baseline. */
+  /** Standing published rate path the curve reverts toward (within its horizon). */
   guidance: RatePath;
+  /** Current output gap — gates the spiral-relevant easing-direction transmission. */
+  outputGap: number;
 }
 
-/** Average expected short rate over the next `monthsAhead` months, used as the
- * "expected-rate-path" component of bond yields. Combines:
- *   1. Current policy rate (baseline) and the guided path if a credible
- *      forward guidance is in place.
- *   2. Mean reversion toward the neutral nominal rate (= neutralRealRate +
- *      inflationTarget). Without this, slope ≈ term premium and the yield-
- *      curve-slope chart degenerates into the term-premium chart. */
+/** Path knots in months, including the implicit anchor at month 0. */
+function pathKnots(path: RatePath): { m: number; rate: number }[] {
+  const knots = [{ m: 0, rate: path.anchorRate }];
+  for (const p of path.points) knots.push({ m: p.horizonQuarters * 3, rate: p.rate });
+  return knots;
+}
+
+/** Instantaneous expected policy rate implied by the path at `monthsAhead`: anchor
+ * at 0, piecewise-linear between control points, flat past the last point. */
+export function pathRateAt(path: RatePath, monthsAhead: number): number {
+  const knots = pathKnots(path);
+  if (monthsAhead <= 0) return knots[0]!.rate;
+  for (let i = 1; i < knots.length; i++) {
+    const a = knots[i - 1]!;
+    const b = knots[i]!;
+    if (monthsAhead <= b.m) {
+      const t = (monthsAhead - a.m) / (b.m - a.m);
+      return a.rate + t * (b.rate - a.rate);
+    }
+  }
+  return knots[knots.length - 1]!.rate;
+}
+
+/** Average of the path's implied short rate over [0, monthsAhead]: believed within
+ * its horizon (no reversion), then the tail reverts toward neutral over τ. A FLAT
+ * path (no points) reduces to the old anchor→neutral reversion, so the no-guidance
+ * case is unchanged. */
+function pathAverageRate(
+  path: RatePath,
+  monthsAhead: number,
+  neutralNominal: number,
+  tauYears: number,
+): number {
+  const knots = pathKnots(path);
+  const horizonMonths = knots[knots.length - 1]!.m; // 0 if flat
+  const terminal = knots[knots.length - 1]!.rate;
+  // Trapezoidal integral of the piecewise-linear path over [0, min(monthsAhead, H)].
+  let withinArea = 0;
+  const within = Math.min(monthsAhead, horizonMonths);
+  for (let i = 1; i < knots.length; i++) {
+    const a = knots[i - 1]!;
+    const segEnd = Math.min(knots[i]!.m, within);
+    if (segEnd <= a.m) break;
+    withinArea +=
+      ((pathRateAt(path, a.m) + pathRateAt(path, segEnd)) / 2) * (segEnd - a.m);
+    if (segEnd >= within) break;
+  }
+  if (monthsAhead <= horizonMonths) return withinArea / monthsAhead;
+  // Tail past the horizon: revert from the terminal rate toward neutral over τ.
+  const tailMonths = monthsAhead - horizonMonths;
+  const rwTail = 1 - Math.exp(-(tailMonths / 12) / tauYears);
+  const tailAvg = (1 - rwTail) * terminal + rwTail * neutralNominal;
+  return (withinArea + tailAvg * tailMonths) / monthsAhead;
+}
+
+/** Average expected short rate over the next `monthsAhead` months — the
+ * "expected-rate-path" leg of bond yields. The market reverts toward the player's
+ * published rate path within its horizon (curve-follows-path), and toward neutral
+ * only past it, so guidance moves long rates and horizon matters. The easing
+ * direction is believability-weighted, hard-capped, and slump-gated for deflation-
+ * spiral safety; the tightening direction is left potent (cooling a boom is safe). */
 export function expectedAvgShortRate(
   s: RateExpectInputs,
   monthsAhead: number,
   config: SimConfig,
 ): number {
-  // MVP Stage 1: baseline = the current policy rate (the curve-follows-path engine
-  // that reverts toward s.guidance.points lands in Stage 2). Behaviorally identical
-  // to the old no-active-guidance case, which is what the tests/sweep exercise.
-  const baseline = s.policyRate;
-
-  // Mean reversion: market expects rates to drift back to neutral over time.
-  // α(T) is the weight on neutral, growing from ~0 (short horizon) to 1 (very
-  // long horizon). With τ = 4 years: 3m ⇒ α ≈ 0.06; 10y ⇒ α ≈ 0.92.
   const neutralNominal = config.neutralRealRate + s.inflationTarget;
-  const yearsAhead = monthsAhead / 12;
-  const reversionWeight =
-    1 - Math.exp(-yearsAhead / config.expectationsMeanReversionYears);
-  return (1 - reversionWeight) * baseline + reversionWeight * neutralNominal;
+  const tau = config.expectationsMeanReversionYears;
+  // Old baseline: current rate reverting to neutral (≡ a flat path) — so a
+  // flat/default path is behaviorally identical to the pre-redesign engine.
+  const rw = 1 - Math.exp(-(monthsAhead / 12) / tau);
+  const flatAvg = (1 - rw) * s.policyRate + rw * neutralNominal;
+  const pathAvg = pathAverageRate(s.guidance, monthsAhead, neutralNominal, tau);
+  let delta = config.pathBelievabilityWeight * (pathAvg - flatAvg);
+  if (delta < 0) {
+    // Easing direction (path pulls long rates DOWN — the spiral-relevant one):
+    // attenuate as the slump deepens (gate on the gap, not the slow credibility
+    // stock) and hard-cap the downward pull.
+    // 1 at gap ≥ 0, falling linearly to 0 at gap ≤ floor (floor is negative).
+    const slumpAtten = Math.max(
+      0,
+      Math.min(
+        1,
+        (s.outputGap - config.pathEasingSlumpFloor) / -config.pathEasingSlumpFloor,
+      ),
+    );
+    delta = Math.max(delta * slumpAtten, -config.pathMaxEasingPull);
+  }
+  return flatAvg + delta;
 }
 
 export function termPremium(

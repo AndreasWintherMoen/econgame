@@ -13,7 +13,7 @@ export interface RatePathPoint {
   rate: number;
 }
 
-/** The bank's STANDING published policy-rate forecast (the "rentebane"). Always
+/** The bank's STANDING published policy-rate forecast. Always
  * present once the player is in control (never null). Revised once a year at the
  * annual assessment; rolls forward and re-anchors to the current rate each quarter
  * in between. The yield curve mean-reverts toward THIS path, not toward neutral
@@ -87,7 +87,7 @@ export interface MacroState {
   naturalUnemployment: number;
   credibility: number;
   inflationTarget: number;
-  /** Standing published rate path (the "rentebane") — never null once in control. */
+  /** Standing published rate path — never null once in control. */
   guidance: RatePath;
   realRateGapBuffer: readonly number[];
   /** AR(1) slope shock — scales with tenor; anchors the short end. */

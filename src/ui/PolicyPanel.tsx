@@ -536,8 +536,8 @@ function ForecastSection({ path }: { path: import("../sim/types").RatePath }) {
         <span style={CURRENT}>anchor {(path.anchorRate * 100).toFixed(2)}%</span>
       </div>
       <div style={HINT}>
-        Your published policy-rate forecast (the "rentebane"). {pointsText}. The
-        annual rate-path assessment + editor arrive later in this build.
+        Your published policy-rate forecast. {pointsText}. The annual rate-path
+        assessment + editor arrive later in this build.
       </div>
     </div>
   );

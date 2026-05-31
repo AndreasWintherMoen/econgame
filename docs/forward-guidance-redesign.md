@@ -102,15 +102,18 @@
 Strip the body's full design to a lean, shippable core; everything else is a later, separately-gated
 phase:
 
-- **MVP = the rate path (annual) + curve-follows-path engine + surprise→stress + the annual press
-  conference (static templated questions, pluggable-LLM seam).** The engine is capped, slump-gated,
-  and **blocked on the ≥1000-seed sweep**. It alone fixes "guidance is neutered at long horizons" and
-  makes horizon matter.
-- **Deferred to later phases** (in the body but NOT in the MVP): commitments, the ZLB expectations
-  lift, the extraordinary lever, two-sided credibility, the elaborate `dataJustification`/dilution/
-  cry-wolf scoring (start with a *simple* surprise→stress + a simple forecast-error credibility nick),
-  any mechanical effect of press-conference answers, and the LLM itself. Add them once the engine is
-  proven safe and the credibility plan's Phase 3 lands.
+- **MVP = the rate path (annual) + curve-follows-path engine + surprise→stress + a forced annual
+  rate-path assessment.** The engine is capped, slump-gated, and **blocked on the ≥1000-seed sweep**.
+  It alone fixes "guidance is neutered at long horizons" and makes horizon matter. The **annual
+  assessment** is a *required* once-a-year step (at the 4-quarter boundary the player must review the
+  path vs. the market curve and revise/re-affirm it) — a plain control in the policy panel, **no
+  journalists, no Q&A, no ceremony**.
+- **Deferred to later phases** (in the body but NOT in the MVP): **the press-conference Q&A entirely**
+  (the `PressConference → Question[]` machinery, templated/LLM questions, the LLM seam — the annual
+  *assessment* stays, but the journalists asking questions does not); commitments; the ZLB expectations
+  lift; the extraordinary lever; two-sided credibility; and the elaborate `dataJustification`/dilution/
+  cry-wolf scoring (start with a *simple* surprise→stress + a simple forecast-error credibility nick).
+  Add them once the engine is proven safe and the credibility plan's Phase 3 lands.
 
 ---
 
