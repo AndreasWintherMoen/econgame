@@ -79,8 +79,9 @@ outside the deterministic core.)
 1. **Apply decisions** — policy rate, discount rate, reserve ratio, QE flow (added to the
    CB balance sheet `× DT`), LTV cap, capital-ratio min. Decision-change events are logged
    only on the first week of the quarter.
-2. **Forward-guidance bookkeeping** — announce new guidance / detect supersession (a
-   supersession of unevaluated guidance costs credibility + a stress pulse).
+2. **Forward-guidance bookkeeping** — roll the standing rate path forward (re-anchored to the
+   current rate); apply an annual-assessment revision if due; compute the move's **surprise**
+   vs. the path-implied baseline (drives the policy-rate stress pulse + a credibility nick).
 3. **Events** — cull expired, maybe roll a new world event, aggregate its home effects
    (`src/sim/events.ts`).
 4. **Background shocks** — demand and supply (i.i.d. Gaussian noise, no persistence),
@@ -269,15 +270,17 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
   look as believable as home's. This is planned as its own focused session. Don't pour more
   tuning into the existing thin peer model expecting it to look realistic; the ceiling is
   low by construction.
-- **Forward-guidance — fully redesigned (designed, not yet built).** The current MVP is a single
-  "rate will be X in Y quarters" announcement, and it's neutered at long horizons (mean reversion to
-  neutral dominates long-tenor expected rates, so guidance barely moves long yields exactly where it
-  matters — the ZLB). The complete replacement is designed in **`docs/forward-guidance-redesign.md`**:
-  a surprise-management frame, a standing rate path (the curve reverts toward *it*, not neutral),
-  optional commitments, an off-cycle extraordinary announcement, and an annual press conference (with
-  a deferred/pluggable local-LLM question layer). **Read §0 of that doc first** — it carries the
-  binding stress-test corrections (the spiral sweep is a hard gate; the surprise baseline needs a
-  genuine non-path market-expectation state). The old `forward-guidance-modeling.md` is superseded.
+- **Forward-guidance — redesigned, MVP BUILT (2026-05-31).** The old single "rate will be X in Y
+  quarters" announcement (neutered at long horizons) is **replaced** by a standing **rate path**: the
+  yield curve mean-reverts toward the player's published path within its horizon (curve-follows-path,
+  `markets.ts`), so guidance moves long rates and horizon matters. **Surprise→stress**: deviating from
+  the published path spikes financial stress + a credibility nick, scored against a path-vs-inertial
+  baseline with an anti-farming floor (`step.ts`). The path is revisable only at a **forced annual
+  assessment**. UI: a path editor with a live published-vs-market-vs-predicted curve. Spiral-safe via an
+  easing-side cap + output-gap slump-gate (1000-seed sweep, floor unchanged at −18.56%). The full design
+  + as-built note are in **`docs/forward-guidance-redesign.md`** (read §0). **Deferred** (designed, not
+  built): commitments, the ZLB expectations lift, the extraordinary lever, two-sided credibility, and
+  the press-conference Q&A + local-LLM layer. The old `forward-guidance-modeling.md` is superseded.
 - **Credibility & expectations rework — Phase 1 done, rest planned.** The real policy rate
   used to be near-rigid because a single `inflationExpected` was both the long anchor and the
   expectation netted out for the real rate. **Phase 1 (2026-05-31)** split it: a near-term

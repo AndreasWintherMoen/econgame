@@ -1,7 +1,10 @@
 # Forward Guidance — Full Redesign
 
-> **Status:** design, not yet built. This document is the agreed target for a complete
-> forward-guidance rework and **supersedes `docs/forward-guidance-modeling.md`** (the old
+> **Status:** **MVP SHIPPED 2026-05-31** — the rate-path engine and the parts of this design
+> marked "MVP" in §0.3 are built and gated (see the as-built note at the end of §0.3). The
+> ambitious layers (commitments, the ZLB expectations lift, the extraordinary lever, two-sided
+> credibility, the press-conference Q&A + LLM) remain designed-not-built. This document is the
+> agreed target for the full rework and **supersedes `docs/forward-guidance-modeling.md`** (the old
 > single-announcement gap analysis — its option A/B framing is folded in here as the
 > "curve-follows-path" and "ZLB expectations channel" sections). The current shipped MVP
 > (one `ForwardGuidance` scalar: "rate will be X in Y quarters") is deliberately simplified
@@ -114,6 +117,21 @@ phase:
   lift; the extraordinary lever; two-sided credibility; and the elaborate `dataJustification`/dilution/
   cry-wolf scoring (start with a *simple* surprise→stress + a simple forecast-error credibility nick).
   Add them once the engine is proven safe and the credibility plan's Phase 3 lands.
+
+> **AS BUILT — MVP SHIPPED 2026-05-31** (commits `e5b908e`…`399736d`). `ForwardGuidance` replaced by
+> a standing `RatePath` (`types.ts`). **Curve-follows-path** engine in `markets.ts:expectedAvgShortRate`
+> (reverts toward the published path within its horizon, neutral past it); the easing direction is
+> believability-weighted (`pathBelievabilityWeight`), hard-capped (`pathMaxEasingPull`), and **slump-
+> gated on the output gap** (`pathEasingSlumpFloor`) — NOT the credibility stock (the stress-test
+> correction). **Surprise→stress** in `step.ts`: the policy-rate stress pulse + a small credibility nick
+> scale with the move scored against a path-vs-inertial baseline whose path weight is capped below 1
+> (`surpriseFloorWeight`) so it can't be self-zeroed. **Annual assessment**: the path is revisable only
+> once every 4 quarters (first publish always allowed); editor locks between assessments. **UI**: a path
+> editor (steppers for the 1y/2y/3y points) with a live published-path / market / predicted-response
+> chart. Gates passed: 112 unit/scenario tests; 1000-seed spiral sweep (passive floor −18.56% unchanged,
+> aggressive-easing floor −18.50%, plus an aggressive-easing-path variant); founder warmup; in-app
+> Playwright verification. **Not built (deferred above):** commitments, ZLB lift, extraordinary,
+> two-sided credibility, the elaborate anti-exploit scoring, the press-conference Q&A + LLM.
 
 ---
 
