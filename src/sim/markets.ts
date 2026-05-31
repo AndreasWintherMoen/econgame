@@ -6,6 +6,7 @@ import { WEEKS_PER_YEAR, noiseSigmaWeekly, quarterFromWeek } from "./time";
 import { NEUTRAL_MODIFIERS, type ChairModifiers } from "./traits";
 import {
   type RatePath,
+  type RatePathAdjustment,
   type MacroState,
   type MarketsState,
   STANDARD_TENORS_MONTHS,
@@ -38,6 +39,22 @@ function futureAdjustments(
     .map((a) => ({ quartersAhead: a.atQuarter - elapsedQ, delta: a.delta }))
     .filter((a) => a.quartersAhead > 0)
     .sort((x, y) => x.quartersAhead - y.quartersAhead);
+}
+
+/** The still-future moves of a published path, re-expressed as a FRESH schedule
+ * relative to now (`atQuarter` = quarters from the current quarter). Reached moves
+ * are dropped (they're baked into the current policy rate), so this is the part of
+ * the path worth carrying into the next annual assessment. Re-publishing the result
+ * is equivalent to keeping the original path — both rebuild levels from the actual
+ * current rate — it just re-anchors `publishedAtWeek` to now. */
+export function carryForwardAdjustments(
+  path: RatePath,
+  week: number,
+): RatePathAdjustment[] {
+  return futureAdjustments(path, week).map((a) => ({
+    atQuarter: a.quartersAhead,
+    delta: a.delta,
+  }));
 }
 
 /** Step-function implied policy rate at `monthsAhead` from now: the current rate plus

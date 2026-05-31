@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { LineChart } from "../charts/LineChart";
 import { DEFAULT_CONFIG } from "../sim/config";
-import { expectedAvgShortRate, pathLevelAt } from "../sim/markets";
+import {
+  carryForwardAdjustments,
+  expectedAvgShortRate,
+  pathLevelAt,
+} from "../sim/markets";
 import { QUARTERS_PER_YEAR, WEEKS_PER_QUARTER, quarterFromWeek } from "../sim/time";
 import { quarterLabel, useGameStore } from "../state/store";
 import {
@@ -669,7 +673,12 @@ function RatePathAssessment({
   onPatch: (rev: RatePathRevision | null) => void;
 }) {
   const queued = pendingRevision !== null;
-  const adjustments = pendingRevision?.adjustments ?? [];
+  // Default the editor to the still-future moves from the standing path (re-anchored
+  // to now), so a new year's assessment starts from what you already committed to
+  // rather than blank — confirming/editing then preserves those moves instead of
+  // silently wiping them. Empty on the first year (no path yet).
+  const carriedForward = carryForwardAdjustments(state.guidance, state.week);
+  const adjustments = pendingRevision?.adjustments ?? carriedForward;
   const editorState: MacroState = {
     ...state,
     guidance: {
@@ -731,20 +740,27 @@ function RatePathAssessment({
             <button
               type="button"
               style={BTN}
-              onClick={() => onPatch({ adjustments: [] })}
+              onClick={() => publish(carriedForward)}
             >
-              re-affirm (hold, no moves)
+              {carriedForward.length === 0
+                ? "Confirm — hold, no moves"
+                : `Keep current path (${carriedForward.length} move${carriedForward.length === 1 ? "" : "s"})`}
             </button>
           </div>
         )}
       </div>
 
       <div style={{ flex: "1 1 0", minWidth: 0 }}>
+        {!queued && carriedForward.length > 0 && (
+          <div style={{ ...HINT, color: "#ffd9a0" }}>
+            Carried over from your last assessment — review and keep, or revise.
+          </div>
+        )}
         {adjustments.length === 0 ? (
           <div style={HINT}>
             {queued
               ? "Holding — no scheduled moves this year."
-              : "No scheduled moves yet. Add an adjustment to forecast a hike or cut, or re-affirm to hold."}
+              : "No scheduled moves. Add an adjustment to forecast a hike or cut, or confirm to hold."}
           </div>
         ) : (
           adjustments.map((a, i) => (

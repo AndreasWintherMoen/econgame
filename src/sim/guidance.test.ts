@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CONFIG } from "./config";
 import { createCalmInitialState } from "./init";
-import { longTermNominalRate, pathLevelAt } from "./markets";
-import type { MacroState, RatePathAdjustment } from "./types";
+import {
+  carryForwardAdjustments,
+  longTermNominalRate,
+  pathLevelAt,
+} from "./markets";
+import { WEEKS_PER_QUARTER } from "./time";
+import type { MacroState, RatePath, RatePathAdjustment } from "./types";
 
 const base = createCalmInitialState(); // policyRate = initialPolicyRate, gap 0, week 0
 
@@ -92,5 +97,60 @@ describe("curve-follows-path engine (adjustments / step model)", () => {
     expect(pathLevelAt(s, 11)).toBeCloseTo(r); // still before (move is at 12mo)
     expect(pathLevelAt(s, 12)).toBeCloseTo(r + 0.01); // the move lands
     expect(pathLevelAt(s, 36)).toBeCloseTo(r + 0.01); // holds after
+  });
+});
+
+describe("carryForwardAdjustments (annual roll-forward of the path)", () => {
+  const path: RatePath = {
+    publishedAtWeek: 0,
+    adjustments: [
+      { atQuarter: 2, delta: 0.01 }, // lands 2q after publish
+      { atQuarter: 6, delta: 0.0075 },
+      { atQuarter: 12, delta: -0.005 },
+    ],
+    revisionCount: 1,
+  };
+
+  it("re-anchors still-future moves to now and drops reached ones", () => {
+    // 4 quarters on: the atQuarter-2 move has landed; 6 and 12 remain, now 2 and 8
+    // quarters ahead.
+    expect(carryForwardAdjustments(path, 4 * WEEKS_PER_QUARTER)).toEqual([
+      { atQuarter: 2, delta: 0.0075 },
+      { atQuarter: 8, delta: -0.005 },
+    ]);
+  });
+
+  it("drops a move landing exactly in the current quarter", () => {
+    // 6 quarters on: the atQuarter-6 move is 'now' (quartersAhead 0) → gone; only the
+    // atQuarter-12 move survives, 6 quarters ahead.
+    expect(carryForwardAdjustments(path, 6 * WEEKS_PER_QUARTER)).toEqual([
+      { atQuarter: 6, delta: -0.005 },
+    ]);
+  });
+
+  it("is empty once the whole schedule is in the past", () => {
+    expect(carryForwardAdjustments(path, 20 * WEEKS_PER_QUARTER)).toEqual([]);
+  });
+
+  it("re-publishing the carried path implies the same levels as keeping the original", () => {
+    // The equivalence the UX relies on: rolling forward then re-publishing must not
+    // move the implied curve. Rebuilds from the actual current rate, so it holds even
+    // if the player deviated (here the rate sits away from any path-implied level).
+    const week = 4 * WEEKS_PER_QUARTER;
+    const rate = 0.03;
+    const orig: MacroState = { ...base, policyRate: rate, week, guidance: path };
+    const rolled: MacroState = {
+      ...base,
+      policyRate: rate,
+      week,
+      guidance: {
+        publishedAtWeek: week,
+        adjustments: carryForwardAdjustments(path, week),
+        revisionCount: 2,
+      },
+    };
+    for (let m = 0; m <= 60; m += 1) {
+      expect(pathLevelAt(rolled, m)).toBeCloseTo(pathLevelAt(orig, m));
+    }
   });
 });
