@@ -1,11 +1,12 @@
 import { LineChart } from "../charts/LineChart";
-import { pathRateAt } from "../sim/markets";
+import { DEFAULT_CONFIG } from "../sim/config";
+import { pathRateAt, priceYieldCurve } from "../sim/markets";
 import { useGameStore } from "../state/store";
 import {
   currentMacro,
+  type MacroState,
   type RatePath,
   type RatePathRevision,
-  type YieldPoint,
 } from "../sim/types";
 
 const GRID: React.CSSProperties = {
@@ -256,10 +257,8 @@ export function PolicyPanel() {
 
       <div style={SECTION_WIDE}>
         <RatePathEditor
-          path={cur.guidance}
-          currentRate={cur.policyRate}
+          state={cur}
           pendingRevision={pending.guidance}
-          marketCurve={cur.markets.yieldCurve}
           onPatch={(rev) => patchPending({ guidance: rev })}
         />
       </div>
@@ -544,18 +543,17 @@ const PATH_RATE_CAP = 0.2;
 const PATH_TENORS_M = [3, 12, 24, 36, 60, 120];
 
 function RatePathEditor({
-  path,
-  currentRate,
+  state,
   pendingRevision,
-  marketCurve,
   onPatch,
 }: {
-  path: RatePath;
-  currentRate: number;
+  state: MacroState;
   pendingRevision: RatePathRevision | null;
-  marketCurve: readonly YieldPoint[];
   onPatch: (rev: RatePathRevision | null) => void;
 }) {
+  const currentRate = state.policyRate;
+  const path = state.guidance;
+  const marketCurve = state.markets.yieldCurve;
   const effectivePoints = pendingRevision ? pendingRevision.points : path.points;
   const rateAt = (hq: number) =>
     effectivePoints.find((p) => p.horizonQuarters === hq)?.rate ?? currentRate;
@@ -583,6 +581,15 @@ function RatePathEditor({
   };
 
   const queued = pendingRevision !== null;
+  // Live, client-side preview of where the market curve would move if this path
+  // were published — advisory only, never feeds the sim. With no edit it equals
+  // the current curve (predictedPath = the live path); as you nudge a stepper it
+  // re-prices instantly off the pending path.
+  const predictedPath = pendingRevision ? editorPath : path;
+  const predicted = priceYieldCurve(
+    { ...state, guidance: predictedPath },
+    DEFAULT_CONFIG,
+  );
   const labelCell: React.CSSProperties = {
     width: 60,
     fontSize: 12,
@@ -644,11 +651,19 @@ function RatePathEditor({
               color: "#7ee787",
             },
             {
-              name: "market",
+              name: "market (now)",
               data: marketCurve.map(
                 (p) => [p.months / 12, p.rate * 100] as const,
               ),
               color: "#4ea1ff",
+            },
+            {
+              name: "predicted",
+              data: predicted.map(
+                (p) => [p.months / 12, p.rate * 100] as const,
+              ),
+              color: "#ffb84d",
+              dashed: true,
             },
           ]}
         />
