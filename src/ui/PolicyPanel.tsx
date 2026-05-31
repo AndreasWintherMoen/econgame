@@ -854,6 +854,17 @@ function RatePathLocked({ state }: { state: MacroState }) {
   const curQ = quarterFromWeek(state.week);
   const nextQ1Week =
     (Math.floor(curQ / QUARTERS_PER_YEAR) + 1) * QUARTERS_PER_YEAR * WEEKS_PER_QUARTER;
+  // The moves you've published that haven't passed yet — each at its calendar
+  // quarter, including one landing THIS quarter (quartersAhead 0), which is your cue
+  // to actually make that move on the policy rate now.
+  const publishQ = quarterFromWeek(state.guidance.publishedAtWeek);
+  const promised = state.guidance.adjustments
+    .map((a) => {
+      const targetQ = publishQ + a.atQuarter;
+      return { targetQ, quartersAhead: targetQ - curQ, delta: a.delta };
+    })
+    .filter((m) => m.quartersAhead >= 0)
+    .sort((x, y) => x.targetQ - y.targetQ);
   return (
     <div style={{ display: "flex", gap: 16, alignItems: "stretch", minWidth: 0 }}>
       <div style={{ flex: "0 0 240px", minWidth: 0 }}>
@@ -868,7 +879,54 @@ function RatePathLocked({ state }: { state: MacroState }) {
           credibility.
         </div>
       </div>
-      <div style={{ flex: "1 1 0", minWidth: 0, alignSelf: "center" }}>
+
+      <div style={{ flex: "1 1 0", minWidth: 0 }}>
+        <div style={{ ...HINT, marginBottom: 6 }}>Moves you've promised</div>
+        {promised.length === 0 ? (
+          <div style={HINT}>No moves scheduled — holding steady.</div>
+        ) : (
+          promised.map((m) => {
+            const due = m.quartersAhead === 0;
+            return (
+              <div
+                key={m.targetQ}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
+                  padding: "4px 8px",
+                  marginBottom: 4,
+                  borderRadius: 4,
+                  fontVariantNumeric: "tabular-nums",
+                  // Highlight the move due this quarter with lightness + a border
+                  // accent (not hue), so it survives the locked card's grayscale.
+                  ...(due
+                    ? {
+                        background: "rgba(255,255,255,0.14)",
+                        borderLeft: "3px solid var(--accent)",
+                        fontWeight: 600,
+                      }
+                    : { borderLeft: "3px solid transparent" }),
+                }}
+              >
+                <span style={{ minWidth: 64 }}>
+                  {quarterLabel(m.targetQ * WEEKS_PER_QUARTER)}
+                </span>
+                <span style={{ color: m.delta >= 0 ? "#7ee787" : "#ff7b72" }}>
+                  {fmtBp(m.delta)}
+                </span>
+                {due && (
+                  <span style={{ fontSize: 11, color: "var(--text)" }}>
+                    ← due this quarter
+                  </span>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      <div style={{ flex: "1.5 1 0", minWidth: 0, alignSelf: "center" }}>
         <LineChart
           yName="%"
           yScale
