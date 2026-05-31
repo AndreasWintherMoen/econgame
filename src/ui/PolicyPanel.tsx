@@ -23,10 +23,6 @@ const SECTION: React.CSSProperties = {
   padding: "10px 14px",
 };
 
-const SECTION_WIDE: React.CSSProperties = {
-  ...SECTION,
-  gridColumn: "1 / span 2",
-};
 
 const ROW: React.CSSProperties = {
   display: "flex",
@@ -256,13 +252,15 @@ export function PolicyPanel() {
         />
       </div>
 
-      <div style={SECTION_WIDE}>
+      <div style={SECTION}>
         <RatePathEditor
           state={cur}
           pendingRevision={pending.guidance}
           onPatch={(rev) => patchPending({ guidance: rev })}
         />
       </div>
+      {/* Placeholder for a future right-hand guidance card (commitments, etc.). */}
+      <div style={SECTION} />
     </div>
   );
 }
@@ -588,22 +586,19 @@ function RatePathEditor({
     quarterFromWeek(state.week) - quarterFromWeek(path.publishedAtWeek);
   const assessmentDue = path.revisionCount === 0 || quartersSince >= 4;
   const quartersToAssessment = Math.max(0, 4 - quartersSince);
-  // Live, client-side preview of where the market curve would move if this path
-  // were published — advisory only, never feeds the sim. With no edit it equals
-  // the current curve (predictedPath = the live path); as you nudge a stepper it
-  // re-prices instantly off the pending path.
-  const predictedPath = pendingRevision ? editorPath : path;
-  const predicted = priceYieldCurve(
-    { ...state, guidance: predictedPath },
-    DEFAULT_CONFIG,
-  );
+  // Live, client-side preview of where the market curve would move if the PENDING
+  // path were published — advisory only, never feeds the sim. Only shown while a
+  // revision is queued; with no edit it would just trace the current market curve.
+  const predicted = queued
+    ? priceYieldCurve({ ...state, guidance: editorPath }, DEFAULT_CONFIG)
+    : null;
   const labelCell: React.CSSProperties = {
-    width: 60,
+    width: 28,
     fontSize: 12,
     color: "var(--text-dim)",
   };
   const valueCell: React.CSSProperties = {
-    width: 64,
+    width: 52,
     textAlign: "center",
     fontVariantNumeric: "tabular-nums",
   };
@@ -611,90 +606,99 @@ function RatePathEditor({
     ? BTN
     : { ...BTN, opacity: 0.4, cursor: "not-allowed" };
 
+  const TENOR_CAP_M = 120; // show the curve out to 10y only
+  const series = [
+    {
+      name: "your path",
+      data: PATH_TENORS_M.map(
+        (m) => [m / 12, pathRateAt(editorPath, m) * 100] as const,
+      ),
+      color: "#7ee787",
+    },
+    {
+      name: "market (now)",
+      data: marketCurve
+        .filter((p) => p.months <= TENOR_CAP_M)
+        .map((p) => [p.months / 12, p.rate * 100] as const),
+      color: "#4ea1ff",
+    },
+  ];
+  // Only overlay the prediction when it would actually differ from market.
+  if (predicted) {
+    series.push({
+      name: "predicted",
+      data: predicted
+        .filter((p) => p.months <= TENOR_CAP_M)
+        .map((p) => [p.months / 12, p.rate * 100] as const),
+      color: "#ffb84d",
+      dashed: true,
+    } as (typeof series)[number]);
+  }
+
   return (
-    <div>
-      <div style={HEADER_ROW}>
-        <h3 style={TITLE}>Rate Path</h3>
-        <span style={CURRENT}>
-          {assessmentDue
-            ? queued
-              ? "revision queued"
-              : "annual assessment available"
-            : `locked · next assessment in ${quartersToAssessment}q`}
-        </span>
-      </div>
-      <div style={HINT}>
-        {assessmentDue
-          ? "Annual rate-path assessment — revise your expected policy-rate path (or advance to re-affirm it). The yield curve follows it within its horizon, so this is how you move long rates. You can only revise once a year."
-          : `Locked until the next annual assessment (in ${quartersToAssessment} quarter${quartersToAssessment === 1 ? "" : "s"}). Between assessments you live with your published forecast — deviating from it with the policy rate costs stress and credibility.`}
-      </div>
-      {PATH_HORIZONS_Q.map((hq) => (
-        <div style={ROW} key={hq}>
-          <span style={labelCell}>{hq / 4}y</span>
-          <button
-            type="button"
-            style={lockedBtn}
-            disabled={!assessmentDue}
-            onClick={() => bump(hq, -25)}
-          >
-            −25bp
-          </button>
-          <span style={valueCell}>{(rateAt(hq) * 100).toFixed(2)}%</span>
-          <button
-            type="button"
-            style={lockedBtn}
-            disabled={!assessmentDue}
-            onClick={() => bump(hq, 25)}
-          >
-            +25bp
-          </button>
+    <div style={{ display: "flex", gap: 14, alignItems: "stretch", minWidth: 0 }}>
+      <div style={{ flex: "0 0 240px", minWidth: 0 }}>
+        <div style={HEADER_ROW}>
+          <h3 style={TITLE}>Rate Path</h3>
+          <span style={CURRENT}>
+            {assessmentDue
+              ? queued
+                ? "revision queued"
+                : "assessment available"
+              : `locked · next in ${quartersToAssessment}q`}
+          </span>
         </div>
-      ))}
-      <div style={ROW}>
-        <button
-          type="button"
-          style={lockedBtn}
-          disabled={!assessmentDue}
-          onClick={() => onPatch({ points: [] })}
-        >
-          clear (revert to neutral)
-        </button>
-        {queued && (
-          <button type="button" style={BTN} onClick={() => onPatch(null)}>
-            cancel revision
+        <div style={HINT}>
+          {assessmentDue
+            ? "Annual rate-path assessment — revise your expected policy-rate path (or advance to re-affirm it). The yield curve follows it within its horizon, so this is how you move long rates. You can only revise once a year."
+            : `Locked until the next annual assessment (in ${quartersToAssessment} quarter${quartersToAssessment === 1 ? "" : "s"}). Between assessments you live with your published forecast — deviating from it with the policy rate costs stress and credibility.`}
+        </div>
+        {PATH_HORIZONS_Q.map((hq) => (
+          <div style={ROW} key={hq}>
+            <span style={labelCell}>{hq / 4}y</span>
+            <button
+              type="button"
+              style={lockedBtn}
+              disabled={!assessmentDue}
+              onClick={() => bump(hq, -25)}
+            >
+              −25bp
+            </button>
+            <span style={valueCell}>{(rateAt(hq) * 100).toFixed(2)}%</span>
+            <button
+              type="button"
+              style={lockedBtn}
+              disabled={!assessmentDue}
+              onClick={() => bump(hq, 25)}
+            >
+              +25bp
+            </button>
+          </div>
+        ))}
+        <div style={ROW}>
+          <button
+            type="button"
+            style={lockedBtn}
+            disabled={!assessmentDue}
+            onClick={() => onPatch({ points: [] })}
+          >
+            clear
           </button>
-        )}
+          {queued && (
+            <button type="button" style={BTN} onClick={() => onPatch(null)}>
+              cancel revision
+            </button>
+          )}
+        </div>
       </div>
-      <div style={{ marginTop: 8 }}>
+      <div style={{ flex: 1, minWidth: 0, alignSelf: "center" }}>
         <LineChart
           yName="%"
+          yScale
           xFormatter={(v) => `${v}y`}
           yFormatter={(v) => `${v.toFixed(2)}%`}
-          height={160}
-          series={[
-            {
-              name: "your path",
-              data: PATH_TENORS_M.map(
-                (m) => [m / 12, pathRateAt(editorPath, m) * 100] as const,
-              ),
-              color: "#7ee787",
-            },
-            {
-              name: "market (now)",
-              data: marketCurve.map(
-                (p) => [p.months / 12, p.rate * 100] as const,
-              ),
-              color: "#4ea1ff",
-            },
-            {
-              name: "predicted",
-              data: predicted.map(
-                (p) => [p.months / 12, p.rate * 100] as const,
-              ),
-              color: "#ffb84d",
-              dashed: true,
-            },
-          ]}
+          height={180}
+          series={series}
         />
       </div>
     </div>
