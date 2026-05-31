@@ -1,6 +1,6 @@
 import { LineChart } from "../charts/LineChart";
 import { DEFAULT_CONFIG } from "../sim/config";
-import { pathRateAt, priceYieldCurve } from "../sim/markets";
+import { expectedAvgShortRate, pathRateAt } from "../sim/markets";
 import { quarterFromWeek } from "../sim/time";
 import { useGameStore } from "../state/store";
 import {
@@ -552,7 +552,6 @@ function RatePathEditor({
 }) {
   const currentRate = state.policyRate;
   const path = state.guidance;
-  const marketCurve = state.markets.yieldCurve;
   const effectivePoints = pendingRevision ? pendingRevision.points : path.points;
   const rateAt = (hq: number) =>
     effectivePoints.find((p) => p.horizonQuarters === hq)?.rate ?? currentRate;
@@ -586,12 +585,19 @@ function RatePathEditor({
     quarterFromWeek(state.week) - quarterFromWeek(path.publishedAtWeek);
   const assessmentDue = path.revisionCount === 0 || quartersSince >= 4;
   const quartersToAssessment = Math.max(0, 4 - quartersSince);
-  // Live, client-side preview of where the market curve would move if the PENDING
-  // path were published — advisory only, never feeds the sim. Only shown while a
-  // revision is queued; with no edit it would just trace the current market curve.
-  const predicted = queued
-    ? priceYieldCurve({ ...state, guidance: editorPath }, DEFAULT_CONFIG)
-    : null;
+  // The chart compares EXPECTED POLICY RATES, not bond yields — a yield carries a
+  // term premium (≈0.2% at 2y rising to ≈0.9% at 10y) that isn't comparable to your
+  // raw path. "market expects" is the market's current expected-rate path (reverts
+  // toward neutral absent guidance); "predicted" is where it would move under your
+  // pending path (advisory, client-side, never feeds the sim) — only while editing.
+  const expShort = (p: RatePath) =>
+    PATH_TENORS_M.map(
+      (m) =>
+        [
+          m / 12,
+          expectedAvgShortRate({ ...state, guidance: p }, m, DEFAULT_CONFIG) * 100,
+        ] as const,
+    );
   const labelCell: React.CSSProperties = {
     width: 28,
     fontSize: 12,
@@ -606,7 +612,6 @@ function RatePathEditor({
     ? BTN
     : { ...BTN, opacity: 0.4, cursor: "not-allowed" };
 
-  const TENOR_CAP_M = 120; // show the curve out to 10y only
   const series = [
     {
       name: "your path",
@@ -616,20 +621,16 @@ function RatePathEditor({
       color: "#7ee787",
     },
     {
-      name: "market (now)",
-      data: marketCurve
-        .filter((p) => p.months <= TENOR_CAP_M)
-        .map((p) => [p.months / 12, p.rate * 100] as const),
+      name: "market expects",
+      data: expShort(path), // current applied path → reverts toward neutral
       color: "#4ea1ff",
     },
   ];
-  // Only overlay the prediction when it would actually differ from market.
-  if (predicted) {
+  // Overlay the prediction only while editing (with no edit it traces "market expects").
+  if (queued) {
     series.push({
       name: "predicted",
-      data: predicted
-        .filter((p) => p.months <= TENOR_CAP_M)
-        .map((p) => [p.months / 12, p.rate * 100] as const),
+      data: expShort(editorPath),
       color: "#ffb84d",
       dashed: true,
     } as (typeof series)[number]);
