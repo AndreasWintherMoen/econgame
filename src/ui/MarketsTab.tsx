@@ -5,15 +5,14 @@ import {
 } from "../charts/useTimeSeriesAxis";
 import { useGameStore } from "../state/store";
 import { DEFAULT_TIER_PARAMS, paramsForTier } from "../sim/households";
-import { WEEKS_PER_YEAR } from "../sim/time";
 import {
   LONG_TENOR_MONTHS,
   SHORT_TENOR_MONTHS,
   type MacroState,
+  type PublishedStats,
   currentMacro,
   yieldAt,
 } from "../sim/types";
-import { trailingYoYAt } from "./format";
 import { TimeRangeSelector } from "./TimeRangeSelector";
 
 const PANEL: React.CSSProperties = {
@@ -32,34 +31,33 @@ function visibleHistory(
   return history.filter((s) => s.week >= axis.xMin && s.week <= axis.xMax);
 }
 
-/** Income-share-weighted trailing-1y growth of a tier-level index, sampled at
- * every point in `visible` that has at least a year of history behind it.
- * Returns [week, percent] pairs. `visible` is a contiguous tail of
- * `fullHistory`, so we recover each visible point's full-history index by a
- * single up-front offset rather than an O(n) indexOf per element. */
-function computeAggregateYoY(
-  fullHistory: readonly MacroState[],
-  visible: readonly MacroState[],
-  pick: (t: MacroState["tiers"][number]) => number,
+function visibleReleases(
+  releases: readonly PublishedStats[],
+  axis: TimeSeriesAxisProps,
+): readonly PublishedStats[] {
+  return releases.filter(
+    (r) => r.releasedAtWeek >= axis.xMin && r.releasedAtWeek <= axis.xMax,
+  );
+}
+
+/** Income-share-weighted aggregate of a per-tier released YoY-growth array
+ * (income or consumption), plotted at each release that carries it. The growth
+ * figures are computed and noised at publish time, so this just weights and
+ * scales them. Releases in the first warmup year omit the array (no year-ago to
+ * compare) and are skipped. Returns [week, percent] pairs. */
+function aggregateReleasedYoY(
+  releases: readonly PublishedStats[],
+  pick: (r: PublishedStats) => number[] | undefined,
 ): ReadonlyArray<readonly [number, number]> {
-  const offset = fullHistory.length - visible.length;
-  return visible
-    .map((s, i) => {
-      const idxInFull = offset + i;
-      // Weight each tier's trailing-1y growth by income share. trailingYoYAt
-      // returns null both when the lookback falls before the start of history
-      // and when a tier's year-ago value is non-positive (no growth ratio) —
-      // in the latter case we skip just that tier, matching the prior logic.
-      if (idxInFull < WEEKS_PER_YEAR) return null;
+  return releases
+    .map((r) => {
+      const arr = pick(r);
+      if (!arr) return null;
       let weighted = 0;
-      for (let t = 0; t < s.tiers.length; t++) {
-        const yoy = trailingYoYAt(fullHistory, idxInFull, (h) =>
-          pick(h.tiers[t]!),
-        );
-        if (yoy === null) continue;
-        weighted += DEFAULT_TIER_PARAMS[t]!.incomeShare * yoy;
+      for (let t = 0; t < arr.length; t++) {
+        weighted += (DEFAULT_TIER_PARAMS[t]?.incomeShare ?? 0) * arr[t]!;
       }
-      return [s.week, weighted * 100] as const;
+      return [r.releasedAtWeek, weighted * 100] as const;
     })
     .filter((p): p is readonly [number, number] => p !== null);
 }
@@ -70,6 +68,9 @@ export function MarketsTab() {
   if (!run) return null;
   const cur = currentMacro(run);
   const visible = visibleHistory(run.history, axis);
+  // Default rates and income/consumption are published monthly (noisy), so these
+  // charts read the release stream rather than the weekly true history.
+  const relVisible = visibleReleases(run.releases, axis);
 
   // 1. Yield curve snapshot (X = tenor years; not a time series)
   const curve = cur.markets.yieldCurve.map(
@@ -87,11 +88,12 @@ export function MarketsTab() {
     (s) => [s.week, s.financialStress] as const,
   );
 
-  // 5. Default rates per tier
+  // 5. Default rates per tier (monthly released, noisy). Release arrays are in
+  //    tier order, so index i aligns with run.history[0].tiers[i].
   const defaultRateSeries = run.history[0]!.tiers.map((tier, i) => {
     const params = paramsForTier(tier.id);
-    const data = visible.map(
-      (s) => [s.week, (s.tiers[i]?.defaultRate ?? 0) * 100] as const,
+    const data = relVisible.map(
+      (r) => [r.releasedAtWeek, (r.tierDefaultRates[i] ?? 0) * 100] as const,
     );
     return {
       name: params.shortName,
@@ -109,17 +111,12 @@ export function MarketsTab() {
     return [s.week, ((long ?? s.policyRate) - (short ?? s.policyRate)) * 100] as const;
   });
 
-  // 7. Aggregate real income vs consumption YoY (income-share weighted).
-  //    Trailing 1y if we have ≥ 1 year of history, else annualise from start.
-  const aggIncomeYoY = computeAggregateYoY(
-    run.history,
-    visible,
-    (t) => t.incomeIndex,
-  );
-  const aggConsumptionYoY = computeAggregateYoY(
-    run.history,
-    visible,
-    (t) => t.consumptionIndex,
+  // 7. Aggregate real income vs consumption YoY (income-share weighted), from
+  //    the monthly released growth figures.
+  const aggIncomeYoY = aggregateReleasedYoY(relVisible, (r) => r.tierIncomeYoY);
+  const aggConsumptionYoY = aggregateReleasedYoY(
+    relVisible,
+    (r) => r.tierConsumptionYoY,
   );
 
   return (

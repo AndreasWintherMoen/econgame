@@ -2,6 +2,7 @@ import { useState } from "react";
 import { WEEKS_PER_QUARTER, WEEKS_PER_YEAR } from "../sim/time";
 import {
   TIME_RANGE_WEEKS,
+  monthLabel,
   quarterLabel,
   useGameStore,
 } from "../state/store";
@@ -13,10 +14,17 @@ export interface TimeSeriesAxisProps {
   xMax: number;
   xInterval: number;
   xFormatter: (q: number) => string;
+  xTooltipFormatter: (q: number) => string;
 }
 
 function weekFormatter(week: number): string {
   return quarterLabel(Math.round(week));
+}
+
+// Axis ticks stay quarterly (sparse + readable); the hover tooltip resolves to
+// the precise calendar month instead.
+function monthTooltipFormatter(week: number): string {
+  return monthLabel(Math.round(week));
 }
 
 function pickInterval(spanWeeks: number): number {
@@ -57,5 +65,6 @@ export function useTimeSeriesAxis(): TimeSeriesAxisProps {
     xMax,
     xInterval,
     xFormatter: weekFormatter,
+    xTooltipFormatter: monthTooltipFormatter,
   };
 }

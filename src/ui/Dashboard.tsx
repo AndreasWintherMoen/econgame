@@ -1,14 +1,13 @@
-import { useState } from "react";
 import { LineChart } from "../charts/LineChart";
 import { useTimeSeriesAxis } from "../charts/useTimeSeriesAxis";
 import {
   TIME_RANGE_WEEKS,
   type TimeRange,
+  monthLabel,
   useGameStore,
 } from "../state/store";
 import {
-  LONG_TENOR_MONTHS,
-  SHORT_TENOR_MONTHS,
+  STANDARD_TENORS_MONTHS,
   type MacroState,
   type PublishedStats,
   currentMacro,
@@ -17,69 +16,33 @@ import {
 import { pct } from "./format";
 import { TimeRangeSelector } from "./TimeRangeSelector";
 
+// All six priced tenors, ordered short→long with a cool→warm gradient so the
+// curve's shape — and any inversion — reads at a glance. Colors come from the
+// dashboard's existing palette; 3m and 10y keep their prior blue/orange so the
+// chart stays recognizable. Typing `months` to the tenor grid makes dropping a
+// tenor from STANDARD_TENORS_MONTHS a compile error here.
+const YIELD_TENORS: readonly {
+  months: (typeof STANDARD_TENORS_MONTHS)[number];
+  name: string;
+  color: string;
+  /** Start hidden in the legend (still one click away). The 30y rarely adds
+   * information beyond the 10y but stretches the y-axis, so it's off by default. */
+  hiddenByDefault?: boolean;
+}[] = [
+  { months: 3, name: "3m", color: "#4ea1ff" },
+  { months: 12, name: "1y", color: "#3bc9db" },
+  { months: 24, name: "2y", color: "#7ee787" },
+  { months: 60, name: "5y", color: "#fcc419" },
+  { months: 120, name: "10y", color: "#ffb84d" },
+  { months: 360, name: "30y", color: "#ff8787", hiddenByDefault: true },
+];
+
 const PANEL: React.CSSProperties = {
   background: "var(--bg-panel)",
   border: "1px solid var(--border)",
   borderRadius: 6,
   padding: 12,
 };
-
-const PANEL_HEADER: React.CSSProperties = {
-  display: "flex",
-  justifyContent: "space-between",
-  alignItems: "center",
-  marginBottom: 4,
-};
-
-const PANEL_TITLE: React.CSSProperties = {
-  color: "var(--text)",
-  fontSize: 14,
-  fontWeight: 600,
-};
-
-const TOGGLE_BTN: React.CSSProperties = {
-  background: "transparent",
-  color: "var(--text-dim)",
-  border: "1px solid var(--border)",
-  borderRadius: 4,
-  padding: "2px 8px",
-  cursor: "pointer",
-  fontSize: 11,
-  fontVariantNumeric: "tabular-nums",
-};
-
-const TOGGLE_BTN_ACTIVE: React.CSSProperties = {
-  ...TOGGLE_BTN,
-  background: "#1d3a5f",
-  color: "#cde0ff",
-  border: "1px solid #2d5a8f",
-  fontWeight: 600,
-};
-
-type SeriesMode = "true" | "released";
-
-function SeriesToggle({
-  value,
-  onChange,
-}: {
-  value: SeriesMode;
-  onChange: (v: SeriesMode) => void;
-}) {
-  return (
-    <div style={{ display: "flex", gap: 4 }}>
-      {(["true", "released"] as const).map((m) => (
-        <button
-          type="button"
-          key={m}
-          style={m === value ? TOGGLE_BTN_ACTIVE : TOGGLE_BTN}
-          onClick={() => onChange(m)}
-        >
-          {m}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 function sliceByWeek<T>(
   series: readonly T[],
@@ -97,8 +60,6 @@ export function Dashboard() {
   const run = useGameStore((s) => s.run);
   const range = useGameStore((s) => s.timeRange);
   const axis = useTimeSeriesAxis();
-  const [inflationMode, setInflationMode] = useState<SeriesMode>("true");
-  const [unemploymentMode, setUnemploymentMode] = useState<SeriesMode>("true");
   if (!run) return null;
   const cur = currentMacro(run);
   const history: readonly MacroState[] = sliceByWeek(
@@ -118,14 +79,13 @@ export function Dashboard() {
   const realRate = history.map(
     (s) => [s.week, (s.policyRate - s.inflationExpected) * 100] as const,
   );
-  const inflationTruth = history.map(
-    (s) => [s.week, s.inflation * 100] as const,
-  );
+  // The player is the central banker: they only ever see the official
+  // (released) figures — the true underlying series is deliberately not
+  // surfaced, so reading inflation/unemployment means reading noisy published
+  // data, just like a real policymaker. (The `true` series still lives in
+  // `run.history` for tests and any hindsight tooling.)
   const inflationReleased = releases.map(
     (r) => [r.releasedAtWeek, r.cpi * 100] as const,
-  );
-  const unemploymentTruth = history.map(
-    (s) => [s.week, s.unemployment * 100] as const,
   );
   const unemploymentReleased = releases.map(
     (r) => [r.releasedAtWeek, r.unemployment * 100] as const,
@@ -139,15 +99,18 @@ export function Dashboard() {
     (s) => [s.week, s.markets.equityIndex] as const,
   );
 
-  // Short (3m) vs long (10y) nominal yield from yield curve
-  const shortYield = history.map((s) => {
-    const rate = yieldAt(s.markets.yieldCurve, SHORT_TENOR_MONTHS);
-    return [s.week, (rate ?? s.policyRate) * 100] as const;
-  });
-  const longYield = history.map((s) => {
-    const rate = yieldAt(s.markets.yieldCurve, LONG_TENOR_MONTHS);
-    return [s.week, (rate ?? s.policyRate) * 100] as const;
-  });
+  // Full nominal yield curve over time — one line per priced tenor. Falls back
+  // to the policy rate only if a tenor is somehow absent (it never is in
+  // practice; the curve always carries all of STANDARD_TENORS_MONTHS).
+  const yieldSeries = YIELD_TENORS.map((t) => ({
+    name: t.name,
+    color: t.color,
+    hiddenByDefault: t.hiddenByDefault,
+    data: history.map((s) => {
+      const rate = yieldAt(s.markets.yieldCurve, t.months);
+      return [s.week, (rate ?? s.policyRate) * 100] as const;
+    }),
+  }));
 
   return (
     <div>
@@ -178,46 +141,35 @@ export function Dashboard() {
           />
         </div>
         <div style={PANEL}>
-          <div style={PANEL_HEADER}>
-            <span style={PANEL_TITLE}>Inflation</span>
-            <SeriesToggle value={inflationMode} onChange={setInflationMode} />
-          </div>
           <LineChart
+            title="Inflation"
             yName="%"
             yFormatter={(v) => `${v.toFixed(2)}%`}
-            series={
-              inflationMode === "true"
-                ? [{ name: "true", data: inflationTruth, color: "#4ea1ff" }]
-                : [{ name: "released", data: inflationReleased, color: "#ffb84d", dashed: true }]
-            }
+            series={[{ name: "inflation", data: inflationReleased, color: "#4ea1ff" }]}
             refLines={[
               { value: cur.inflationTarget * 100, label: `target ${pct(cur.inflationTarget)}` },
             ]}
             height={220}
             {...axis}
+            // Monthly release points: −1 keeps the quarter-end print on the
+            // quarter's final month (matching the History tab) rather than the
+            // next quarter's first month.
+            xTooltipFormatter={(w) => monthLabel(Math.round(w) - 1)}
           />
         </div>
         <div style={PANEL}>
-          <div style={PANEL_HEADER}>
-            <span style={PANEL_TITLE}>Unemployment</span>
-            <SeriesToggle
-              value={unemploymentMode}
-              onChange={setUnemploymentMode}
-            />
-          </div>
           <LineChart
+            title="Unemployment"
             yName="%"
             yFormatter={(v) => `${v.toFixed(2)}%`}
-            series={
-              unemploymentMode === "true"
-                ? [{ name: "true", data: unemploymentTruth, color: "#7ee787" }]
-                : [{ name: "released", data: unemploymentReleased, color: "#ffb84d", dashed: true }]
-            }
+            series={[{ name: "unemployment", data: unemploymentReleased, color: "#7ee787" }]}
             refLines={[
               { value: cur.naturalUnemployment * 100, label: `natural ${pct(cur.naturalUnemployment)}` },
             ]}
             height={220}
             {...axis}
+            // See the inflation chart: −1 aligns the quarter-end month label.
+            xTooltipFormatter={(w) => monthLabel(Math.round(w) - 1)}
           />
         </div>
         <div style={PANEL}>
@@ -244,14 +196,12 @@ export function Dashboard() {
         </div>
         <div style={PANEL}>
           <LineChart
-            title="Yields (3m vs 10y)"
+            title="Yields (by tenor)"
             yName="%"
             yFormatter={(v) => `${v.toFixed(2)}%`}
-            series={[
-              { name: "3m", data: shortYield, color: "#4ea1ff" },
-              { name: "10y", data: longYield, color: "#ffb84d" },
-            ]}
-            refLines={[{ value: 0 }]}
+            series={yieldSeries}
+            yScale
+            persistKey="economy-yields"
             height={220}
             {...axis}
           />

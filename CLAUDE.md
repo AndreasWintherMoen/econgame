@@ -139,3 +139,7 @@ Known weak spot worth flagging up front: **the foreign nations (peers) are a del
 stub** — a thin mean-field model, not a real economy — and their historical data looks
 unrealistic. Reworking them into a full simulation (parity with the home country) is a
 planned, wanted project. See `docs/ARCHITECTURE.md` → "Known weak spots."
+
+## Other notes
+
+Backwards compatibility is not important. We started working with backwards compatibility initially, but it's no longer important. It's a hobby project in development and I have no problem starting over with a new save. So if you're making code changes that require additional code to be backwards compatible, just make a breaking change instead.

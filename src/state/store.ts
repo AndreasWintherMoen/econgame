@@ -7,10 +7,15 @@ import {
 import { DEFAULT_CONFIG, type SimConfig } from "../sim/config";
 import { founderTaylorDecisions } from "../sim/founder";
 import { createInitialRun } from "../sim/init";
-import { publishStats } from "../sim/publish";
+import { publishInterimStats, publishQuarterlyStats } from "../sim/publish";
 import { mulberry32 } from "../sim/rng";
 import { step } from "../sim/step";
-import { WEEKS_PER_QUARTER, quarterFromWeek } from "../sim/time";
+import {
+  WEEKS_PER_QUARTER,
+  WEEKS_PER_YEAR,
+  isMonthlyReleaseWeek,
+  quarterFromWeek,
+} from "../sim/time";
 import { combineModifiers, rollTraits } from "../sim/traits";
 import {
   type Decisions,
@@ -72,6 +77,13 @@ interface GameStore {
   setupDefaults: SetupDefaults;
   timeRange: TimeRange;
   setTimeRange: (r: TimeRange) => void;
+
+  /** Per-chart legend visibility prefs: chartId → (series name → visible).
+   * Persisted here so a user's show/hide choices survive chart remounts and
+   * time-range changes. Session-only UI state — intentionally not part of the
+   * serialized save (see buildSlot, which only persists `run`). */
+  chartLegends: Record<string, Record<string, boolean>>;
+  setChartLegend: (id: string, selected: Record<string, boolean>) => void;
 
   /** True while a quarter's weekly ticks are still being played out. */
   animating: boolean;
@@ -165,6 +177,20 @@ function findPriorQuarterBoundary(
   return undefined;
 }
 
+/** The macro state at exactly `week`, used to anchor trailing-1y release figures.
+ * History is contiguous from week 0, so the index equals the week — but we guard
+ * and fall back to a search in case that ever drifts. Returns undefined for a
+ * week before the start of history (only the first warmup year). */
+function stateAtWeek(
+  history: readonly MacroState[],
+  week: number,
+): MacroState | undefined {
+  if (week < 0) return undefined;
+  const direct = history[week];
+  if (direct && direct.week === week) return direct;
+  return history.find((s) => s.week === week);
+}
+
 /** Advance the run by a single weekly tick. Decisions are held constant; the
  * step function only emits decision-change events on the quarter boundary.
  *
@@ -182,10 +208,34 @@ function tickWeek(
   const currentChair = run.chairmen[run.chairmen.length - 1];
   const mods = combineModifiers(currentChair?.traits ?? []);
   const stepped = step(prev, decisions, run.rng, config, mods);
+  const events = [...run.events, ...stepped.events];
+  let releases = run.releases;
+  // Interim ("monthly") CPI/unemployment print on the mid-quarter release weeks.
+  // The quarter-end print (with GDP) is emitted by finalizeQuarter. Noise is
+  // drawn from the dedicated measurement stream so it never shifts the economy.
+  if (isMonthlyReleaseWeek(stepped.state.week)) {
+    const yearAgoTruth = stateAtWeek(
+      run.history,
+      stepped.state.week - WEEKS_PER_YEAR,
+    );
+    const release = publishInterimStats(
+      stepped.state,
+      yearAgoTruth,
+      run.noiseRng,
+      config,
+    );
+    releases = [...releases, release];
+    events.push({
+      week: stepped.state.week,
+      kind: "release",
+      text: `${releaseMonthName(release.releasedAtWeek)} inflation & employment report — CPI ${(release.cpi * 100).toFixed(1)}%, U ${(release.unemployment * 100).toFixed(1)}%`,
+    });
+  }
   return {
     ...run,
     history: [...run.history, stepped.state],
-    events: [...run.events, ...stepped.events],
+    releases,
+    events,
   };
 }
 
@@ -203,11 +253,20 @@ function finalizeQuarter(
     run.history,
     startWeek + 1,
   );
-  const release = publishStats(endState, prevQuarterBoundary, run.rng, config);
+  const yearAgoTruth = stateAtWeek(run.history, endState.week - WEEKS_PER_YEAR);
+  const release = publishQuarterlyStats(
+    endState,
+    prevQuarterBoundary,
+    yearAgoTruth,
+    run.noiseRng,
+    config,
+  );
   const releaseEvent: QuarterEvent = {
     week: endState.week,
+    // Labelled by the quarter the report covers (releasedAtWeek − 1), e.g. a
+    // report out at the start of 2000 covers Q4 1999 — like a real GDP release.
+    text: `${quarterLabel(release.releasedAtWeek - 1)} economic report — CPI ${(release.cpi * 100).toFixed(1)}%, U ${(release.unemployment * 100).toFixed(1)}%, GDP ${((release.gdpGrowth ?? 0) * 100).toFixed(1)}%`,
     kind: "release",
-    text: `Q${release.quarter} stats released — CPI ${(release.cpi * 100).toFixed(1)}%, U ${(release.unemployment * 100).toFixed(1)}%`,
   };
 
   const termOutcome = applyTermEnd(
@@ -257,8 +316,9 @@ function finalizeQuarter(
 }
 
 /** Advance the run by one full quarter (synchronously). Used for pre-simulation
- * during run setup and any non-animated path. */
-function advance(
+ * during run setup and any non-animated path. Exported for the release-cadence
+ * test. */
+export function advance(
   run: RunState,
   decisions: Decisions,
   config: SimConfig,
@@ -277,6 +337,50 @@ export function quarterLabel(week: number, baseYear = 1990): string {
   const year = baseYear + Math.floor(q / 4);
   const qOfYear = (q % 4) + 1;
   return `Q${qOfYear} ${year}`;
+}
+
+const MONTH_ABBR = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+] as const;
+
+const MONTH_FULL = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+] as const;
+
+/** Map an absolute week to its 0-based calendar month-of-year and year, on the
+ * 1990 epoch / 13-week quarter. A quarter's 13 weeks split into three ~monthly
+ * buckets (offsets 0–4 / 5–9 / 10–12). */
+function calendarMonth(
+  week: number,
+  baseYear: number,
+): { monthOfYear: number; year: number } {
+  const q = quarterFromWeek(week);
+  const offset =
+    ((week % WEEKS_PER_QUARTER) + WEEKS_PER_QUARTER) % WEEKS_PER_QUARTER;
+  const monthInQuarter = offset <= 4 ? 0 : offset <= 9 ? 1 : 2;
+  return {
+    monthOfYear: (((q % 4) + 4) % 4) * 3 + monthInQuarter,
+    year: baseYear + Math.floor(q / 4),
+  };
+}
+
+/** 3-letter calendar-month label ("Jan 2016") for a given week. For a stat
+ * release, pass `releasedAtWeek - 1` (as the History tab does for the quarter
+ * label) so the quarter-end release maps to the quarter's final month rather
+ * than the next quarter's first. */
+export function monthLabel(week: number, baseYear = 1990): string {
+  const { monthOfYear, year } = calendarMonth(week, baseYear);
+  return `${MONTH_ABBR[monthOfYear]} ${year}`;
+}
+
+/** Full month name ("November") of the period a release describes — i.e.
+ * `releasedAtWeek - 1`, mirroring monthLabel's release convention. Used for the
+ * monthly release event text. */
+function releaseMonthName(releasedAtWeek: number, baseYear = 1990): string {
+  const { monthOfYear } = calendarMonth(releasedAtWeek - 1, baseYear);
+  return MONTH_FULL[monthOfYear];
 }
 
 const INITIAL_PENDING: PendingDecisions = {
@@ -303,6 +407,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
   timeRange: "5y",
   setTimeRange: (r) => set({ timeRange: r }),
+
+  chartLegends: {},
+  setChartLegend: (id, selected) =>
+    set((s) => ({ chartLegends: { ...s.chartLegends, [id]: selected } })),
 
   animating: false,
   ticksRemaining: 0,

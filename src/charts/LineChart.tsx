@@ -1,6 +1,7 @@
 import type { EChartsOption } from "echarts";
 import ReactECharts from "echarts-for-react";
 import { useEffect, useRef, useState } from "react";
+import { useGameStore } from "../state/store";
 
 export interface SeriesSpec {
   name: string;
@@ -11,12 +12,23 @@ export interface SeriesSpec {
    * `name` is an abbreviation (e.g. "Mfg (dur)" with longName
    * "Manufacturing (durable)"). */
   longName?: string;
+  /** Plot this series against the secondary (right-hand) y-axis instead of the
+   * primary one. Enables a dual-axis chart for two series on different scales
+   * (e.g. a leverage ratio and a contribution in pp). */
+  secondaryAxis?: boolean;
+  /** Start this series hidden in the legend; the user can click its legend
+   * entry to reveal it. De-clutters a busy chart while keeping the line one
+   * click away. */
+  hiddenByDefault?: boolean;
 }
 
 export interface ReferenceLine {
   value: number;
   label?: string;
   color?: string;
+  /** Which y-axis the value is measured against (0 = primary/left, 1 =
+   * secondary/right). Defaults to the primary axis. */
+  axis?: 0 | 1;
 }
 
 export interface LineChartProps {
@@ -28,6 +40,10 @@ export interface LineChartProps {
   height?: number;
   yFormatter?: (v: number) => string;
   xFormatter?: (v: number) => string;
+  /** Formatter for the hover-tooltip x-label, when it should differ from the
+   * axis-tick formatter (e.g. quarterly tick labels but a precise month in the
+   * tooltip). Falls back to `xFormatter`. */
+  xTooltipFormatter?: (v: number) => string;
   /** Visible x-axis bounds. Used to rescale the chart. */
   xMin?: number;
   xMax?: number;
@@ -41,6 +57,16 @@ export interface LineChartProps {
    * zero into view. Useful for level series (e.g. an index) where 0 is far
    * outside the meaningful range. */
   yScale?: boolean;
+  /** Secondary (right-hand) y-axis. Its presence — or any series with
+   * `secondaryAxis` — enables the dual-axis layout. */
+  y2Name?: string;
+  y2Formatter?: (v: number) => string;
+  y2Scale?: boolean;
+  /** When set, this chart's legend visibility is persisted in the store under
+   * this key, so show/hide choices survive remounts and time-range changes
+   * (instead of resetting to the `hiddenByDefault` seed each mount). Must be a
+   * stable id, unique per chart. Omit for charts whose legend is ephemeral. */
+  persistKey?: string;
 }
 
 const PALETTE = ["#4ea1ff", "#ffb84d", "#7ee787", "#ff7b72", "#bc8cff"];
@@ -58,12 +84,17 @@ export function LineChart({
   height = 240,
   yFormatter,
   xFormatter,
+  xTooltipFormatter,
   xMin,
   xMax,
   xInterval,
   syncedX,
   onHoverX,
   yScale,
+  y2Name,
+  y2Formatter,
+  y2Scale,
+  persistKey,
 }: LineChartProps) {
   const chartRef = useRef<ReactECharts | null>(null);
   // `locallyHovered` is both rendered (gates the cross-chart sync line) and read
@@ -78,11 +109,33 @@ export function LineChart({
   };
   const lastReportedX = useRef<number | null>(null);
   // notMerge is on, so the chart's internal legend selection gets wiped on
-  // every re-render. Track it here and feed it back into the option so the
-  // user's "hide this series" clicks persist across hover-triggered renders.
-  const [legendSelected, setLegendSelected] = useState<
-    Record<string, boolean>
-  >({});
+  // every re-render. We track the selection and feed it back into the option so
+  // it survives those re-renders. When `persistKey` is set the selection lives
+  // in the store (surviving remounts and time-range changes); otherwise it's
+  // local component state. Either way it's seeded from any `hiddenByDefault`
+  // series so they start hidden until a click — or a stored pref — reveals them.
+  const seededSelection: Record<string, boolean> = {};
+  for (const s of series) if (s.hiddenByDefault) seededSelection[s.name] = false;
+
+  const storedSelection = useGameStore((s) =>
+    persistKey ? s.chartLegends[persistKey] : undefined,
+  );
+  const setChartLegend = useGameStore((s) => s.setChartLegend);
+  const [localSelection, setLocalSelection] =
+    useState<Record<string, boolean>>(seededSelection);
+
+  const legendSelected = persistKey
+    ? (storedSelection ?? seededSelection)
+    : localSelection;
+
+  const updateLegendSelected = (sel: Record<string, boolean>) => {
+    if (persistKey) setChartLegend(persistKey, sel);
+    else setLocalSelection(sel);
+  };
+  // The echarts handler is bound once on mount; point a ref at the latest
+  // updater so a changing persistKey/store action is never captured stale.
+  const updateLegendRef = useRef(updateLegendSelected);
+  updateLegendRef.current = updateLegendSelected;
 
   useEffect(() => {
     const inst = chartRef.current?.getEchartsInstance();
@@ -91,7 +144,7 @@ export function LineChart({
       const params = args[0] as
         | { selected?: Record<string, boolean> }
         | undefined;
-      if (params?.selected) setLegendSelected({ ...params.selected });
+      if (params?.selected) updateLegendRef.current({ ...params.selected });
     };
     inst.on("legendselectchanged", handler);
     return () => {
@@ -142,30 +195,70 @@ export function LineChart({
   const showSyncLine =
     !locallyHovered && syncedX !== null && syncedX !== undefined;
 
-  const markLineItems: Array<Record<string, unknown>> = [
-    ...refLines.map((r) => ({
-      yAxis: r.value,
-      name: r.label ?? "",
-      lineStyle: {
-        type: "dashed" as const,
-        color: r.color ?? TEXT_DIM,
-        opacity: 0.6,
-      },
-    })),
-    ...(showSyncLine
-      ? [
-          {
-            xAxis: syncedX,
-            lineStyle: {
-              type: "solid" as const,
-              color: TEXT_DIM,
-              opacity: 0.5,
-              width: 1,
-            },
+  const hasY2 = !!y2Name || series.some((s) => s.secondaryAxis);
+  const fp = series.findIndex((s) => !s.secondaryAxis);
+  const firstPrimaryIdx = fp === -1 ? 0 : fp;
+  const firstSecondaryIdx = series.findIndex((s) => s.secondaryAxis);
+
+  const refItem = (r: ReferenceLine) => ({
+    yAxis: r.value,
+    name: r.label ?? "",
+    lineStyle: {
+      type: "dashed" as const,
+      color: r.color ?? TEXT_DIM,
+      opacity: 0.6,
+    },
+  });
+  const primaryRefItems = refLines.filter((r) => r.axis !== 1).map(refItem);
+  const secondaryRefItems = refLines.filter((r) => r.axis === 1).map(refItem);
+  const syncItems = showSyncLine
+    ? [
+        {
+          xAxis: syncedX,
+          lineStyle: {
+            type: "solid" as const,
+            color: TEXT_DIM,
+            opacity: 0.5,
+            width: 1,
           },
-        ]
-      : []),
+        },
+      ]
+    : [];
+  // The sync vertical and primary-axis ref lines ride on the first primary
+  // series; secondary-axis ref lines ride on the first secondary series (so
+  // their `yAxis` value is read against the right-hand axis).
+  const primaryMarkItems: Array<Record<string, unknown>> = [
+    ...primaryRefItems,
+    ...syncItems,
   ];
+
+  const primaryYAxis = {
+    type: "value" as const,
+    name: yName,
+    scale: yScale ?? false,
+    nameTextStyle: { color: TEXT_DIM },
+    axisLine: { lineStyle: { color: BORDER } },
+    splitLine: { lineStyle: { color: GRID_LINE } },
+    axisLabel: {
+      color: TEXT_DIM,
+      formatter: yFormatter ? ((v: number) => yFormatter(v)) : undefined,
+    },
+  };
+  const secondaryYAxis = {
+    type: "value" as const,
+    name: y2Name,
+    scale: y2Scale ?? false,
+    position: "right" as const,
+    nameTextStyle: { color: TEXT_DIM },
+    axisLine: { lineStyle: { color: BORDER } },
+    // Hide the right axis's own grid lines so they don't double up on the
+    // primary axis's; the right axis just labels the secondary scale.
+    splitLine: { show: false as const },
+    axisLabel: {
+      color: TEXT_DIM,
+      formatter: y2Formatter ? ((v: number) => y2Formatter(v)) : undefined,
+    },
+  };
 
   const option: EChartsOption = {
     animation: false,
@@ -201,7 +294,8 @@ export function LineChart({
     // wrap to a second row (>5 series in the constrained-width legend band).
     grid: {
       left: 56,
-      right: 16,
+      // Leave room on the right for the secondary axis's labels + name.
+      right: hasY2 ? 56 : 16,
       top: title ? (series.length > 5 ? 84 : 64) : 32,
       bottom: 36,
     },
@@ -218,9 +312,10 @@ export function LineChart({
         const list = Array.isArray(params) ? params : [params];
         const first = list[0] as { axisValue?: unknown } | undefined;
         const xRaw = first?.axisValue;
+        const xTip = xTooltipFormatter ?? xFormatter;
         const xLabel =
-          typeof xRaw === "number" && xFormatter
-            ? xFormatter(xRaw)
+          typeof xRaw === "number" && xTip
+            ? xTip(xRaw)
             : String(xRaw ?? "");
         const rows = list.map((p) => {
           const point = p as {
@@ -229,10 +324,11 @@ export function LineChart({
             value?: unknown;
           };
           const val = Array.isArray(point.value) ? point.value[1] : point.value;
+          // Format against whichever axis this series belongs to.
+          const spec = series.find((sp) => sp.name === point.seriesName);
+          const fmt = spec?.secondaryAxis ? y2Formatter : yFormatter;
           const formatted =
-            typeof val === "number" && yFormatter
-              ? yFormatter(val)
-              : String(val);
+            typeof val === "number" && fmt ? fmt(val) : String(val);
           return `${point.marker ?? ""}${point.seriesName ?? ""}: ${formatted}`;
         });
         return [xLabel, ...rows].join("<br/>");
@@ -254,47 +350,46 @@ export function LineChart({
       },
       splitLine: { show: false },
     },
-    yAxis: {
-      type: "value",
-      name: yName,
-      scale: yScale ?? false,
-      nameTextStyle: { color: TEXT_DIM },
-      axisLine: { lineStyle: { color: BORDER } },
-      splitLine: { lineStyle: { color: GRID_LINE } },
-      axisLabel: {
-        color: TEXT_DIM,
-        formatter: yFormatter
-          ? ((v: number) => yFormatter(v))
-          : undefined,
-      },
-    },
-    series: series.map((s, i) => ({
-      name: s.name,
-      type: "line" as const,
-      smooth: false,
-      symbol: "none",
-      lineStyle: {
-        color: s.color ?? PALETTE[i % PALETTE.length],
-        width: 2,
-        ...(s.dashed ? { type: "dashed" } : {}),
-      },
-      itemStyle: { color: s.color ?? PALETTE[i % PALETTE.length] },
-      data: s.data as Array<[number, number]>,
-      ...(i === 0 && markLineItems.length > 0
-        ? {
-            markLine: {
-              symbol: "none",
-              silent: true,
-              animation: false,
-              label: {
-                color: TEXT_DIM,
-                formatter: "{b}",
+    yAxis: hasY2 ? [primaryYAxis, secondaryYAxis] : primaryYAxis,
+    series: series.map((s, i) => {
+      const lineColor = s.color ?? PALETTE[i % PALETTE.length];
+      // First secondary series carries the right-axis ref lines; first primary
+      // series carries the left-axis ref lines plus the x sync line.
+      const mark =
+        i === firstSecondaryIdx && secondaryRefItems.length > 0
+          ? secondaryRefItems
+          : i === firstPrimaryIdx && primaryMarkItems.length > 0
+            ? primaryMarkItems
+            : null;
+      return {
+        name: s.name,
+        type: "line" as const,
+        smooth: false,
+        symbol: "none",
+        yAxisIndex: s.secondaryAxis ? 1 : 0,
+        lineStyle: {
+          color: lineColor,
+          width: 2,
+          ...(s.dashed ? { type: "dashed" as const } : {}),
+        },
+        itemStyle: { color: lineColor },
+        data: s.data as Array<[number, number]>,
+        ...(mark
+          ? {
+              markLine: {
+                symbol: "none",
+                silent: true,
+                animation: false,
+                label: {
+                  color: TEXT_DIM,
+                  formatter: "{b}",
+                },
+                data: mark,
               },
-              data: markLineItems,
-            },
-          }
-        : {}),
-    })),
+            }
+          : {}),
+      };
+    }),
   };
 
   return (

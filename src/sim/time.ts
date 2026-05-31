@@ -40,3 +40,19 @@ export function quarterFromWeek(week: number): number {
 export function isQuarterStart(week: number): boolean {
   return week % WEEKS_PER_QUARTER === 0;
 }
+
+/** Within-quarter week offsets at which interim ("monthly") stats are released.
+ * A 13-week quarter spans ~3 months; CPI and unemployment print roughly monthly
+ * in reality, so we publish at two mid-quarter weeks here. The third print of the
+ * quarter is the quarter-end boundary (offset 0), emitted by finalizeQuarter,
+ * which additionally carries the quarterly GDP figure. Offsets 4 and 9 split the
+ * quarter into ~even thirds (≈ first/second month-ends). */
+export const MONTHLY_RELEASE_OFFSETS = [4, 9] as const;
+
+/** True on the mid-quarter weeks where an interim CPI/unemployment release fires.
+ * The quarter-end release (offset 0) is emitted separately by finalizeQuarter, so
+ * it is deliberately excluded here to avoid a double release on the boundary. */
+export function isMonthlyReleaseWeek(week: number): boolean {
+  const offset = ((week % WEEKS_PER_QUARTER) + WEEKS_PER_QUARTER) % WEEKS_PER_QUARTER;
+  return (MONTHLY_RELEASE_OFFSETS as readonly number[]).includes(offset);
+}

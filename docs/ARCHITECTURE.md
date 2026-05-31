@@ -23,8 +23,23 @@ guide, see `POLICY.md`.
 
 The engine ticks **weekly** — `src/sim/time.ts` defines `WEEKS_PER_QUARTER = 13` and
 `DT = 1/13`. But the **player acts quarterly**: a quarter is 13 weekly `step()` calls under
-constant decisions, then end-of-quarter housekeeping (publish stats, reappointment check,
-record decisions).
+constant decisions, then end-of-quarter housekeeping (publish the quarter-end stats incl.
+GDP, reappointment check, record decisions).
+
+Stat **releases**, though, are ~monthly: CPI and unemployment print three times a quarter
+(`isMonthlyReleaseWeek`, at week-offsets 4 and 9 plus the quarter-end boundary), mirroring
+real release calendars. GDP is intrinsically quarterly (it needs two quarter-apart
+endpoints), so it rides only the quarter-end release — hence `PublishedStats.gdpGrowth` is
+optional. Per-income-tier **household figures** also ride every monthly release: default
+rate (a noisy level) and trailing-1y real income/consumption growth (`tierDefaultRates`,
+`tierIncomeYoY`, `tierConsumptionYoY` — the growth ones absent in the first warmup year,
+before a year-ago state exists). Per-sector **GDP-growth contributions**
+(`sectorGdpContributions`) are a decomposition of GDP, so they ride only the quarter-end
+release (same year-ago requirement as the growth figures). Measurement noise is drawn from a dedicated
+`RunState.noiseRng`, separate from the economy's `rng`, so publication frequency never
+perturbs the underlying trajectory: a given seed yields the identical economy whether stats
+are published monthly, quarterly, or never. Yields and the equity index are *not* released —
+they're continuously-traded market data, read live from the true state.
 
 This weekly/quarterly split is fundamental and easy to trip over:
 
@@ -98,7 +113,8 @@ outside the deterministic core.)
 15. **Markets** — yield curve, term premium, equity index (`src/sim/markets.ts`).
 
 `MacroState` (the full state object) is defined in `src/sim/types.ts`. `Decisions` (the
-player's quarterly inputs) and `PublishedStats` (the lagged/noisy release) live there too.
+player's quarterly inputs) and `PublishedStats` (the noisy, no-lag official release) live
+there too.
 
 ---
 
@@ -253,6 +269,15 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
   expected rates, so guidance barely moves long yields exactly when it should matter most
   (at the ZLB). The recommended fix (suppress mean reversion proportional to credibility ×
   remaining horizon) is **not yet implemented**. Read that doc before touching guidance.
+  Now folded into the broader credibility plan below.
+- **Credibility & expectations over-anchoring (planned).** A single anchored
+  `inflationExpected` does double duty as both the long-run anchor and the near-term
+  expectation netted out for the real policy rate, so the displayed/transmitted real rate
+  barely moves even when realized inflation swings hard — too rigid even at full credibility.
+  `docs/credibility-and-expectations-plan.md` reconceives credibility (two horizons →
+  forward/backward weight → two-sided reputation → legible breakevens) and subsumes the
+  forward-guidance gap. Hard guardrail: the deflation-spiral stability in
+  `recessionary-bias-plan.md`. **Not yet implemented.**
 - **General mechanics audit (done 2026-05).** A full bug/realism/maintainability audit was
   run — see `docs/audit-2026-05.md`. Most correctness bugs, contained realism gaps, and
   maintainability items were fixed; the recessionary-bias cluster (above) and a few
@@ -277,7 +302,7 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
 | `events.ts` | World-event catalog and effect aggregation. |
 | `chairmen.ts` / `traits.ts` | Chair persona, reappointment, trait modifiers. |
 | `clamp.ts` | `softClamp` / `softFloor` limiters. |
-| `publish.ts` | Lagged + noisy official stat releases. |
+| `publish.ts` | Noisy, no-lag official stat releases: `publishInterimStats` (monthly CPI+U) and `publishQuarterlyStats` (adds GDP). |
 | `rng.ts` / `normal.ts` | Seeded PRNG and normal sampling. |
 | `*.test.ts` | Unit tests + the scenario/printing harness. |
 

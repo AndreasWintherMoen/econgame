@@ -5,6 +5,12 @@
 > remaining horizon) has been implemented. Line/symbol references may have drifted; verify
 > against `src/sim/markets.ts` before relying on them. See `docs/ARCHITECTURE.md` for how
 > guidance fits the wider model.
+>
+> **Superseded framing:** this gap is now understood as one face of the broader
+> credibility/expectations over-anchoring problem. The fix lives in
+> `docs/credibility-and-expectations-plan.md` (Phase FG folds in option A; Phase 3's
+> `credCommitment` is the right credibility side for it). This doc remains the detailed
+> analysis of the rate-channel mechanics.
 
 ## Current behavior (as of this writing)
 

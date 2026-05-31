@@ -9,11 +9,18 @@ import type {
   RunState,
 } from "../sim/types";
 
+// Bumped to 16: PublishedStats gained per-sector quarterly GDP contributions
+// (sectorGdpContributions).
+// Bumped to 15: monthly household releases — PublishedStats gained per-tier
+// tierDefaultRates / tierIncomeYoY / tierConsumptionYoY.
+// Bumped to 14 for monthly stat releases (RunState gained a separate
+// measurement-noise PRNG → SerializedRun.noiseRngState; PublishedStats.gdpGrowth
+// is now optional as interim monthly releases omit it).
 // Bumped to 13 in the 2026-05 audit pass (MacroState/SectorState shape changed:
 // dead SectorState.employmentShare removed, dead aggregate config knobs dropped).
 // Saves are not migrated across schema versions — an incompatible save is
 // rejected and the app falls back to setup (see boot()).
-const SCHEMA_VERSION = 13;
+const SCHEMA_VERSION = 16;
 const KEY_PREFIX = "slot:";
 export const AUTOSAVE_ID = "autosave";
 
@@ -24,6 +31,9 @@ export interface SerializedRun {
   chairmen?: ChairmanRecord[];
   seed: number;
   rngState: number;
+  /** Measurement-noise PRNG position (the stream behind stat-release noise,
+   * separate from rngState). */
+  noiseRngState: number;
   history: MacroState[];
   releases: PublishedStats[];
   events: QuarterEvent[];
@@ -47,6 +57,7 @@ export function serializeRun(run: RunState): SerializedRun {
     chairmen: [...run.chairmen],
     seed: run.seed,
     rngState: run.rng.getState(),
+    noiseRngState: run.noiseRng.getState(),
     history: [...run.history],
     releases: [...run.releases],
     events: [...run.events],
@@ -62,6 +73,10 @@ export function deserializeRun(s: SerializedRun): RunState {
   }
   const rng = mulberry32(s.seed);
   rng.setState(s.rngState);
+  // Measurement-noise stream: re-derive from seed (matching createInitialRun),
+  // then restore its saved position.
+  const noiseRng = mulberry32((s.seed ^ 0x85ebca6b) >>> 0);
+  noiseRng.setState(s.noiseRngState);
   // No cross-version migration: the exact-version gate above guarantees every
   // field of the current MacroState shape is present, so the history is trusted
   // as-is. (Bumping SCHEMA_VERSION on any shape change is what keeps this safe;
@@ -80,6 +95,7 @@ export function deserializeRun(s: SerializedRun): RunState {
     events: s.events,
     decisions: s.decisions,
     rng,
+    noiseRng,
   };
 }
 

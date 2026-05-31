@@ -1,31 +1,104 @@
 import { DEFAULT_CONFIG, type SimConfig } from "./config";
 import { sampleNormal } from "./normal";
 import type { RNG } from "./rng";
+import { DEFAULT_SECTOR_PARAMS } from "./sectors";
 import { quarterFromWeek } from "./time";
 import type { MacroState, PublishedStats } from "./types";
 
-/** Build the released stats for the quarter ending at `truth`. `prevQuarterTruth`
- * is the macro state at the end of the previous quarter (or undefined for the
- * first release), used for the GDP-growth calculation. */
-export function publishStats(
+/** A sector's real output, reconstructed as the sim aggregates it: fixed output
+ * share × potential GDP × (1 + the sector's output gap). Summed across sectors
+ * this reproduces the domestic part of real GDP. */
+function sectorGDP(state: MacroState, i: number): number {
+  const w = DEFAULT_SECTOR_PARAMS[i]?.outputWeight ?? 0;
+  return w * state.potentialGDP * (1 + (state.sectors[i]?.outputGap ?? 0));
+}
+
+/** Per-tier household figures published each month, measured with a little
+ * noise. Default rate is a noisy snapshot of the annualized rate; income and
+ * consumption are noisy trailing-1y growth, computed against `yearAgoTruth` (the
+ * macro state 52 weeks earlier). When `yearAgoTruth` is undefined — only in the
+ * first warmup year — the growth figures are omitted (no year-ago to compare). */
+function householdFigures(
   truth: MacroState,
-  prevQuarterTruth: MacroState | undefined,
+  yearAgoTruth: MacroState | undefined,
+  rng: RNG,
+  config: SimConfig,
+): Pick<PublishedStats, "tierDefaultRates" | "tierIncomeYoY" | "tierConsumptionYoY"> {
+  const tierDefaultRates = truth.tiers.map(
+    (t) => t.defaultRate + sampleNormal(rng, 0, config.householdDefaultNoiseSigma),
+  );
+  if (!yearAgoTruth) return { tierDefaultRates };
+
+  const yoy = (now: number, past: number | undefined): number => {
+    const growth = past && past > 0 ? now / past - 1 : 0;
+    return growth + sampleNormal(rng, 0, config.householdGrowthNoiseSigma);
+  };
+  const tierIncomeYoY = truth.tiers.map((t, i) =>
+    yoy(t.incomeIndex, yearAgoTruth.tiers[i]?.incomeIndex),
+  );
+  const tierConsumptionYoY = truth.tiers.map((t, i) =>
+    yoy(t.consumptionIndex, yearAgoTruth.tiers[i]?.consumptionIndex),
+  );
+  return { tierDefaultRates, tierIncomeYoY, tierConsumptionYoY };
+}
+
+/** Build an interim ("monthly") release for the week of `truth`: CPI and
+ * unemployment plus the monthly household figures, each the true value plus
+ * i.i.d. Gaussian measurement noise. GDP growth is omitted — it's an
+ * intrinsically quarterly figure (it needs two quarter-apart endpoints), so it
+ * only appears on quarter-end releases (see publishQuarterlyStats).
+ * `yearAgoTruth` is the macro state 52 weeks earlier (for income/consumption
+ * growth). The `rng` should be the run's dedicated measurement stream, kept
+ * separate from the economy's own randomness so publication frequency never
+ * perturbs the underlying trajectory. */
+export function publishInterimStats(
+  truth: MacroState,
+  yearAgoTruth: MacroState | undefined,
   rng: RNG,
   config: SimConfig = DEFAULT_CONFIG,
 ): PublishedStats {
   const cpi = truth.inflation + sampleNormal(rng, 0, config.cpiNoiseSigma);
-  const gdpGrowthAnnualizedTrue = prevQuarterTruth
-    ? Math.pow(truth.realGDP / prevQuarterTruth.realGDP, 4) - 1
-    : 0;
-  const gdpGrowth =
-    gdpGrowthAnnualizedTrue + sampleNormal(rng, 0, config.gdpNoiseSigma);
   const unemployment =
     truth.unemployment + sampleNormal(rng, 0, config.unemploymentNoiseSigma);
   return {
     quarter: quarterFromWeek(truth.week),
     releasedAtWeek: truth.week,
     cpi,
-    gdpGrowth,
     unemployment,
+    ...householdFigures(truth, yearAgoTruth, rng, config),
   };
+}
+
+/** Build the full quarter-end release for the quarter ending at `truth`: the
+ * interim figures (CPI, unemployment, household figures) plus the quarterly
+ * GDP-growth print. `prevQuarterTruth` is the macro state at the end of the
+ * previous quarter (or undefined for the first release), used to compute
+ * annualized q/q GDP growth. */
+export function publishQuarterlyStats(
+  truth: MacroState,
+  prevQuarterTruth: MacroState | undefined,
+  yearAgoTruth: MacroState | undefined,
+  rng: RNG,
+  config: SimConfig = DEFAULT_CONFIG,
+): PublishedStats {
+  const base = publishInterimStats(truth, yearAgoTruth, rng, config);
+  const gdpGrowthAnnualizedTrue = prevQuarterTruth
+    ? Math.pow(truth.realGDP / prevQuarterTruth.realGDP, 4) - 1
+    : 0;
+  const gdpGrowth =
+    gdpGrowthAnnualizedTrue + sampleNormal(rng, 0, config.gdpNoiseSigma);
+
+  // Per-sector trailing-1y contribution to GDP growth: each sector's own output
+  // change over the past year as a share of total GDP a year ago. Needs a
+  // year-ago state, so it's omitted in the first warmup year.
+  let sectorGdpContributions: number[] | undefined;
+  if (yearAgoTruth && yearAgoTruth.realGDP > 0) {
+    sectorGdpContributions = truth.sectors.map((_, i) => {
+      const contrib =
+        (sectorGDP(truth, i) - sectorGDP(yearAgoTruth, i)) / yearAgoTruth.realGDP;
+      return contrib + sampleNormal(rng, 0, config.sectorContributionNoiseSigma);
+    });
+  }
+
+  return { ...base, gdpGrowth, sectorGdpContributions };
 }

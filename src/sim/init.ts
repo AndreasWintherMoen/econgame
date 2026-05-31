@@ -98,6 +98,10 @@ export interface InitialRunOptions {
 export function createInitialRun(opts: InitialRunOptions): RunState {
   const config = opts.config ?? DEFAULT_CONFIG;
   const rng = mulberry32(opts.seed);
+  // Measurement-noise stream, derived from but independent of the economy's rng
+  // (a distinct constant from the founder-chair derivation in startNewRun), so
+  // release cadence never shifts the economic trajectory for a given seed.
+  const noiseRng = mulberry32((opts.seed ^ 0x85ebca6b) >>> 0);
   const traits = opts.initialChairTraits ?? [];
   const initial = createCalmInitialState(config, rng, traits);
   const chairName = opts.chairName?.trim() || "Alex Kane";
@@ -118,6 +122,7 @@ export function createInitialRun(opts: InitialRunOptions): RunState {
     events: [],
     decisions: [],
     rng,
+    noiseRng,
     seed: opts.seed,
   };
 }

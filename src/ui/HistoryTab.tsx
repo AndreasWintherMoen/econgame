@@ -1,4 +1,4 @@
-import { quarterLabel, useGameStore } from "../state/store";
+import { monthLabel, useGameStore } from "../state/store";
 import { pct } from "./format";
 
 const TABLE: React.CSSProperties = {
@@ -27,13 +27,13 @@ const TD: React.CSSProperties = {
 
 const TD_LEFT: React.CSSProperties = { ...TD, textAlign: "left" };
 
+// Dimmed cell for the GDP column on interim (monthly) rows, which carry no GDP.
+const TD_DIM: React.CSSProperties = { ...TD, color: "var(--text-dim)" };
+
 export function HistoryTab() {
   const run = useGameStore((s) => s.run);
   if (!run) return null;
   const releases = run.releases;
-  // Index history by the week each release was published — that's the natural
-  // join key for "what truth corresponds to this release".
-  const histByReleaseWeek = new Map(run.history.map((s) => [s.week, s]));
 
   return (
     <div
@@ -66,45 +66,27 @@ export function HistoryTab() {
           <table style={TABLE}>
             <thead>
               <tr>
-                <th style={{ ...TH, textAlign: "left" }}>Period</th>
-                <th style={TH}>Released</th>
+                <th style={{ ...TH, textAlign: "left" }}>Month</th>
                 <th style={TH}>CPI</th>
                 <th style={TH}>Unemp.</th>
                 <th style={TH}>GDP growth (a.r.)</th>
-                <th style={TH}>True CPI</th>
-                <th style={TH}>True U</th>
-                <th style={TH}>Output gap</th>
-                <th style={TH}>Policy rate</th>
               </tr>
             </thead>
             <tbody>
-              {[...releases].reverse().map((r) => {
-                const truth = histByReleaseWeek.get(r.releasedAtWeek);
-                return (
-                  <tr key={r.releasedAtWeek}>
-                    {/* Period = the quarter the figures describe (ended at the
-                        release boundary); Released = the boundary itself (start
-                        of the next quarter). No publication lag is modeled. */}
-                    <td style={TD_LEFT}>{quarterLabel(r.releasedAtWeek - 1)}</td>
-                    <td style={TD}>{quarterLabel(r.releasedAtWeek)}</td>
-                    <td style={TD}>{pct(r.cpi)}</td>
-                    <td style={TD}>{pct(r.unemployment)}</td>
-                    <td style={TD}>{pct(r.gdpGrowth)}</td>
-                    <td style={{ ...TD, color: "var(--text-dim)" }}>
-                      {truth ? pct(truth.inflation) : "—"}
-                    </td>
-                    <td style={{ ...TD, color: "var(--text-dim)" }}>
-                      {truth ? pct(truth.unemployment) : "—"}
-                    </td>
-                    <td style={{ ...TD, color: "var(--text-dim)" }}>
-                      {truth ? pct(truth.outputGap) : "—"}
-                    </td>
-                    <td style={{ ...TD, color: "var(--text-dim)" }}>
-                      {truth ? pct(truth.policyRate) : "—"}
-                    </td>
-                  </tr>
-                );
-              })}
+              {[...releases].reverse().map((r) => (
+                <tr key={r.releasedAtWeek}>
+                  {/* Month the figures describe. releasedAtWeek − 1 keeps the
+                      quarter-end release on the quarter's final month (no
+                      publication lag is modeled). GDP prints only on the
+                      quarter-end release, so it's blank on interim months. */}
+                  <td style={TD_LEFT}>{monthLabel(r.releasedAtWeek - 1)}</td>
+                  <td style={TD}>{pct(r.cpi)}</td>
+                  <td style={TD}>{pct(r.unemployment)}</td>
+                  <td style={r.gdpGrowth === undefined ? TD_DIM : TD}>
+                    {r.gdpGrowth === undefined ? "—" : pct(r.gdpGrowth)}
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>

@@ -1,7 +1,8 @@
-import { quarterLabel, useGameStore } from "../state/store";
+import { monthLabel, quarterLabel, useGameStore } from "../state/store";
 import {
   LONG_TENOR_MONTHS,
   currentMacro,
+  latestGdpRelease,
   latestRelease,
   yieldAt,
 } from "../sim/types";
@@ -57,6 +58,9 @@ export function TopBar() {
   if (!run) return null;
   const cur = currentMacro(run);
   const release = latestRelease(run);
+  // GDP prints only quarterly, so the latest (often interim) release may lack it;
+  // show the most recent release that actually carries a GDP figure.
+  const gdpRelease = latestGdpRelease(run);
   // Trailing 1y stock-market return. Runs always have ≥10y of pre-game history,
   // so the trailing window is normally available.
   const equityGrowth = trailingYoY(
@@ -105,7 +109,7 @@ export function TopBar() {
         </span>
         <span style={SUB}>
           target {pct(cur.inflationTarget, 1)}
-          {release ? ` · Q${release.quarter}` : ""}
+          {release ? ` · ${monthLabel(release.releasedAtWeek - 1)}` : ""}
         </span>
       </div>
 
@@ -127,10 +131,14 @@ export function TopBar() {
         <span style={LABEL}>GDP growth</span>
         <span
           style={valueStyle(
-            release ? gdpGrowthTone(release.gdpGrowth) : undefined,
+            gdpRelease?.gdpGrowth !== undefined
+              ? gdpGrowthTone(gdpRelease.gdpGrowth)
+              : undefined,
           )}
         >
-          {release ? pct(release.gdpGrowth, 1) : "—"}
+          {gdpRelease?.gdpGrowth !== undefined
+            ? pct(gdpRelease.gdpGrowth, 1)
+            : "—"}
         </span>
         <span style={SUB}>annualized</span>
       </div>

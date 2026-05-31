@@ -77,6 +77,15 @@ export interface SimConfig {
   cpiNoiseSigma: number;
   gdpNoiseSigma: number;
   unemploymentNoiseSigma: number;
+  /** Measurement noise on the monthly household releases. Both small — these are
+   * cleaner series than CPI. Default rate: additive on the annualized rate.
+   * Growth: additive on the trailing-1y income/consumption growth. */
+  householdDefaultNoiseSigma: number;
+  householdGrowthNoiseSigma: number;
+  /** Measurement noise on each sector's quarterly GDP-growth contribution (a
+   * small pp figure; industry-level estimates are noisy and don't perfectly
+   * reconcile with headline GDP in reality). */
+  sectorContributionNoiseSigma: number;
 
   /** Term-premium model. */
   termPremiumPerYear: number; // premium per year of tenor (10y baseline ≈ 80 bp)
@@ -362,6 +371,9 @@ export const DEFAULT_CONFIG: SimConfig = {
   cpiNoiseSigma: 0.002,
   gdpNoiseSigma: 0.005,
   unemploymentNoiseSigma: 0.001,
+  householdDefaultNoiseSigma: 0.0008, // ~8 bp on the annualized default rate
+  householdGrowthNoiseSigma: 0.0012, // ~0.12 pp on trailing-1y growth
+  sectorContributionNoiseSigma: 0.0005, // ~0.05 pp on a sector's GDP contribution
 
   termPremiumPerYear: 0.0008, // 8 bp per year (⇒ ~80 bp baseline at 10y)
   cbBalanceSheetNeutral: 100,

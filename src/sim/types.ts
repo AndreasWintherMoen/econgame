@@ -101,12 +101,29 @@ export interface PublishedStats {
    * Note this is one ahead of the quarter the figures actually summarize — the
    * History tab labels the described period as quarterLabel(releasedAtWeek − 1). */
   quarter: number;
-  /** The quarter-end boundary week the release is timestamped at. No publication
-   * lag is modeled — the only divergence from truth is measurement noise. */
+  /** Week the release is timestamped at. No publication lag is modeled — the only
+   * divergence from truth is measurement noise. CPI and unemployment print
+   * ~monthly (three releases per quarter); GDP prints once per quarter. */
   releasedAtWeek: number;
   cpi: number;
-  gdpGrowth: number;
   unemployment: number;
+  /** Annualized q/q GDP growth. Present only on the quarter-end release — interim
+   * (monthly) releases omit it, since GDP is an intrinsically quarterly figure. */
+  gdpGrowth?: number;
+  /** Per-income-tier household figures (tier order, 5 entries), measured monthly
+   * with a little noise — household credit/income data isn't continuously
+   * observable, so like CPI it's a published statistic, not live market data. */
+  tierDefaultRates: number[];
+  /** Per-tier trailing-1y real income / consumption growth. Absent on releases in
+   * the first warmup year (no year-ago state to compare against); always present
+   * once the run has ≥1y of history (i.e. always at/after game start). */
+  tierIncomeYoY?: number[];
+  tierConsumptionYoY?: number[];
+  /** Per-sector trailing-1y contribution to GDP growth (tier→sector order),
+   * measured with a little noise. A decomposition of the GDP figure, so like
+   * gdpGrowth it rides only the quarter-end release — and like the YoY fields it
+   * needs a year-ago state, so it's absent in the first warmup year. */
+  sectorGdpContributions?: number[];
 }
 
 export type EventKind = "decision" | "shock" | "release" | "milestone";
@@ -128,7 +145,14 @@ export interface RunState {
   releases: readonly PublishedStats[];
   events: readonly QuarterEvent[];
   decisions: readonly Decisions[];
+  /** The economy's randomness: shocks, event rolls, reappointment dice. */
   rng: RNG;
+  /** Measurement-noise randomness for stat releases, kept as a separate stream
+   * from `rng` so publication frequency (monthly vs quarterly) never perturbs the
+   * underlying economic trajectory — a given seed yields the identical economy
+   * regardless of how often stats are published. Seeded deterministically from
+   * `seed` (see createInitialRun). */
+  noiseRng: RNG;
   seed: number;
 }
 
@@ -140,6 +164,16 @@ export function currentMacro(run: RunState): MacroState {
 
 export function latestRelease(run: RunState): PublishedStats | undefined {
   return run.releases[run.releases.length - 1];
+}
+
+/** The most recent release carrying a GDP figure. GDP prints only quarterly, so
+ * the latest release (often an interim monthly one) may not have it — use this
+ * for the headline GDP readout so it shows the last actual GDP print. */
+export function latestGdpRelease(run: RunState): PublishedStats | undefined {
+  for (let i = run.releases.length - 1; i >= 0; i--) {
+    if (run.releases[i]!.gdpGrowth !== undefined) return run.releases[i];
+  }
+  return undefined;
 }
 
 export const STANDARD_TENORS_MONTHS = [3, 12, 24, 60, 120, 360] as const;

@@ -1,11 +1,7 @@
 import { useGameStore } from "../state/store";
-import {
-  paramsForTier,
-  type TierParams,
-  type TierState,
-} from "../sim/households";
-import { currentMacro } from "../sim/types";
-import { pct, signedPct, stressColor, trailingYoY } from "./format";
+import { paramsForTier, type TierParams } from "../sim/households";
+import { currentMacro, latestRelease } from "../sim/types";
+import { pct, signedPct, stressColor } from "./format";
 
 /** Spread between policy rate and effective consumer/mortgage rate, used only
  * for the displayed DSR. The simulation's internal `debtServiceRatio` is a
@@ -27,19 +23,6 @@ function displayDebtServiceRatio(
     params.variableRateExposure * policyRate +
     (1 - params.variableRateExposure) * initialPolicyRate;
   return dti * (effectiveRate + DISPLAY_MORTGAGE_SPREAD);
-}
-
-/** Trailing 1y growth of a tier index (income or consumption). Runs always
- * have ≥10y of pre-game history so the lookback is always available. */
-function annualizedTierGrowth(
-  history: readonly { tiers: readonly TierState[] }[],
-  tierId: string,
-  pick: (t: TierState) => number,
-): number | null {
-  return trailingYoY(history, (s) => {
-    const tier = s.tiers.find((t) => t.id === tierId);
-    return tier ? pick(tier) : 0;
-  });
 }
 
 const PANEL: React.CSSProperties = {
@@ -78,6 +61,10 @@ export function HouseholdsTab() {
   if (!run) return null;
   const cur = currentMacro(run);
   const initialPolicyRate = run.history[0]!.policyRate;
+  // Default rate and real income/consumption are published monthly (noisy),
+  // not observed live — read them from the latest release. DTI, debt service,
+  // and stress remain live/structural figures.
+  const release = latestRelease(run);
 
   return (
     <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 12 }}>
@@ -109,18 +96,12 @@ export function HouseholdsTab() {
             </tr>
           </thead>
           <tbody>
-            {cur.tiers.map((t) => {
+            {cur.tiers.map((t, i) => {
               const params = paramsForTier(t.id);
-              const realIncomeChange = annualizedTierGrowth(
-                run.history,
-                t.id,
-                (x) => x.incomeIndex,
-              );
-              const realConsumptionChange = annualizedTierGrowth(
-                run.history,
-                t.id,
-                (x) => x.consumptionIndex,
-              );
+              // Release arrays are in tier order, so index i aligns with this tier.
+              const releasedDefault = release?.tierDefaultRates[i];
+              const realIncomeChange = release?.tierIncomeYoY?.[i] ?? null;
+              const realConsumptionChange = release?.tierConsumptionYoY?.[i] ?? null;
               const stress = t.stress;
               return (
                 <tr key={t.id} style={{ background: stressColor(stress) }}>
@@ -139,7 +120,11 @@ export function HouseholdsTab() {
                       1,
                     )}
                   </td>
-                  <td style={TD}>{pct(t.defaultRate, 2)}</td>
+                  <td style={TD}>
+                    {releasedDefault === undefined
+                      ? "—"
+                      : pct(releasedDefault, 2)}
+                  </td>
                   <td style={TD}>
                     {realIncomeChange === null
                       ? "—"
