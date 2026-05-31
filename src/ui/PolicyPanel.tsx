@@ -1,5 +1,12 @@
+import { LineChart } from "../charts/LineChart";
+import { pathRateAt } from "../sim/markets";
 import { useGameStore } from "../state/store";
-import { currentMacro } from "../sim/types";
+import {
+  currentMacro,
+  type RatePath,
+  type RatePathRevision,
+  type YieldPoint,
+} from "../sim/types";
 
 const GRID: React.CSSProperties = {
   display: "grid",
@@ -248,7 +255,13 @@ export function PolicyPanel() {
       </div>
 
       <div style={SECTION_WIDE}>
-        <ForecastSection path={cur.guidance} />
+        <RatePathEditor
+          path={cur.guidance}
+          currentRate={cur.policyRate}
+          pendingRevision={pending.guidance}
+          marketCurve={cur.markets.yieldCurve}
+          onPatch={(rev) => patchPending({ guidance: rev })}
+        />
       </div>
     </div>
   );
@@ -519,25 +532,126 @@ function OmoSection({
   );
 }
 
-// MVP Stage 1 stub: read-only summary of the standing rate path. The interactive
-// path editor (numeric steppers for the +1y/+2y/+3y control points) + the
-// path-vs-market view land in MVP Stage 5. See docs/forward-guidance-redesign.md.
-function ForecastSection({ path }: { path: import("../sim/types").RatePath }) {
-  const pointsText =
-    path.points.length === 0
-      ? "flat (no forward shape set)"
-      : path.points
-          .map((p) => `${(p.rate * 100).toFixed(2)}% in ${p.horizonQuarters}q`)
-          .join(" · ");
+// MVP path editor: numeric steppers for the +1y/+2y/+3y control points + a
+// tenor-axis view of your published path against the current market curve. The
+// curve-follows-path engine reverts the yield curve toward this within its
+// horizon (forward-guidance-redesign.md §4). The forced ANNUAL assessment cadence
+// (you may only revise once a year) is a later stage; for now it's editable each
+// quarter. Surprise→stress (deviating from the path costs credibility) is also later.
+const PATH_HORIZONS_Q = [4, 8, 12] as const; // 1y / 2y / 3y
+const PATH_RATE_FLOOR = -0.01;
+const PATH_RATE_CAP = 0.2;
+const PATH_TENORS_M = [3, 12, 24, 36, 60, 120];
+
+function RatePathEditor({
+  path,
+  currentRate,
+  pendingRevision,
+  marketCurve,
+  onPatch,
+}: {
+  path: RatePath;
+  currentRate: number;
+  pendingRevision: RatePathRevision | null;
+  marketCurve: readonly YieldPoint[];
+  onPatch: (rev: RatePathRevision | null) => void;
+}) {
+  const effectivePoints = pendingRevision ? pendingRevision.points : path.points;
+  const rateAt = (hq: number) =>
+    effectivePoints.find((p) => p.horizonQuarters === hq)?.rate ?? currentRate;
+  // The 3-point path the editor is currently expressing (anchored at the live rate).
+  const editorPath: RatePath = {
+    publishedAtWeek: path.publishedAtWeek,
+    anchorRate: currentRate,
+    points: PATH_HORIZONS_Q.map((hq) => ({ horizonQuarters: hq, rate: rateAt(hq) })),
+    revisionCount: path.revisionCount,
+  };
+
+  const bump = (hq: number, bp: number) => {
+    onPatch({
+      points: PATH_HORIZONS_Q.map((h) => ({
+        horizonQuarters: h,
+        rate:
+          h === hq
+            ? Math.max(
+                PATH_RATE_FLOOR,
+                Math.min(PATH_RATE_CAP, rateAt(h) + bp / 10000),
+              )
+            : rateAt(h),
+      })),
+    });
+  };
+
+  const queued = pendingRevision !== null;
+  const labelCell: React.CSSProperties = {
+    width: 60,
+    fontSize: 12,
+    color: "var(--text-dim)",
+  };
+  const valueCell: React.CSSProperties = {
+    width: 64,
+    textAlign: "center",
+    fontVariantNumeric: "tabular-nums",
+  };
+
   return (
     <div>
       <div style={HEADER_ROW}>
         <h3 style={TITLE}>Rate Path</h3>
-        <span style={CURRENT}>anchor {(path.anchorRate * 100).toFixed(2)}%</span>
+        <span style={CURRENT}>
+          {queued ? "revision queued" : "no change queued"}
+        </span>
       </div>
       <div style={HINT}>
-        Your published policy-rate forecast. {pointsText}. The annual rate-path
-        assessment + editor arrive later in this build.
+        Publish your expected policy-rate path. The yield curve follows it within
+        its horizon — a longer path grips the long end harder — so this is how you
+        move long rates and pre-position markets ahead of an actual move.
+      </div>
+      {PATH_HORIZONS_Q.map((hq) => (
+        <div style={ROW} key={hq}>
+          <span style={labelCell}>{hq / 4}y</span>
+          <button type="button" style={BTN} onClick={() => bump(hq, -25)}>
+            −25bp
+          </button>
+          <span style={valueCell}>{(rateAt(hq) * 100).toFixed(2)}%</span>
+          <button type="button" style={BTN} onClick={() => bump(hq, 25)}>
+            +25bp
+          </button>
+        </div>
+      ))}
+      <div style={ROW}>
+        <button type="button" style={BTN} onClick={() => onPatch({ points: [] })}>
+          clear (revert to neutral)
+        </button>
+        {queued && (
+          <button type="button" style={BTN} onClick={() => onPatch(null)}>
+            cancel revision
+          </button>
+        )}
+      </div>
+      <div style={{ marginTop: 8 }}>
+        <LineChart
+          yName="%"
+          xFormatter={(v) => `${v}y`}
+          yFormatter={(v) => `${v.toFixed(2)}%`}
+          height={160}
+          series={[
+            {
+              name: "your path",
+              data: PATH_TENORS_M.map(
+                (m) => [m / 12, pathRateAt(editorPath, m) * 100] as const,
+              ),
+              color: "#7ee787",
+            },
+            {
+              name: "market",
+              data: marketCurve.map(
+                (p) => [p.months / 12, p.rate * 100] as const,
+              ),
+              color: "#4ea1ff",
+            },
+          ]}
+        />
       </div>
     </div>
   );
