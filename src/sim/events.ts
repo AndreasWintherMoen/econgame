@@ -26,7 +26,9 @@ export interface EventTriggerEffects {
   equityShockMultiplier?: number;
   /** Additive on home credibility (e.g. -0.02 = -2pp). */
   credibilityDelta?: number;
-  /** Multiplicative on home FX index (e.g. 0.97 = home depreciates 3%). */
+  /** Multiplicative on home FX index. >1 = home appreciates / safe-haven inflow
+   * (e.g. 1.06 = +6%, the convention every crisis event here actually uses);
+   * <1 = home depreciates. */
   homeFxIndexMultiplier?: number;
   /** Additive to the persistent term-premium AR(1) shock state. */
   termPremiumDelta?: number;

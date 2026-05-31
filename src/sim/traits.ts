@@ -27,7 +27,9 @@ export const TIER_FACTORS: Readonly<Record<Tier, number>> = {
 export interface ChairModifierEffects {
   /** One-time credibility bump applied when the chair takes office. */
   initialCredibilityBonus?: number;
-  /** Multiplies credibility decay speed (lower = chair more resilient). */
+  /** Multiplies the partial-adjustment speed at which credibility tracks its
+   * target — so it scales BOTH decay (under deviations) AND recovery afterward.
+   * <1 = chair more resilient but also slower to rebuild credibility. */
   credibilityDecayMultiplier?: number;
   /** Multiplies how much credibility weights forward-guidance pricing. */
   forwardGuidanceWeight?: number;

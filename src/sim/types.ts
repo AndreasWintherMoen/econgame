@@ -74,9 +74,10 @@ export interface MacroState {
   tiers: readonly TierState[];
   /** Currently-running world events (their effects apply each tick). */
   activeEvents: readonly ActiveEvent[];
-  /** Aggregate financial-stress index. Decays each week; spikes on big reserve
-   * or discount-spread moves and on weighted sector/household stress. Feeds
-   * back into effectiveRealRate as a credit spread. */
+  /** Aggregate financial-stress index. Decays each week; spikes on big reserve,
+   * discount-spread, or policy-rate moves (the policy-rate pulse is discounted
+   * when telegraphed via an active forward guidance) and on weighted
+   * sector/household stress. Feeds back into effectiveRealRate as a credit spread. */
   financialStress: number;
 }
 
@@ -96,9 +97,12 @@ export interface Decisions {
 }
 
 export interface PublishedStats {
-  /** Quarter index this release describes. */
+  /** Quarter index at the release boundary (= quarterFromWeek(releasedAtWeek)).
+   * Note this is one ahead of the quarter the figures actually summarize — the
+   * History tab labels the described period as quarterLabel(releasedAtWeek − 1). */
   quarter: number;
-  /** Week the release was published (typically first week of the next quarter). */
+  /** The quarter-end boundary week the release is timestamped at. No publication
+   * lag is modeled — the only divergence from truth is measurement noise. */
   releasedAtWeek: number;
   cpi: number;
   gdpGrowth: number;

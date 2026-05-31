@@ -68,8 +68,8 @@ outside the deterministic core.)
    supersession of unevaluated guidance costs credibility + a stress pulse).
 3. **Events** — cull expired, maybe roll a new world event, aggregate its home effects
    (`src/sim/events.ts`).
-4. **Background shocks** — demand, supply, term-premium (slope) AR(1), level AR(1),
-   commodity AR(1). All weekly-scaled.
+4. **Background shocks** — demand and supply (i.i.d. Gaussian noise, no persistence),
+   plus term-premium (slope), level, and commodity AR(1) processes. All weekly-scaled.
 5. **Peers** — each peer steps (`src/sim/peerStep.ts` → `stepPeer`); then trade/FX
    contribution to the home output gap (`computeHomeTrade`).
 6. **Effective real rate** — blends short and long real rates, plus discount-spread,
@@ -120,15 +120,16 @@ These have real internal dynamics worth trusting and building on:
   middle tiers hardest; the top tier benefits modestly via interest income. Includes the
   "double trigger": accumulated housing leverage amplifies how hard defaults worsen in a
   shock, but is inert in calm times.
-- **Markets** (`src/sim/markets.ts`) — yield curve (short = policy rate + noise; long =
-  expected avg future short rate + term premium), term premium responding to QE, equity
+- **Markets** (`src/sim/markets.ts`) — yield curve (short ≈ policy rate, plus a small
+  neutral-reversion pull and the level shock; long = expected avg future short rate + term
+  premium), term premium responding to QE (its compression is soft-saturated), equity
   index (gap-beta + rate-beta + risk premium + noise). Forward guidance shifts the expected
   short-rate path weighted by credibility (see the gap doc below).
 - **World events** (`src/sim/events.ts`) — 10 templated event types (bank failure, oil
   shock, pandemic, bubble pop, peer war, peer coup, fiscal stimulus, productivity boom,
-  sovereign crisis, natural disaster), each with 3 severity tiers, randomized
-  severity/duration, and home-or-peer hosting. Effects are hidden from the player — only
-  flavor text shows; the player infers severity from words and downstream data.
+  sovereign crisis, natural disaster), most with 3 severity tiers (pandemic has 2),
+  randomized severity/duration, and home-or-peer hosting. Effects are hidden from the player
+  — only flavor text shows; the player infers severity from words and downstream data.
 - **Chairmen & traits** (`src/sim/chairmen.ts`, `src/sim/traits.ts`) — named chairs with
   term limits and a reappointment check; each chair carries a trait that nudges sim
   parameters (bidirectional — every trait has a downside). Successors are procedurally
@@ -206,6 +207,14 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
 
 ## Known weak spots & intended reworks
 
+- **Systematic recessionary/deflationary bias (diagnosed, fix planned).** The economy drifts
+  into recession on its own — even under an active Taylor rule the mean output gap is
+  meaningfully negative and inflation runs below target. Three independent root causes (a
+  term-premium/neutral-rate inconsistency, a net-contractionary event catalog, and one-sided
+  stress/expectations feedback), compounded by the IS curve having no error-correction to
+  potential. This is the top realism issue. Full diagnosis in `docs/audit-2026-05.md` (Part 1)
+  and a step-by-step fix in **`docs/recessionary-bias-plan.md`** — read that before touching
+  the IS/stress/expectations machinery or the neutral-rate definition.
 - **Foreign nations rework (wanted).** The peers are the known weak point. The intent is to
   give each peer a **full simulation with parity to the home country** — real sectors,
   households, markets, the works — instead of today's mean-field stub, so their histories
@@ -217,8 +226,10 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
   expected rates, so guidance barely moves long yields exactly when it should matter most
   (at the ZLB). The recommended fix (suppress mean reversion proportional to credibility ×
   remaining horizon) is **not yet implemented**. Read that doc before touching guidance.
-- **General mechanics audit.** The sim has grown organically and is due a pass for bugs and
-  realism inaccuracies across all mechanics — also planned as its own session.
+- **General mechanics audit (done 2026-05).** A full bug/realism/maintainability audit was
+  run — see `docs/audit-2026-05.md`. Most correctness bugs, contained realism gaps, and
+  maintainability items were fixed; the recessionary-bias cluster (above) and a few
+  calibration-coupled FX/trade items were deferred to focused follow-ups.
 
 ---
 
@@ -234,7 +245,8 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
 | `sectors.ts` | 10-sector parameters and sector identities. |
 | `households.ts` | 5 income tiers + the default "double trigger". |
 | `markets.ts` | Yield curve, term premium, equity, forward-guidance pricing. |
-| `peers.ts` / `peerStep.ts` | Foreign peers (the stub) + trade/FX coupling. |
+| `peers.ts` / `peerStep.ts` | Foreign peers (the stub) + trade/FX coupling + `peerUnemployment`. |
+| `archetypes.ts` | Country sector-composition presets — staged for the peer rework; the id mapping is consumed, the sector-composition data is not yet. |
 | `events.ts` | World-event catalog and effect aggregation. |
 | `chairmen.ts` / `traits.ts` | Chair persona, reappointment, trait modifiers. |
 | `clamp.ts` | `softClamp` / `softFloor` limiters. |

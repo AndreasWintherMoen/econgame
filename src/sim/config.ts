@@ -17,8 +17,8 @@ export interface SimConfig {
   /** Per-quarter speed at which unemployment partially adjusts toward its
    * Okun-implied target. <1 means firms hoard labour in downturns and hire
    * back slowly in recoveries — empirically unemployment lags output by 1–2
-   * quarters. Quarterly α ≈ 0.30 ⇒ ~1.5q lag. Weekly α is derived via
-   * partialAlphaWeekly. */
+   * quarters. Quarterly α ≈ 0.30 ⇒ ~2q half-life (mean lag ~2.3q). Weekly α is
+   * derived via partialAlphaWeekly. */
   unemploymentAdjustSpeed: number;
   /** Asymptotic floor on unemployment ("frictional unemployment"). Real
    * unemployment never reaches 0% even at extreme overheating — there's
@@ -36,7 +36,9 @@ export interface SimConfig {
   credibilityDeviationScale: number;
   /** Credibility delta on a forward-guidance hit (within band). */
   guidanceHitBonus: number;
-  /** Credibility delta on a forward-guidance miss (signed magnitude). */
+  /** Credibility delta on a forward-guidance miss (signed magnitude). Applied at
+   * FULL strength when the player supersedes an unevaluated guidance, but scaled
+   * by miss size (min(1, dev/guidanceMissFullScaleBand)) on a horizon miss. */
   guidanceMissPenalty: number;
   /** Width of the "hit" band, in annualized rate fraction. */
   guidanceHitBand: number;
@@ -122,9 +124,10 @@ export interface SimConfig {
    * fractional rate units). Most CB moves are ≤200 bp; the cap can expand
    * further in true crises via peerMaxMoveCrisisScale. */
   peerMaxRateMovePerQuarter: number;
-  /** Inertia threshold: peers hold their rate if the smoothed-and-capped
-   * desired move is below this. Stops the Taylor rule from making tiny 25 bp
-   * adjustments every quarter when nothing has materially changed. */
+  /** Base inertia threshold used (× peerReversalThresholdMultiplier) to gate
+   * REVERSALS: a peer needs a much larger desired move to flip direction than to
+   * continue. NOTE: the normal continuation deadband is a separate hardcoded
+   * 5 bp noise floor + 25 bp quantisation in peerStep.ts, not this field. */
   peerMinRateMoveThreshold: number;
   /** Scale (in fractional rate units) over which a peer's smoothing weight
    * decays as the un-smoothed Taylor target drifts away from current rate.
@@ -200,7 +203,8 @@ export interface SimConfig {
    * or cycle shock is also firing. Multiplier on positive default stress is
    * 1 + gain × max(0, housing leverage deviation from baseline). 0 disables it. */
   leverageFragilityGain: number;
-  /** Tier consumption response to a 100 bp rise in debt service ratio. */
+  /** Tier consumption response per UNIT rise in the debt-service ratio (which is
+   * a fraction of income — NOT per 100 bp; 1.0 here = response to a full +1.0 DSR). */
   tierConsumptionDebtServiceBeta: number;
   /** Tier consumption response to its own income growth. */
   tierConsumptionIncomeBeta: number;
@@ -292,7 +296,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   pcExpectationsCredibilityWeight: 0.4,
 
   okunCoef: 0.4,
-  unemploymentAdjustSpeed: 0.30, // ≈1.5q half-life of labour-hoarding lag
+  unemploymentAdjustSpeed: 0.30, // ~2q half-life of labour-hoarding lag
   unemploymentFrictionalFloor: 0.02, // 2% — invisible above ~2.5%, asymptote below
   unemploymentFloorScale: 0.002, // 20 bp transition width
 
@@ -318,7 +322,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   termPremiumPerYear: 0.0008, // 8 bp per year (⇒ ~80 bp baseline at 10y)
   cbBalanceSheetNeutral: 100,
   qeTermPremiumElasticity: 0.000005, // ~50 bp 10y compression at 100 units excess
-  tpShockPersistence: 0.85, // AR(1) — noise persists for ~6q half-life
+  tpShockPersistence: 0.85, // AR(1) — ~4q half-life (ln0.5/ln0.85)
   tpShockSigma: 0.0008, // ~8 bp/q innovations on 10y
   levelShockPersistence: 0.70, // less persistent — money-market noise mean-reverts faster
   levelShockSigma: 0.0003, // ~3 bp/q parallel shift

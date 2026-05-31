@@ -17,7 +17,8 @@ Forward guidance in the game has the following effects:
 
 3. **Stress discount** on policy-rate moves in the same direction as guidance (70% reduction in the financial-stress pulse).
 
-4. **Credibility** — ±5 pp on hit/miss, supersession penalty, supersession stress pulse.
+4. **Credibility** — +5 pp on a hit; up to −10 pp on a miss (scaled by miss size);
+   plus a supersession penalty (full −10 pp) and a supersession stress pulse.
 
 ## Why guidance is essentially neutered at long horizons
 
