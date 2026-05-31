@@ -3,12 +3,17 @@ import { LineChart } from "../charts/LineChart";
 import { useTimeSeriesAxis } from "../charts/useTimeSeriesAxis";
 import { quarterLabel, useGameStore } from "../state/store";
 import { COUNTRY_ARCHETYPES } from "../sim/archetypes";
-import { softFloor } from "../sim/clamp";
-import { DEFAULT_CONFIG } from "../sim/config";
+import type { SimConfig } from "../sim/config";
 import { EVENT_TEMPLATES } from "../sim/events";
-import type { PeerCountry } from "../sim/peers";
+import { type PeerCountry, peerUnemployment } from "../sim/peers";
 import { WEEKS_PER_QUARTER } from "../sim/time";
-import type { EventKind, MacroState, RunState } from "../sim/types";
+import {
+  type EventKind,
+  type MacroState,
+  type RunState,
+  currentMacro,
+} from "../sim/types";
+import { pct, signedPct } from "./format";
 import { TimeRangeSelector } from "./TimeRangeSelector";
 
 const TEMPLATE_NAMES = new Map(EVENT_TEMPLATES.map((t) => [t.id, t.name]));
@@ -95,20 +100,11 @@ const SECTION_LABEL: React.CSSProperties = {
 };
 
 
-function pct(v: number, d = 2): string {
-  return `${(v * 100).toFixed(d)}%`;
-}
-
-function signedPct(v: number, d = 2): string {
-  const sign = v >= 0 ? "+" : "";
-  return `${sign}${(v * 100).toFixed(d)}%`;
-}
-
 export function ForeignTab() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const run = useGameStore((s) => s.run);
   if (!run) return null;
-  const cur = run.history[run.history.length - 1]!;
+  const cur = currentMacro(run);
 
   if (selectedId) {
     const peer = cur.peers.find((p) => p.id === selectedId);
@@ -213,22 +209,14 @@ function PeerDetail({
   onBack: () => void;
 }) {
   const axis = useTimeSeriesAxis();
+  const config = useGameStore((s) => s.config);
   const arch = COUNTRY_ARCHETYPES[peer.archetypeId];
   const realRate = peer.policyRate - peer.inflationExpected;
-  // Peer unemployment isn't simulated as state — derive it via Okun's law
-  // from the output gap, using the same global natural rate the home economy
-  // uses (the model doesn't differentiate per archetype yet). Apply the same
-  // soft frictional-unemployment floor as the home model so extreme positive
-  // output gaps don't display nonsensical negative unemployment.
-  const NATURAL_U = DEFAULT_CONFIG.initialNaturalU;
-  const OKUN = DEFAULT_CONFIG.okunCoef;
-  const peerUnemployment = (gap: number): number =>
-    softFloor(
-      NATURAL_U - OKUN * gap,
-      DEFAULT_CONFIG.unemploymentFrictionalFloor,
-      DEFAULT_CONFIG.unemploymentFloorScale,
-    );
-  const unemployment = peerUnemployment(peer.outputGap);
+  // Peer unemployment isn't simulated as state — derive it via Okun's law (see
+  // peerUnemployment in sim/peers). The displayed "natural" reference uses the
+  // same global natural rate the home economy uses.
+  const NATURAL_U = config.initialNaturalU;
+  const unemployment = peerUnemployment(peer.outputGap, config);
 
   // Build per-peer time series from run.history. Filter to the visible window
   // so charts with auto-scaled y-axes fit the selected range, not the full run.
@@ -257,7 +245,7 @@ function PeerDetail({
   );
   const fxSeries = series.map(({ week, p }) => [week, p.fxVsHome] as const);
   const unemploymentSeries = series.map(
-    ({ week, p }) => [week, peerUnemployment(p.outputGap) * 100] as const,
+    ({ week, p }) => [week, peerUnemployment(p.outputGap, config) * 100] as const,
   );
   const equitySeries = series.map(({ week, p }) => [week, p.equityIndex] as const);
 
@@ -448,9 +436,11 @@ interface PeerNewsEntry {
   seq: number;
 }
 
-function buildPeerNews(peer: PeerCountry, run: RunState): PeerNewsEntry[] {
-  const NATURAL_U = DEFAULT_CONFIG.initialNaturalU;
-  const OKUN = DEFAULT_CONFIG.okunCoef;
+function buildPeerNews(
+  peer: PeerCountry,
+  run: RunState,
+  config: SimConfig,
+): PeerNewsEntry[] {
   const out: PeerNewsEntry[] = [];
   const seenShockKeys = new Set<string>();
 
@@ -464,11 +454,7 @@ function buildPeerNews(peer: PeerCountry, run: RunState): PeerNewsEntry[] {
 
     // Quarter-end stats release (mirrors home's PublishedStats cadence).
     if (week > 0 && week % WEEKS_PER_QUARTER === 0) {
-      const u = softFloor(
-        NATURAL_U - OKUN * curPeer.outputGap,
-        DEFAULT_CONFIG.unemploymentFrictionalFloor,
-        DEFAULT_CONFIG.unemploymentFloorScale,
-      );
+      const u = peerUnemployment(curPeer.outputGap, config);
       const q = Math.floor(week / WEEKS_PER_QUARTER);
       out.push({
         week,
@@ -518,7 +504,8 @@ function buildPeerNews(peer: PeerCountry, run: RunState): PeerNewsEntry[] {
 }
 
 function PeerEvents({ peer, run }: { peer: PeerCountry; run: RunState }) {
-  const news = buildPeerNews(peer, run);
+  const config = useGameStore((s) => s.config);
+  const news = buildPeerNews(peer, run, config);
 
   return (
     <div>

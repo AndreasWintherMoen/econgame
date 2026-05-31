@@ -1,5 +1,9 @@
 import { DEFAULT_CONFIG, type SimConfig } from "./config";
-import { DEFAULT_TIER_PARAMS, type TierState } from "./households";
+import {
+  DEFAULT_TIER_PARAMS,
+  computeDebtServiceRatio,
+  type TierState,
+} from "./households";
 import { computeMarkets } from "./markets";
 import { generatePeers } from "./peers";
 import { mulberry32, type RNG } from "./rng";
@@ -48,7 +52,6 @@ export function createCalmInitialState(
       inflation: config.initialInflation,
       leverage: p.initialLeverage,
       creditGrowth: 0,
-      employmentShare: p.initialEmploymentShare,
       stress: 0,
     })),
     peers: generatePeers(rng, config),
@@ -60,9 +63,14 @@ export function createCalmInitialState(
       id: t.id,
       incomeIndex: 1.0,
       debtToIncome: t.initialDebtToIncome,
-      debtServiceRatio: tierDebtServiceAtRate(
+      // Seed with the SAME formula stepTiers uses, so the first weekly step
+      // sees dDebtService = 0 at the calm steady state (no spurious pulse).
+      debtServiceRatio: computeDebtServiceRatio(
         t.initialDebtToIncome,
         config.initialPolicyRate,
+        t.variableRateExposure,
+        t.savingsRate,
+        config,
       ),
       defaultRate: t.initialDefaultRate,
       consumptionIndex: 1.0,
@@ -76,11 +84,6 @@ export function createCalmInitialState(
   };
   base.markets = computeMarkets(base, base.markets, null, null, config);
   return base;
-}
-
-function tierDebtServiceAtRate(dti: number, annualRate: number): number {
-  // Quarterly debt service ≈ DTI × annualRate / 4 (interest-only proxy).
-  return dti * annualRate * 0.25;
 }
 
 export interface InitialRunOptions {

@@ -5,11 +5,16 @@ import {
 } from "../charts/useTimeSeriesAxis";
 import { useGameStore } from "../state/store";
 import { DEFAULT_TIER_PARAMS, paramsForTier } from "../sim/households";
-import { WEEKS_PER_QUARTER } from "../sim/time";
-import type { MacroState } from "../sim/types";
+import { WEEKS_PER_YEAR } from "../sim/time";
+import {
+  LONG_TENOR_MONTHS,
+  SHORT_TENOR_MONTHS,
+  type MacroState,
+  currentMacro,
+  yieldAt,
+} from "../sim/types";
+import { trailingYoYAt } from "./format";
 import { TimeRangeSelector } from "./TimeRangeSelector";
-
-const WEEKS_PER_YEAR = WEEKS_PER_QUARTER * 4;
 
 const PANEL: React.CSSProperties = {
   background: "var(--bg-panel)",
@@ -29,24 +34,30 @@ function visibleHistory(
 
 /** Income-share-weighted trailing-1y growth of a tier-level index, sampled at
  * every point in `visible` that has at least a year of history behind it.
- * Returns [week, percent] pairs. */
+ * Returns [week, percent] pairs. `visible` is a contiguous tail of
+ * `fullHistory`, so we recover each visible point's full-history index by a
+ * single up-front offset rather than an O(n) indexOf per element. */
 function computeAggregateYoY(
   fullHistory: readonly MacroState[],
   visible: readonly MacroState[],
   pick: (t: MacroState["tiers"][number]) => number,
 ): ReadonlyArray<readonly [number, number]> {
+  const offset = fullHistory.length - visible.length;
   return visible
-    .map((s) => {
-      const idxInFull = fullHistory.indexOf(s);
+    .map((s, i) => {
+      const idxInFull = offset + i;
+      // Weight each tier's trailing-1y growth by income share. trailingYoYAt
+      // returns null both when the lookback falls before the start of history
+      // and when a tier's year-ago value is non-positive (no growth ratio) —
+      // in the latter case we skip just that tier, matching the prior logic.
       if (idxInFull < WEEKS_PER_YEAR) return null;
-      const past = fullHistory[idxInFull - WEEKS_PER_YEAR]!;
       let weighted = 0;
-      for (let i = 0; i < s.tiers.length; i++) {
-        const params = DEFAULT_TIER_PARAMS[i]!;
-        const cur = pick(s.tiers[i]!);
-        const prev = pick(past.tiers[i]!);
-        if (prev <= 0) continue;
-        weighted += params.incomeShare * (cur / prev - 1);
+      for (let t = 0; t < s.tiers.length; t++) {
+        const yoy = trailingYoYAt(fullHistory, idxInFull, (h) =>
+          pick(h.tiers[t]!),
+        );
+        if (yoy === null) continue;
+        weighted += DEFAULT_TIER_PARAMS[t]!.incomeShare * yoy;
       }
       return [s.week, weighted * 100] as const;
     })
@@ -57,7 +68,7 @@ export function MarketsTab() {
   const run = useGameStore((s) => s.run);
   const axis = useTimeSeriesAxis();
   if (!run) return null;
-  const cur = run.history[run.history.length - 1]!;
+  const cur = currentMacro(run);
   const visible = visibleHistory(run.history, axis);
 
   // 1. Yield curve snapshot (X = tenor years; not a time series)
@@ -93,8 +104,8 @@ export function MarketsTab() {
   // 6. Yield curve slope (10y − 3m) over time. Negative ⇒ inversion ⇒ classic
   //    recession signal.
   const slopeSeries = visible.map((s) => {
-    const long = s.markets.yieldCurve.find((p) => p.months === 120)?.rate;
-    const short = s.markets.yieldCurve.find((p) => p.months === 3)?.rate;
+    const long = yieldAt(s.markets.yieldCurve, LONG_TENOR_MONTHS);
+    const short = yieldAt(s.markets.yieldCurve, SHORT_TENOR_MONTHS);
     return [s.week, ((long ?? s.policyRate) - (short ?? s.policyRate)) * 100] as const;
   });
 

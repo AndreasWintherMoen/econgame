@@ -3,6 +3,7 @@
 // expressed per quarter; step.ts and friends scale them by `DT` at use sites.
 
 export const WEEKS_PER_QUARTER = 13;
+export const WEEKS_PER_YEAR = WEEKS_PER_QUARTER * 4;
 export const DT = 1 / WEEKS_PER_QUARTER;
 
 /** Scale an AR(1) persistence ρ from per-quarter to per-week. */

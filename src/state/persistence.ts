@@ -9,9 +9,11 @@ import type {
   RunState,
 } from "../sim/types";
 
-// v12 introduces the weekly simulation cadence (week index replaces quarter
-// index throughout MacroState/QuarterEvent/etc.). v11 saves are not migrated.
-const SCHEMA_VERSION = 12;
+// Bumped to 13 in the 2026-05 audit pass (MacroState/SectorState shape changed:
+// dead SectorState.employmentShare removed, dead aggregate config knobs dropped).
+// Saves are not migrated across schema versions — an incompatible save is
+// rejected and the app falls back to setup (see boot()).
+const SCHEMA_VERSION = 13;
 const KEY_PREFIX = "slot:";
 export const AUTOSAVE_ID = "autosave";
 
@@ -60,50 +62,20 @@ export function deserializeRun(s: SerializedRun): RunState {
   }
   const rng = mulberry32(s.seed);
   rng.setState(s.rngState);
+  // No cross-version migration: the exact-version gate above guarantees every
+  // field of the current MacroState shape is present, so the history is trusted
+  // as-is. (Bumping SCHEMA_VERSION on any shape change is what keeps this safe;
+  // older per-field `?? default` back-compat shims were unreachable behind the
+  // gate and were removed.)
   return {
     countryName: s.countryName,
     chairName: s.chairName,
+    // chairmen is the one legitimately-optional serialized field; keep a default.
     chairmen: s.chairmen ?? [
-      {
-        name: s.chairName,
-        startWeek: 0,
-        endWeek: null,
-        termsServed: 1,
-        traits: [],
-      },
+      { name: s.chairName, startWeek: 0, endWeek: null, termsServed: 1, traits: [] },
     ],
     seed: s.seed,
-    history: s.history.map((h) => ({
-      ...h,
-      qeFlowQuarterly: h.qeFlowQuarterly ?? 0,
-      financialStress: h.financialStress ?? 0,
-      sectors: h.sectors.map((sec) => ({
-        ...sec,
-        stress: sec.stress ?? 0,
-      })),
-      tiers: h.tiers.map((t) => ({
-        ...t,
-        stress: t.stress ?? 0,
-      })),
-      peers: h.peers.map((p) => ({
-        ...p,
-        equityIndex: p.equityIndex ?? 100,
-        // Old saves predate the Taylor-rule momentum history buffers —
-        // initialise them filled with the current value so all momentum
-        // lookbacks (1q, YoY) read zero on the first quarter post-load.
-        inflationHistory:
-          p.inflationHistory ?? new Array<number>(4).fill(p.inflation),
-        outputGapHistory:
-          p.outputGapHistory ?? new Array<number>(4).fill(p.outputGap),
-        // Old saves predate the reversal-hysteresis tracker.
-        lastPolicyMove: p.lastPolicyMove ?? 0,
-      })),
-      activeEvents: h.activeEvents.map((e) => ({
-        ...e,
-        hostKind: e.hostKind ?? ("home" as const),
-        severity: e.severity ?? 1,
-      })),
-    })),
+    history: s.history,
     releases: s.releases,
     events: s.events,
     decisions: s.decisions,

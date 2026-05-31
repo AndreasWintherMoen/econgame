@@ -176,7 +176,7 @@ export function stepPeer(
     // floor the damper goes near zero at moderate gaps and peers chase the
     // target with 200 bp+ moves every quarter when much smaller adjustments
     // would do. The crisis damper still matters: it shifts the effective
-    // smoothing from the high default (0.93) toward the floor (0.8), so big
+    // smoothing from the high default (0.93) toward the floor (0.85), so big
     // gaps still produce bigger moves than small gaps — just bounded.
     const effectiveSmoothing = Math.max(
       config.peerSmoothingFloor,

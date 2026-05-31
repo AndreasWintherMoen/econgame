@@ -43,16 +43,13 @@ export const TIME_RANGE_WEEKS: Readonly<Record<TimeRange, number>> = {
   max: Number.POSITIVE_INFINITY,
 };
 
-export interface PendingDecisions {
-  policyRate: number;
-  discountRate: number;
-  reserveRatio: number;
-  qeQuarterly: number;
+/** The player's in-progress decisions. Derived from the sim's Decisions type so
+ * adding a lever to Decisions forces it to appear here (and in the bridge) too —
+ * only the guidance shape differs (the UI tracks just target+horizon; the sim's
+ * announcedAtWeek/evaluated are filled in by buildDecisionsFromPending). */
+export type PendingDecisions = Omit<Decisions, "guidance"> & {
   guidance: { targetRate: number; horizonQuarters: number } | null;
-  housingLtvCap: number;
-  capitalRatioMin: number;
-  fxIntervention: number;
-}
+};
 
 interface SetupDefaults {
   countryName: string;
@@ -79,6 +76,16 @@ interface GameStore {
   animating: boolean;
   /** Number of weekly ticks remaining in the current quarter (0 when idle). */
   ticksRemaining: number;
+  /** Monotonic id of the current animation. Bumped whenever a run is started,
+   * loaded, or setup is shown so an orphaned setTimeout tick from a prior
+   * animation aborts instead of corrupting the new/loaded run. */
+  animationToken: number;
+  /** Decisions snapshotted at the quarter's first tick. skipAnimation reuses
+   * this exact object so a skipped quarter yields the identical trajectory to a
+   * watched one (decisions are constant across the 13 weekly ticks). */
+  activeDecisions: Decisions | null;
+  /** Week the in-flight animated quarter started (for finalize on skip). */
+  activeQuarterStartWeek: number;
 
   boot: () => Promise<void>;
   startNewRun: (opts: SetupDefaults) => Promise<void>;
@@ -158,7 +165,13 @@ function findPriorQuarterBoundary(
 }
 
 /** Advance the run by a single weekly tick. Decisions are held constant; the
- * step function only emits decision-change events on the quarter boundary. */
+ * step function only emits decision-change events on the quarter boundary.
+ *
+ * NOTE: `run.rng` is shared mutable state — every intermediate per-tick snapshot
+ * returned here aliases the same PRNG instance, whose serialized state reflects
+ * only the LATEST draw. Only the final post-finalizeQuarter run may be persisted;
+ * persisting an intermediate snapshot would capture an rng state inconsistent
+ * with that snapshot's history and break reload determinism. */
 function tickWeek(
   run: RunState,
   decisions: Decisions,
@@ -349,6 +362,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   animating: false,
   ticksRemaining: 0,
+  animationToken: 0,
+  activeDecisions: null,
+  activeQuarterStartWeek: 0,
 
   boot: async () => {
     const slot = await readSlot(AUTOSAVE_ID).catch(() => undefined);
@@ -438,19 +454,30 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     const slot = buildSlot(run, AUTOSAVE_ID, "Autosave");
     await writeSlot(slot);
-    set({
+    set((s) => ({
       run,
       bootStatus: "playing",
+      // Invalidate any orphaned animation timer from a prior run.
+      animating: false,
+      ticksRemaining: 0,
+      animationToken: s.animationToken + 1,
+      activeDecisions: null,
       pending: pendingFromMacro(currentMacro(run)),
       lastSavedAt: slot.savedAt,
       setupDefaults: opts,
-    });
+    }));
   },
 
   showSetup: () => {
     const cur = get();
     set({
       bootStatus: "setup",
+      // Abort any in-flight animation so its timer can't tick the (about-to-be-
+      // replaced) run after setup is shown.
+      animating: false,
+      ticksRemaining: 0,
+      animationToken: cur.animationToken + 1,
+      activeDecisions: null,
       setupDefaults: {
         countryName: cur.run?.countryName ?? cur.setupDefaults.countryName,
         chairName: cur.run?.chairName ?? cur.setupDefaults.chairName,
@@ -474,15 +501,21 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!s.run || s.animating) return;
     const startWeek = currentMacro(s.run).week;
     const decisions = buildDecisionsFromPending(s.pending, startWeek + 1);
+    const token = s.animationToken + 1;
 
     set({
       animating: true,
       ticksRemaining: WEEKS_PER_QUARTER,
+      animationToken: token,
+      activeDecisions: decisions,
+      activeQuarterStartWeek: startWeek,
     });
 
     const tick = (): void => {
       const cur = get();
-      if (!cur.run || !cur.animating) return;
+      // Abort if this animation was superseded (a new/loaded run or setup bumps
+      // the token) or stopped — never tick against a run we no longer own.
+      if (!cur.run || !cur.animating || cur.animationToken !== token) return;
 
       const next = tickWeek(cur.run, decisions, cur.config);
       const remaining = cur.ticksRemaining - 1;
@@ -500,6 +533,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         run: finalRun,
         animating: false,
         ticksRemaining: 0,
+        activeDecisions: null,
         pending: pendingFromMacro(currentMacro(finalRun)),
         lastSavedAt: slot.savedAt,
       });
@@ -514,11 +548,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
   skipAnimation: () => {
     const s = get();
     if (!s.run || !s.animating || s.ticksRemaining <= 0) return;
-    // Reconstruct the quarter's decisions from the most recent player input
-    // — pending was reset at the *previous* quarter boundary, so we re-derive
-    // from the in-flight run's last state and pending.
-    const runStart = currentMacro(s.run).week - (WEEKS_PER_QUARTER - s.ticksRemaining);
-    const decisions = buildDecisionsFromPending(s.pending, runStart + 1);
+    // Reuse the EXACT decisions snapshotted at the quarter's first tick, so a
+    // skipped quarter is identical to a watched one (the player may have nudged
+    // sliders mid-animation; those apply next quarter, not retroactively).
+    const decisions =
+      s.activeDecisions ??
+      buildDecisionsFromPending(s.pending, s.activeQuarterStartWeek + 1);
+    const runStart = s.activeQuarterStartWeek;
+    // Bump the token so the in-flight setTimeout tick aborts when it fires.
+    set({ animationToken: s.animationToken + 1 });
 
     let cur = s.run;
     for (let i = 0; i < s.ticksRemaining; i++) {
@@ -530,6 +568,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       run: finalRun,
       animating: false,
       ticksRemaining: 0,
+      activeDecisions: null,
       pending: pendingFromMacro(currentMacro(finalRun)),
       lastSavedAt: slot.savedAt,
     });
@@ -548,15 +587,30 @@ export const useGameStore = create<GameStore>((set, get) => ({
   loadFromSlot: async (id) => {
     const slot = await readSlot(id);
     if (!slot) return;
-    const run = deserializeRun(slot.run);
+    // deserializeRun throws on a schema-version mismatch or malformed save.
+    // Translate it into a clear error the panel can surface instead of an
+    // unhandled rejection that silently leaves the user on a frozen panel.
+    let run: RunState;
+    try {
+      run = deserializeRun(slot.run);
+    } catch (err) {
+      console.warn("save is incompatible — not loading", err);
+      throw new Error(
+        "This save is incompatible with the current version and can't be loaded.",
+      );
+    }
     const autoslot = buildSlot(run, AUTOSAVE_ID, "Autosave");
     await writeSlot(autoslot);
-    set({
+    set((s) => ({
       run,
       bootStatus: "playing",
+      animating: false,
+      ticksRemaining: 0,
+      animationToken: s.animationToken + 1,
+      activeDecisions: null,
       pending: pendingFromMacro(currentMacro(run)),
       lastSavedAt: autoslot.savedAt,
-    });
+    }));
   },
 
   removeSavedSlot: async (id) => {

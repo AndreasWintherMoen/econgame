@@ -35,10 +35,10 @@ export interface SectorParams {
   initialLeverage: number;
   /** Initial employment share. Sums to 1 across sectors. */
   initialEmploymentShare: number;
-  /** Credit growth elasticity to (negative) real rate gap, per quarter.
-   * Scaled so that a 1 pp negative real-rate gap × elasticity ≈ the additional
-   * annualised credit growth a sector would post (e.g. housing 1.5 ⇒ ~6 pp/y
-   * extra credit growth from a 1 pp rate cut). */
+  /** Credit growth elasticity to the (negative) real-rate gap. elasticity ×
+   * (−gap) is the extra PER-QUARTER credit-growth rate; step.ts multiplies by DT
+   * to get the weekly flow. The ~6 pp/y example (housing 1.5 × 1 pp cut) is the
+   * annualised figure: 1.5 × 0.01 = 1.5 pp/q ≈ 6 pp/y. */
   creditElasticityToRate: number;
   /** Whether housing LTV cap targets this sector. */
   housingLtvAffected: boolean;
@@ -47,7 +47,7 @@ export interface SectorParams {
 /**
  * Default 10-sector parameterisation. Calibrated so:
  *  - outputWeight, cpiWeight, initialEmploymentShare each sum to 1.
- *  - sum(outputWeight × rateSensitivity) ≈ 0.30 (matches existing aggregate β_IS).
+ *  - sum(outputWeight × rateSensitivity) ≈ 0.30 (the intended aggregate IS β).
  *  - housing & durable manufacturing are most rate-sensitive; healthcare and
  *    government are least.
  */

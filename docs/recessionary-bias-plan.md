@@ -1,0 +1,153 @@
+# Plan: recessionary-bias realism refinements
+
+**Status: planned, not yet implemented.** Deferred from the 2026-05-31 audit
+(`docs/audit-2026-05.md`, Part 1). Read this before touching the IS / stress / expectations
+machinery, the neutral-rate definition, or the warmup. Analogous in spirit to
+`docs/forward-guidance-modeling.md`.
+
+## What this is (and isn't) — read first
+
+This was originally framed as a pervasive "the economy drifts into recession on its own" doom
+loop. **That framing was wrong** and a review corrected it. The reality:
+
+- A **fixed/passive** policy rate is *not* self-stabilizing (Taylor principle) — a passive
+  central bank in a downturn correctly slides toward trouble. That is a **feature**, not a bug,
+  and it's what makes active policy and credibility matter.
+- Under **active** management (an engaged player tuning the rate to the charts) the economy sits
+  at potential — stable ~2% CPI / ~5% unemployment, knocked around by events. That is the normal,
+  intended experience and it already works.
+- The alarming aggregate stats (≈ −2.1% mean gap, ~80% recession, −38% tails) are **passive-policy
+  stress tests**, not how the game is played.
+
+Decomposition (deterministic = no shocks/events; multi-seed = passive hold, 30 seeds × 15y):
+
+```
+Pure structural drift (no shocks/events), hold game-start rate:  gap −0.49%  inf 1.85%  U 4.7%
+                                          hold ~50 bp lower:      gap +0.11%  inf 1.98%  U 4.5%
+Passive hold, events ON:   mean gap −3.70%   inf −1.23%   80% recession   30% deep
+Passive hold, events OFF:  mean gap −0.55%   inf  1.83%   40% recession    0% deep
+```
+
+So: the structural tilt is tiny and trivially offset; **events are the bulk of it** and are kept
+by design; and a fixed rate goes wherever shocks push it. This plan therefore targets **two**
+real refinements plus the warmup, and explicitly **keeps** two behaviors.
+
+## Fix 1 — make "neutral" consistent with the rate the IS curve uses *(small, clearly correct)*
+
+`step.ts:280-295`. The IS curve consumes a **blended** real rate (`blendedReal = 0.4·shortReal +
+0.6·longReal`, `isLongRateWeight = 0.6`), but the real-rate gap is `effectiveRealRate −
+config.neutralRealRate`, where `neutralRealRate` (0.0098) is a **short-rate** r\*. The long leg
+carries an ~80 bp term premium (`termPremium(120) ≈ termPremiumPerYear·10`), so at the labeled
+neutral nominal rate the blended real rate is ~+30–48 bp above the benchmark — the dial reads
+"neutral" while policy is mildly tight. (Peers already judge neutrality against the short real
+rate they actually use, `peerStep.ts:75-76` — only home is inconsistent.)
+
+**Fix:** subtract the steady-state (neutral-balance-sheet) term-premium contribution from
+`longReal` before blending, computed from config (`termPremiumPerYear·10`), so the IS curve's
+neutral equals `neutralRealRate` when policy is at the neutral nominal rate and markets are calm.
+**Don't** just lower the founder's Taylor target — that hides the same wedge from the player. Add
+a `step.test` asserting a long no-shock hold (shocks + events off) keeps `|gap| < ~0.2%`.
+
+## Fix 2 — add gentle non-monetary cushioning / a floor *(highest leverage)*
+
+`step.ts:331-336` (IS), `292-295` (stress→spread), `365-368` (stress), `479-486` (expectations).
+Real economies have policy-*independent* stabilizers the model entirely lacks: **automatic
+fiscal stabilizers** (taxes fall / transfers rise in a slump — the big one), **pent-up demand /
+balance-sheet repair**, a **falling natural rate** in a prolonged slump, and **FX relief**. Their
+absence causes the two genuine problems:
+
+- Downturns have **no realistic floor**, so the passivity deflation spiral runs to implausible
+  extremes (−38% gap, −40% deflation — beyond Great-Depression scale of ~−25% / ~−10%/yr).
+- Tiny **standing** nudges (the neutral wedge, the net-negative event flow) **accumulate** into
+  permanent gaps instead of being absorbed, because the only restoring forces are the gap's slow
+  AR(1) decay and the rate channel.
+
+**Fix:** add a **gentle, partial** cushion — automatic fiscal stabilizers are the most realistic
+single addition (a small demand contribution proportional to the negative gap / rising
+unemployment, representing transfers + lost tax drag). Optionally also: `softClamp` the
+`stressSpread` so the stress→rate loop saturates, and keep a small residual anchor on inflation
+expectations so they don't fully de-anchor at credibility 0. **Critical constraint:** this must
+*cushion*, not *cure* — a downturn should still hurt and still require the player to act. Do
+**not** add a strong "return to potential" term: that would make passivity safe and gut the game.
+Target: a downturn finds a plausible floor and hump-shapes a partial recovery; a 0.05%/quarter
+standing nudge no longer compounds into a permanent recession.
+
+This fix also self-limits Fix-4-territory: with a floor, the deflation spiral bottoms at "severe
+depression" instead of cartoon numbers, so no separate spiral cap is needed.
+
+## Warmup auto-pilot *(player-facing follow-on of Fixes 1 & 2)*
+
+`store.ts:264-300`. The 10-year warmup runs a mechanical founder Taylor rule against the
+mislabeled neutral with no cushioning, so it can hand the player a too-soft (occasionally awful)
+starting economy. Fixes 1 and 2 should largely cure this — re-run the warmup distribution
+afterward and confirm the player's mean starting gap is near 0 with a roughly symmetric spread
+(add a warmup sanity assertion). The founder rule is also fairly laggy (heavy smoothing + a 50 bp
+deadband); retune only if the distribution is still skewed after Fixes 1 & 2.
+
+**Future (not this pass):** difficulty presets (easy/medium/hard) that *deliberately* bias the
+inherited starting economy. A rough inheritance you must dig out of is good gameplay, so the goal
+is to make the starting difficulty a **choice**, not to flatten it. Once the warmup is
+parameterized this is a cheap add.
+
+## Kept by design (do NOT "fix")
+
+- **Net-negative event catalog** (`events.ts`). A crisis-prone, demand-deficient world the chair
+  leans against is legitimate design (secular-stagnation flavor). Keep the skew; the player is
+  *meant* to fight events with policy. (Do not rebalance toward neutral.)
+- **Deflation spiral under passive policy.** Real macro — a hands-off bank in a deflation should
+  spiral. It's what makes credibility and active easing matter. Fix 2 only caps its *magnitude*,
+  it does not remove it.
+
+## FX / trade channel (deferred here from the 2026-05 pass — re-tune jointly)
+
+Two FX/trade findings strengthen a *gap* input and want re-calibration alongside the above:
+- **Trade channel ~13× too weak** (`peerStep.ts:351-354`): `netExportsContribution` is
+  `×DT`-scaled but added to the freshly-rebuilt aggregate gap (which doesn't accumulate). Drop the
+  `×DT` on both terms (the elasticities are contemporaneous *level* relationships per
+  `config.ts:107-110`) and fix the header comment.
+- **Home FX shocks have no persistence** (`step.ts:247-266`, `peerStep.ts:332-358`): `fxIndex` is
+  rebuilt memorylessly each tick (`void prevFxIndex`), so the crisis safe-haven multiplier and FX
+  intervention revert within a week (and the crisis multiplier never reaches the gap at all). Add
+  an AR(1) `homeFxShock` state nudged by both and decaying over several quarters; route it into
+  `netExportsContribution`. Drop the dead `prevFxIndex`.
+
+## Related but separate: peer (foreign-nation) volatility
+
+The wild peer swings (e.g. −10% → +20% inflation over a few years) are mostly the **known
+foreign-nations stub**, not this: each peer is one aggregate inflation/output equation with big
+supply/commodity shock loadings, a wide soft clamp, and a heavily-smoothed/laggy Taylor rule that
+overshoots-and-reverses. Fix 2's cushioning, if applied to peers too, would calm them *somewhat*,
+but the real cure is the planned **foreign-nations rework** (giving peers real structure). Don't
+expect this work to fully fix peer histories.
+
+## Minor, bias-coupled items to fold in (they nudge the mean/tail — don't patch piecemeal)
+
+- `tierGapContribution` small steady-state negative bias — benchmark consumption growth against
+  its *own* steady-state growth (`households.ts:179-261`).
+- Aggregate `commonDemandLoading` averages 0.78 not 1.0 — normalize or recalibrate
+  `demandShockSigma` (`sectors.ts:26`, `step.ts:334`).
+- Demand/supply innovations use `noiseSigmaWeekly` instead of `arSigmaWeekly` for states that are
+  persistent — switch (single-digit % vol bump) (`step.ts:186-191`).
+- Home insulation from the global commodity shock — add a per-sector
+  `commoditySensitivity·commodityShock·DT` term to home inflation, or document the asymmetry.
+
+## Validation
+
+Targets after the work (scenario harness + a short headless dump):
+- Long no-shock deterministic hold at neutral: `|gap| < ~0.2%`, inflation ≈ target.
+- **Active** Taylor policy across seeds: mean gap ≈ 0, recessions roughly one per 6–10y. (Passive
+  policy is *allowed* to stay negative — that's the intended Taylor-principle behavior; do not
+  tune passive policy to look stable.)
+- A passive deflation still spirals, but bottoms at a plausible floor (not −38%).
+- Warmup distribution: player's mean starting gap near 0, roughly symmetric spread.
+- Existing relationships still hold (rate hike → lagged negative gap; QE compresses long > short).
+
+## Suggested sequence
+
+1. Fix 1 (neutral-rate consistency) + its no-shock test. Re-measure.
+2. Fix 2 (cushioning floor; expectations-anchor floor; optional stress saturation). Re-measure the
+   deterministic drift, the passive spiral floor, and an active-policy run.
+3. Re-validate the warmup distribution; retune the founder rule only if still skewed.
+4. Fold in the minor bias-coupled items; re-measure.
+5. (Optional, separate) the FX/trade re-tune.
+6. Update `docs/audit-2026-05.md` and ARCHITECTURE's known-weak-spots to reflect the result.

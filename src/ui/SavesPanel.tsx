@@ -84,6 +84,7 @@ export function SavesPanel({ onClose }: { onClose: () => void }) {
   const [slots, setSlots] = useState<SaveSlot[]>([]);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const refresh = async () => {
     const list = await listSlots();
@@ -108,9 +109,12 @@ export function SavesPanel({ onClose }: { onClose: () => void }) {
 
   const onLoad = async (id: string) => {
     setBusy(true);
+    setError(null);
     try {
       await loadFromSlot(id);
       onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load this save.");
     } finally {
       setBusy(false);
     }
@@ -171,6 +175,22 @@ export function SavesPanel({ onClose }: { onClose: () => void }) {
             >
               save current
             </button>
+          </div>
+        )}
+
+        {error && (
+          <div
+            style={{
+              background: "#3a1d1d",
+              border: "1px solid #5a2a2a",
+              color: "#ff8080",
+              borderRadius: 4,
+              padding: "8px 10px",
+              fontSize: 12,
+              marginBottom: 12,
+            }}
+          >
+            {error}
           </div>
         )}
 

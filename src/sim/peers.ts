@@ -1,4 +1,4 @@
-import { COUNTRY_ARCHETYPES } from "./archetypes";
+import { softFloor } from "./clamp";
 import type { SimConfig } from "./config";
 import { sampleNormal } from "./normal";
 import type { RNG } from "./rng";
@@ -188,6 +188,19 @@ export interface PeerCountry {
  * Sized for 1-quarter and year-over-year momentum lookbacks. */
 export const PEER_HISTORY_LEN = 4;
 
+/** Peer unemployment isn't simulated as state — derive it via Okun's law from
+ * the output gap, using the same global natural rate the home economy uses (the
+ * model doesn't differentiate per archetype yet). Apply the same soft
+ * frictional-unemployment floor as the home model so extreme positive output
+ * gaps don't display nonsensical negative unemployment. */
+export function peerUnemployment(gap: number, config: SimConfig): number {
+  return softFloor(
+    config.initialNaturalU - config.okunCoef * gap,
+    config.unemploymentFrictionalFloor,
+    config.unemploymentFloorScale,
+  );
+}
+
 /** Generate the 5 peer countries from the 5 non-default archetypes. Names are
  * deterministic per archetype (so the player learns to recognise them), but
  * initial conditions get RNG-driven noise so each run starts differently.
@@ -196,7 +209,6 @@ export function generatePeers(rng: RNG, config: SimConfig): PeerCountry[] {
   const archetypeIds = Object.keys(ARCHETYPE_PROFILES);
   return archetypeIds.map((archetypeId, i) => {
     const profile = ARCHETYPE_PROFILES[archetypeId]!;
-    const arch = COUNTRY_ARCHETYPES[archetypeId];
     const name = PEER_NAME_BY_ARCHETYPE[archetypeId] ?? archetypeId;
 
     const initialGap = sampleNormal(rng, 0, config.peerInitGapSigma);
@@ -218,7 +230,7 @@ export function generatePeers(rng: RNG, config: SimConfig): PeerCountry[] {
     return {
       id: `peer-${i + 1}`,
       name,
-      archetypeId: arch?.id ?? archetypeId,
+      archetypeId,
       outputGap: initialGap,
       inflation,
       inflationExpected: profile.inflationTarget,

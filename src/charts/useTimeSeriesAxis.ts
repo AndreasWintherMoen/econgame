@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { WEEKS_PER_QUARTER } from "../sim/time";
+import { WEEKS_PER_QUARTER, WEEKS_PER_YEAR } from "../sim/time";
 import {
   TIME_RANGE_WEEKS,
   quarterLabel,
@@ -18,8 +18,6 @@ export interface TimeSeriesAxisProps {
 function weekFormatter(week: number): string {
   return quarterLabel(Math.round(week));
 }
-
-const WEEKS_PER_YEAR = WEEKS_PER_QUARTER * 4;
 
 function pickInterval(spanWeeks: number): number {
   if (spanWeeks <= WEEKS_PER_QUARTER * 8) return WEEKS_PER_QUARTER; // every quarter

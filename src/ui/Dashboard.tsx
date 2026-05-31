@@ -6,7 +6,15 @@ import {
   type TimeRange,
   useGameStore,
 } from "../state/store";
-import type { MacroState, PublishedStats } from "../sim/types";
+import {
+  LONG_TENOR_MONTHS,
+  SHORT_TENOR_MONTHS,
+  type MacroState,
+  type PublishedStats,
+  currentMacro,
+  yieldAt,
+} from "../sim/types";
+import { pct } from "./format";
 import { TimeRangeSelector } from "./TimeRangeSelector";
 
 const PANEL: React.CSSProperties = {
@@ -73,10 +81,6 @@ function SeriesToggle({
   );
 }
 
-function pct(v: number): string {
-  return `${(v * 100).toFixed(2)}%`;
-}
-
 function sliceByWeek<T>(
   series: readonly T[],
   weekOf: (s: T) => number,
@@ -96,7 +100,7 @@ export function Dashboard() {
   const [inflationMode, setInflationMode] = useState<SeriesMode>("true");
   const [unemploymentMode, setUnemploymentMode] = useState<SeriesMode>("true");
   if (!run) return null;
-  const cur = run.history[run.history.length - 1]!;
+  const cur = currentMacro(run);
   const history: readonly MacroState[] = sliceByWeek(
     run.history,
     (s) => s.week,
@@ -129,20 +133,20 @@ export function Dashboard() {
   const outputGap = history.map(
     (s) => [s.week, s.outputGap * 100] as const,
   );
-  // Filter to the visible time window so the auto-scaled y-axis fits the
-  // selected range rather than the full history.
-  const equityIndex = history
-    .filter((s) => s.week >= axis.xMin && s.week <= axis.xMax)
-    .map((s) => [s.week, s.markets.equityIndex] as const);
+  // `history` is already sliced to the selected range (which matches the axis
+  // window), so the auto-scaled y-axis already fits the visible data.
+  const equityIndex = history.map(
+    (s) => [s.week, s.markets.equityIndex] as const,
+  );
 
   // Short (3m) vs long (10y) nominal yield from yield curve
   const shortYield = history.map((s) => {
-    const p = s.markets.yieldCurve.find((q) => q.months === 3);
-    return [s.week, (p?.rate ?? s.policyRate) * 100] as const;
+    const rate = yieldAt(s.markets.yieldCurve, SHORT_TENOR_MONTHS);
+    return [s.week, (rate ?? s.policyRate) * 100] as const;
   });
   const longYield = history.map((s) => {
-    const p = s.markets.yieldCurve.find((q) => q.months === 120);
-    return [s.week, (p?.rate ?? s.policyRate) * 100] as const;
+    const rate = yieldAt(s.markets.yieldCurve, LONG_TENOR_MONTHS);
+    return [s.week, (rate ?? s.policyRate) * 100] as const;
   });
 
   return (

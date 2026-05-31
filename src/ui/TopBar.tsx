@@ -1,5 +1,10 @@
 import { quarterLabel, useGameStore } from "../state/store";
-import { currentMacro, latestRelease } from "../sim/types";
+import {
+  LONG_TENOR_MONTHS,
+  currentMacro,
+  latestRelease,
+  yieldAt,
+} from "../sim/types";
 import {
   TONE_COLOR,
   type Tone,
@@ -10,6 +15,7 @@ import {
   unemploymentTone,
 } from "./tone";
 import { WEEKS_PER_QUARTER } from "../sim/time";
+import { pct, signedPct, trailingYoY } from "./format";
 
 const KPI_STYLE: React.CSSProperties = {
   display: "flex",
@@ -41,33 +47,9 @@ function valueStyle(tone?: Tone): React.CSSProperties {
   return tone ? { ...VALUE_BASE, color: TONE_COLOR[tone] } : VALUE_BASE;
 }
 
-function pct(v: number, digits = 1): string {
-  return `${(v * 100).toFixed(digits)}%`;
-}
-
-function signedPct(v: number, digits = 2): string {
-  const sign = v >= 0 ? "+" : "−";
-  return `${sign}${Math.abs(v * 100).toFixed(digits)}%`;
-}
-
 function bp(delta: number): string {
   const v = Math.round(delta * 10_000);
   return `${v >= 0 ? "+" : ""}${v} bp`;
-}
-
-const WEEKS_PER_YEAR = WEEKS_PER_QUARTER * 4;
-
-/** Trailing 1y stock-market return. Runs always have ≥10y of pre-game history,
- * so the trailing window is always available. Returns undefined only if the
- * history is too short to look back a year. */
-function equityAnnualizedGrowth(
-  history: readonly { markets: { equityIndex: number } }[],
-): number | undefined {
-  if (history.length <= WEEKS_PER_YEAR) return undefined;
-  const cur = history[history.length - 1].markets.equityIndex;
-  const past = history[history.length - 1 - WEEKS_PER_YEAR].markets.equityIndex;
-  if (past <= 0) return undefined;
-  return cur / past - 1;
 }
 
 export function TopBar() {
@@ -75,9 +57,14 @@ export function TopBar() {
   if (!run) return null;
   const cur = currentMacro(run);
   const release = latestRelease(run);
-  const equityGrowth = equityAnnualizedGrowth(run.history);
+  // Trailing 1y stock-market return. Runs always have ≥10y of pre-game history,
+  // so the trailing window is normally available.
+  const equityGrowth = trailingYoY(
+    run.history,
+    (s) => s.markets.equityIndex,
+  );
   const longYield =
-    cur.markets.yieldCurve.find((p) => p.months === 120)?.rate ?? cur.policyRate;
+    yieldAt(cur.markets.yieldCurve, LONG_TENOR_MONTHS) ?? cur.policyRate;
 
   return (
     <div
@@ -114,10 +101,10 @@ export function TopBar() {
               : undefined,
           )}
         >
-          {release ? pct(release.cpi) : "—"}
+          {release ? pct(release.cpi, 1) : "—"}
         </span>
         <span style={SUB}>
-          target {pct(cur.inflationTarget)}
+          target {pct(cur.inflationTarget, 1)}
           {release ? ` · Q${release.quarter}` : ""}
         </span>
       </div>
@@ -131,9 +118,9 @@ export function TopBar() {
               : undefined,
           )}
         >
-          {release ? pct(release.unemployment) : "—"}
+          {release ? pct(release.unemployment, 1) : "—"}
         </span>
-        <span style={SUB}>natural {pct(cur.naturalUnemployment)}</span>
+        <span style={SUB}>natural {pct(cur.naturalUnemployment, 1)}</span>
       </div>
 
       <div style={KPI_STYLE}>
@@ -143,7 +130,7 @@ export function TopBar() {
             release ? gdpGrowthTone(release.gdpGrowth) : undefined,
           )}
         >
-          {release ? pct(release.gdpGrowth) : "—"}
+          {release ? pct(release.gdpGrowth, 1) : "—"}
         </span>
         <span style={SUB}>annualized</span>
       </div>
@@ -170,12 +157,12 @@ export function TopBar() {
         <span style={LABEL}>Stock market</span>
         <span
           style={valueStyle(
-            equityGrowth !== undefined
+            equityGrowth !== null
               ? equityGrowthTone(equityGrowth, longYield)
               : undefined,
           )}
         >
-          {equityGrowth !== undefined ? signedPct(equityGrowth, 1) : "—"}
+          {equityGrowth !== null ? signedPct(equityGrowth, 1) : "—"}
         </span>
         <span style={SUB}>YoY · 10y {pct(longYield, 1)}</span>
       </div>

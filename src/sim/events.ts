@@ -26,7 +26,9 @@ export interface EventTriggerEffects {
   equityShockMultiplier?: number;
   /** Additive on home credibility (e.g. -0.02 = -2pp). */
   credibilityDelta?: number;
-  /** Multiplicative on home FX index (e.g. 0.97 = home depreciates 3%). */
+  /** Multiplicative on home FX index. >1 = home appreciates / safe-haven inflow
+   * (e.g. 1.06 = +6%, the convention every crisis event here actually uses);
+   * <1 = home depreciates. */
   homeFxIndexMultiplier?: number;
   /** Additive to the persistent term-premium AR(1) shock state. */
   termPremiumDelta?: number;
@@ -1025,7 +1027,11 @@ export function aggregatePeerEffects(
         acc.triggerInflationShock += t.inflationShock * sev;
     }
 
-    if (tier.peerPerQuarter) {
+    // Guard duration > 0 so a freshly-fired one-shot (durationWeeks === 0) event
+    // contributes no per-quarter flow on its trigger week, mirroring the home
+    // side (which excludes a 0-duration newEvent from its per-week loop). The
+    // peerTrigger above still fires once via startWeek === currentWeek.
+    if (tier.peerPerQuarter && ev.durationWeeks > 0) {
       const p = tier.peerPerQuarter;
       if (p.outputGapShock !== undefined)
         acc.perQuarterOutputGapShock += p.outputGapShock * DT * sev;

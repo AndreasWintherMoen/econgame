@@ -27,10 +27,10 @@ export const TIER_FACTORS: Readonly<Record<Tier, number>> = {
 export interface ChairModifierEffects {
   /** One-time credibility bump applied when the chair takes office. */
   initialCredibilityBonus?: number;
-  /** Multiplies credibility decay speed (lower = chair more resilient). */
+  /** Multiplies the partial-adjustment speed at which credibility tracks its
+   * target — so it scales BOTH decay (under deviations) AND recovery afterward.
+   * <1 = chair more resilient but also slower to rebuild credibility. */
   credibilityDecayMultiplier?: number;
-  /** Multiplies sectoral Phillips slope. */
-  pcSlopeMultiplier?: number;
   /** Multiplies how much credibility weights forward-guidance pricing. */
   forwardGuidanceWeight?: number;
   /** Multiplies the credibility +bp from a guidance hit. */
@@ -69,7 +69,6 @@ export interface ChairTrait {
 export interface ChairModifiers {
   initialCredibilityBonus: number;
   credibilityDecayMultiplier: number;
-  pcSlopeMultiplier: number;
   forwardGuidanceWeight: number;
   guidanceHitBonusMultiplier: number;
   guidanceMissPenaltyMultiplier: number;
@@ -83,7 +82,6 @@ export interface ChairModifiers {
 export const NEUTRAL_MODIFIERS: ChairModifiers = {
   initialCredibilityBonus: 0,
   credibilityDecayMultiplier: 1,
-  pcSlopeMultiplier: 1,
   forwardGuidanceWeight: 1,
   guidanceHitBonusMultiplier: 1,
   guidanceMissPenaltyMultiplier: 1,
@@ -107,9 +105,10 @@ const ppLine =
 const pctMagnitude = (base: number) => (f: number) =>
   `${Math.abs(base * f * 100).toFixed(0)}%`;
 
-/** "Y×" multiplier text where the deviation from 1 scales by tier. */
+/** "Y×" multiplier text where the deviation from 1 scales by tier. Uses the
+ * same scaleMultiplier the sim uses, so displayed and applied values agree. */
 const xMultiplier = (base: number) => (f: number) => {
-  const effective = 1 + (base - 1) * f;
+  const effective = scaleMultiplier(base, f);
   return `${effective.toFixed(2).replace(/0$/, "").replace(/\.$/, "")}×`;
 };
 
@@ -193,17 +192,13 @@ export const CHAIR_TRAITS: readonly ChairTrait[] = [
     description: [
       { text: "Greenspan-style fog", tone: "neutral" },
       {
-        text: (f) => {
-          const eff = Math.max(0, 1 + (0.3 - 1) * f);
-          return `guidance miss costs ${(eff * 100).toFixed(0)}% of normal`;
-        },
+        text: (f) =>
+          `guidance miss costs ${(scaleMultiplier(0.3, f) * 100).toFixed(0)}% of normal`,
         tone: "positive",
       },
       {
-        text: (f) => {
-          const eff = Math.max(0, 1 + (0.5 - 1) * f);
-          return `markets weight your guidance at ${(eff * 100).toFixed(0)}% of normal`;
-        },
+        text: (f) =>
+          `markets weight your guidance at ${(scaleMultiplier(0.5, f) * 100).toFixed(0)}% of normal`,
         tone: "negative",
       },
     ],
@@ -336,8 +331,12 @@ export function tierStars(tier: Tier): string {
   return "★".repeat(tier) + "☆".repeat(3 - tier);
 }
 
+// Floored at 0: at tier 3 (factor 1.5) a strong reduction multiplier (base <
+// ~0.334, e.g. Cryptic's 0.3) would otherwise go negative and INVERT the effect
+// it scales (a guidance miss would *add* credibility). 0 = "fully neutralised".
+// Single source of truth — the display formatters above call this too.
 function scaleMultiplier(base: number, factor: number): number {
-  return 1 + (base - 1) * factor;
+  return Math.max(0, 1 + (base - 1) * factor);
 }
 
 export function combineModifiers(
@@ -356,8 +355,6 @@ export function combineModifiers(
         e.credibilityDecayMultiplier,
         f,
       );
-    if (e.pcSlopeMultiplier !== undefined)
-      m.pcSlopeMultiplier *= scaleMultiplier(e.pcSlopeMultiplier, f);
     if (e.forwardGuidanceWeight !== undefined)
       m.forwardGuidanceWeight *= scaleMultiplier(e.forwardGuidanceWeight, f);
     if (e.guidanceHitBonusMultiplier !== undefined)

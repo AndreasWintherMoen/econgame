@@ -1,0 +1,130 @@
+import { describe, expect, it } from "vitest";
+import {
+  EVENT_TEMPLATES,
+  type ActiveEvent,
+  type EventTier,
+  type EventTierSpec,
+  aggregateHomeEffects,
+  cullExpired,
+  isActive,
+} from "./events";
+import { WEEKS_PER_QUARTER } from "./time";
+
+function mkEvent(
+  over: Partial<ActiveEvent> & Pick<ActiveEvent, "templateId" | "tier">,
+): ActiveEvent {
+  return {
+    startWeek: 0,
+    durationWeeks: WEEKS_PER_QUARTER,
+    flavorText: "",
+    peerTargets: [],
+    hostKind: "home",
+    severity: 1,
+    ...over,
+  };
+}
+
+interface Found {
+  templateId: string;
+  tier: EventTier;
+  spec: EventTierSpec;
+}
+
+/** Find the first template+tier whose spec satisfies `pred`. Keeps these tests
+ * robust to catalog edits (no hard-coded template ids/magnitudes). */
+function findTier(pred: (ts: EventTierSpec) => boolean): Found {
+  for (const t of EVENT_TEMPLATES) {
+    for (const ts of t.tiers) {
+      if (pred(ts)) return { templateId: t.id, tier: ts.tier, spec: ts };
+    }
+  }
+  throw new Error("no event tier spec matched the predicate");
+}
+
+describe("events — culling / active window", () => {
+  it("an event stays active for exactly durationWeeks weeks then expires (half-open upper boundary)", () => {
+    // isActive only checks expiry (events are never queried before startWeek):
+    // active while atWeek < startWeek + durationWeeks.
+    const ev = mkEvent({
+      templateId: EVENT_TEMPLATES[0]!.id,
+      tier: EVENT_TEMPLATES[0]!.tiers[0]!.tier,
+      startWeek: 10,
+      durationWeeks: 3,
+    });
+    expect(isActive(ev, 10)).toBe(true); // first active week
+    expect(isActive(ev, 12)).toBe(true); // last active week
+    expect(isActive(ev, 13)).toBe(false); // startWeek + durationWeeks → expired
+    expect(cullExpired([ev], 12)).toHaveLength(1);
+    expect(cullExpired([ev], 13)).toHaveLength(0);
+  });
+});
+
+describe("events — home effect aggregation", () => {
+  it("a per-quarter flow summed over its active quarter equals the quarterly spec (DT round-trip)", () => {
+    const found = findTier((ts) => ts.perQuarter?.demandShock !== undefined);
+    const quarterly = found.spec.perQuarter!.demandShock!;
+    const ev = mkEvent({
+      templateId: found.templateId,
+      tier: found.tier,
+      durationWeeks: WEEKS_PER_QUARTER,
+      severity: 1,
+    });
+    // Sum the weekly DT-scaled contribution across the 13 weeks it is active.
+    let sum = 0;
+    for (let w = 0; w < WEEKS_PER_QUARTER; w++) {
+      sum += aggregateHomeEffects(cullExpired([ev], w), null).demandShock;
+    }
+    expect(sum).toBeCloseTo(quarterly, 6);
+  });
+
+  it("trigger effects fire exactly once — on the firing week, not while surviving", () => {
+    const found = findTier((ts) => ts.trigger?.credibilityDelta !== undefined);
+    const delta = found.spec.trigger!.credibilityDelta!;
+    const ev = mkEvent({ templateId: found.templateId, tier: found.tier });
+
+    // As the newly-fired event: trigger applies.
+    expect(aggregateHomeEffects([], ev).credibilityDelta).toBeCloseTo(delta, 6);
+    // As a surviving active event (passed in activeEvents, not as newEvent):
+    // the trigger must NOT re-fire each subsequent week.
+    expect(aggregateHomeEffects([ev], null).credibilityDelta).toBe(0);
+  });
+
+  it("a one-shot (durationWeeks = 0) event applies its trigger but no per-quarter flow", () => {
+    const found = findTier(
+      (ts) =>
+        ts.perQuarter?.demandShock !== undefined &&
+        ts.trigger?.credibilityDelta !== undefined,
+    );
+    const ev0 = mkEvent({
+      templateId: found.templateId,
+      tier: found.tier,
+      durationWeeks: 0,
+    });
+    const eff = aggregateHomeEffects([], ev0);
+    expect(eff.credibilityDelta).toBeCloseTo(found.spec.trigger!.credibilityDelta!, 6);
+    expect(eff.demandShock).toBe(0); // per-quarter suppressed for a 0-duration newEvent
+  });
+
+  it("peer-hosted events leave home effects neutral", () => {
+    const found = findTier((ts) => ts.trigger?.credibilityDelta !== undefined);
+    const ev = mkEvent({
+      templateId: found.templateId,
+      tier: found.tier,
+      hostKind: "peer",
+      peerTargets: ["peer-1"],
+    });
+    // Even passed as the newly-fired event, a peer-hosted locus touches no home field.
+    const eff = aggregateHomeEffects([ev], ev);
+    expect(eff.credibilityDelta).toBe(0);
+    expect(eff.equityShockMultiplier).toBe(1);
+    expect(eff.homeFxIndexMultiplier).toBe(1);
+    expect(eff.demandShock).toBe(0);
+  });
+
+  it("severity scales effect magnitude linearly", () => {
+    const found = findTier((ts) => ts.trigger?.credibilityDelta !== undefined);
+    const delta = found.spec.trigger!.credibilityDelta!;
+    const ev2 = mkEvent({ templateId: found.templateId, tier: found.tier, severity: 2 });
+    expect(aggregateHomeEffects([], ev2).credibilityDelta).toBeCloseTo(delta * 2, 6);
+  });
+});

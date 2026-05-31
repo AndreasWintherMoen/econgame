@@ -31,8 +31,6 @@ export interface SectorState {
   leverage: number;
   /** Per-week credit growth, after macroprudential modifiers. */
   creditGrowth: number;
-  /** Static employment share (Phase 4 doesn't reallocate workers across sectors). */
-  employmentShare: number;
   /** Composite stress index: negative gap + leverage build + hot credit growth.
    * 0 ≈ calm, ~0.7+ severe. Feeds the macro financialStress aggregate. */
   stress: number;
@@ -76,9 +74,10 @@ export interface MacroState {
   tiers: readonly TierState[];
   /** Currently-running world events (their effects apply each tick). */
   activeEvents: readonly ActiveEvent[];
-  /** Aggregate financial-stress index. Decays each week; spikes on big reserve
-   * or discount-spread moves and on weighted sector/household stress. Feeds
-   * back into effectiveRealRate as a credit spread. */
+  /** Aggregate financial-stress index. Decays each week; spikes on big reserve,
+   * discount-spread, or policy-rate moves (the policy-rate pulse is discounted
+   * when telegraphed via an active forward guidance) and on weighted
+   * sector/household stress. Feeds back into effectiveRealRate as a credit spread. */
   financialStress: number;
 }
 
@@ -98,9 +97,12 @@ export interface Decisions {
 }
 
 export interface PublishedStats {
-  /** Quarter index this release describes. */
+  /** Quarter index at the release boundary (= quarterFromWeek(releasedAtWeek)).
+   * Note this is one ahead of the quarter the figures actually summarize — the
+   * History tab labels the described period as quarterLabel(releasedAtWeek − 1). */
   quarter: number;
-  /** Week the release was published (typically first week of the next quarter). */
+  /** The quarter-end boundary week the release is timestamped at. No publication
+   * lag is modeled — the only divergence from truth is measurement noise. */
   releasedAtWeek: number;
   cpi: number;
   gdpGrowth: number;
@@ -141,3 +143,17 @@ export function latestRelease(run: RunState): PublishedStats | undefined {
 }
 
 export const STANDARD_TENORS_MONTHS = [3, 12, 24, 60, 120, 360] as const;
+
+/** The short and long tenors the UI reads off the curve, typed as members of
+ * STANDARD_TENORS_MONTHS so dropping/renaming a tenor surfaces at compile time
+ * instead of silently degrading a chart to a `?? policyRate` fallback. */
+export const SHORT_TENOR_MONTHS: (typeof STANDARD_TENORS_MONTHS)[number] = 3;
+export const LONG_TENOR_MONTHS: (typeof STANDARD_TENORS_MONTHS)[number] = 120;
+
+/** Rate at a given tenor on a priced curve, or undefined if that tenor is absent. */
+export function yieldAt(
+  curve: readonly YieldPoint[],
+  months: number,
+): number | undefined {
+  return curve.find((p) => p.months === months)?.rate;
+}

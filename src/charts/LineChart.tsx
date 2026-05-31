@@ -66,7 +66,16 @@ export function LineChart({
   yScale,
 }: LineChartProps) {
   const chartRef = useRef<ReactECharts | null>(null);
+  // `locallyHovered` is both rendered (gates the cross-chart sync line) and read
+  // inside the native mousemove handler. We keep a ref mirror so the handler can
+  // read the latest value without being in the effect's dep array — otherwise
+  // the listeners would re-bind on every hover transition.
   const [locallyHovered, setLocallyHovered] = useState(false);
+  const locallyHoveredRef = useRef(false);
+  const setHovered = (v: boolean) => {
+    locallyHoveredRef.current = v;
+    setLocallyHovered(v);
+  };
   const lastReportedX = useRef<number | null>(null);
   // notMerge is on, so the chart's internal legend selection gets wiped on
   // every re-render. Track it here and feed it back into the option so the
@@ -102,23 +111,23 @@ export function LineChart({
       if (!inst.containPixel("grid", [px, py])) {
         if (lastReportedX.current !== null) {
           lastReportedX.current = null;
-          setLocallyHovered(false);
+          setHovered(false);
           onHoverX?.(null);
         }
         return;
       }
       const dataX = inst.convertFromPixel({ xAxisIndex: 0 }, px);
       const snapped = Math.round(dataX);
-      if (snapped === lastReportedX.current && locallyHovered) return;
+      if (snapped === lastReportedX.current && locallyHoveredRef.current) return;
       lastReportedX.current = snapped;
-      setLocallyHovered(true);
+      setHovered(true);
       onHoverX?.(snapped);
     };
 
     const handleLeave = () => {
-      if (lastReportedX.current === null && !locallyHovered) return;
+      if (lastReportedX.current === null && !locallyHoveredRef.current) return;
       lastReportedX.current = null;
-      setLocallyHovered(false);
+      setHovered(false);
       onHoverX?.(null);
     };
 
@@ -128,7 +137,7 @@ export function LineChart({
       dom.removeEventListener("mousemove", handleMove);
       dom.removeEventListener("mouseleave", handleLeave);
     };
-  }, [onHoverX, locallyHovered]);
+  }, [onHoverX]);
 
   const showSyncLine =
     !locallyHovered && syncedX !== null && syncedX !== undefined;

@@ -139,21 +139,32 @@ export interface HouseholdContext {
   housingLeverageDeviation: number;
 }
 
-function computeDebtServiceRatio(
+export function computeDebtServiceRatio(
   dti: number,
   policyRate: number,
   variableRateExposure: number,
+  savingsRate: number,
   config: SimConfig,
 ): number {
-  // Quarterly debt service (interest-only proxy) on the variable-rate slice.
-  return (
-    dti *
-    policyRate *
-    variableRateExposure *
-    config.tierDebtServiceSensitivity *
-    0.25
-  );
+  // Quarterly debt service (interest-only proxy) on the variable-rate slice,
+  // NET of interest income earned on savings. High-savings tiers are cushioned
+  // by — or net benefit from — higher rates; high-variable-debt tiers are hurt.
+  // Can go negative for net savers, which is the intended saver tailwind.
+  const grossDebtService =
+    dti * policyRate * variableRateExposure * config.tierDebtServiceSensitivity * 0.25;
+  const savingsIncome =
+    savingsRate * policyRate * config.tierSavingsIncomeSensitivity * 0.25;
+  return grossDebtService - savingsIncome;
 }
+
+/** Income-share-weighted mean MPC across tiers. Used to scale per-tier MPC into
+ * the consumption-income elasticity while preserving the aggregate elasticity
+ * (so wiring MPC adds cross-tier dispersion without silently recalibrating the
+ * economy-wide consumption→gap response). */
+const MEAN_MPC = DEFAULT_TIER_PARAMS.reduce(
+  (a, t) => a + t.incomeShare * t.mpc,
+  0,
+);
 
 export function stepTiers(
   prev: readonly TierState[],
@@ -167,12 +178,14 @@ export function stepTiers(
       tier.debtToIncome,
       context.policyRate,
       params.variableRateExposure,
+      params.savingsRate,
       config,
     );
     const initialDebtServiceRatio = computeDebtServiceRatio(
       params.initialDebtToIncome,
       context.initialPolicyRate,
       params.variableRateExposure,
+      params.savingsRate,
       config,
     );
 
@@ -182,8 +195,13 @@ export function stepTiers(
     const incomeIndex = Math.max(0.01, tier.incomeIndex * (1 + incomeGrowth));
 
     const dDebtService = debtServiceRatio - tier.debtServiceRatio;
+    // Per-tier MPC scales the income→consumption response (high-MPC poor move
+    // more out of income than low-MPC rich). Normalised by MEAN_MPC so the
+    // income-share-weighted aggregate elasticity stays at tierConsumptionIncomeBeta.
+    const incomeBeta =
+      config.tierConsumptionIncomeBeta * (params.mpc / MEAN_MPC);
     const consumptionGrowth =
-      config.tierConsumptionIncomeBeta * incomeGrowth -
+      incomeBeta * incomeGrowth -
       config.tierConsumptionDebtServiceBeta * dDebtService;
     const consumptionIndex = Math.max(
       0.01,
@@ -225,9 +243,11 @@ export function stepTiers(
     // Composite stress: same shape the UI used to compute, now stored.
     // Real consumption change vs run start = consumptionIndex - 1 (initial = 1.0).
     const stress =
-      Math.max(0, debtServiceRatio - initialDebtServiceRatio) * 80 +
-      Math.max(0, defaultRate - params.initialDefaultRate) * 40 +
-      Math.max(0, 1 - consumptionIndex) * 5;
+      Math.max(0, debtServiceRatio - initialDebtServiceRatio) *
+        config.tierStressDebtServiceWeight +
+      Math.max(0, defaultRate - params.initialDefaultRate) *
+        config.tierStressDefaultWeight +
+      Math.max(0, 1 - consumptionIndex) * config.tierStressConsumptionWeight;
 
     return {
       id: tier.id,

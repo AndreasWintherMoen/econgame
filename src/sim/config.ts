@@ -1,7 +1,5 @@
 export interface SimConfig {
   isLagQuarters: number;
-  isPersistence: number;
-  isRateSensitivity: number;
   /** Weight of long real rate in the IS transmission rate (rest is short). */
   isLongRateWeight: number;
   /** Effect of (discount − policy − defaultDiscountSpread) on transmission. */
@@ -14,14 +12,13 @@ export interface SimConfig {
 
   pcExpectationsBase: number;
   pcExpectationsCredibilityWeight: number;
-  pcSlope: number;
 
   okunCoef: number;
   /** Per-quarter speed at which unemployment partially adjusts toward its
    * Okun-implied target. <1 means firms hoard labour in downturns and hire
    * back slowly in recoveries — empirically unemployment lags output by 1–2
-   * quarters. Quarterly α ≈ 0.30 ⇒ ~1.5q lag. Weekly α is derived via
-   * partialAlphaWeekly. */
+   * quarters. Quarterly α ≈ 0.30 ⇒ ~2q half-life (mean lag ~2.3q). Weekly α is
+   * derived via partialAlphaWeekly. */
   unemploymentAdjustSpeed: number;
   /** Asymptotic floor on unemployment ("frictional unemployment"). Real
    * unemployment never reaches 0% even at extreme overheating — there's
@@ -39,7 +36,9 @@ export interface SimConfig {
   credibilityDeviationScale: number;
   /** Credibility delta on a forward-guidance hit (within band). */
   guidanceHitBonus: number;
-  /** Credibility delta on a forward-guidance miss (signed magnitude). */
+  /** Credibility delta on a forward-guidance miss (signed magnitude). Applied at
+   * FULL strength when the player supersedes an unevaluated guidance, but scaled
+   * by miss size (min(1, dev/guidanceMissFullScaleBand)) on a horizon miss. */
   guidanceMissPenalty: number;
   /** Width of the "hit" band, in annualized rate fraction. */
   guidanceHitBand: number;
@@ -59,8 +58,7 @@ export interface SimConfig {
   unemploymentNoiseSigma: number;
 
   /** Term-premium model. */
-  termPremiumBaseline: number; // 10y baseline term premium
-  termPremiumPerYear: number; // additional premium per year of tenor
+  termPremiumPerYear: number; // premium per year of tenor (10y baseline ≈ 80 bp)
   cbBalanceSheetNeutral: number; // baseline (level)
   qeTermPremiumElasticity: number; // bp compression per unit excess balance sheet
   /** AR(1) persistence for the slope (term-premium) shock. */
@@ -126,9 +124,10 @@ export interface SimConfig {
    * fractional rate units). Most CB moves are ≤200 bp; the cap can expand
    * further in true crises via peerMaxMoveCrisisScale. */
   peerMaxRateMovePerQuarter: number;
-  /** Inertia threshold: peers hold their rate if the smoothed-and-capped
-   * desired move is below this. Stops the Taylor rule from making tiny 25 bp
-   * adjustments every quarter when nothing has materially changed. */
+  /** Base inertia threshold used (× peerReversalThresholdMultiplier) to gate
+   * REVERSALS: a peer needs a much larger desired move to flip direction than to
+   * continue. NOTE: the normal continuation deadband is a separate hardcoded
+   * 5 bp noise floor + 25 bp quantisation in peerStep.ts, not this field. */
   peerMinRateMoveThreshold: number;
   /** Scale (in fractional rate units) over which a peer's smoothing weight
    * decays as the un-smoothed Taylor target drifts away from current rate.
@@ -182,6 +181,11 @@ export interface SimConfig {
 
   /** Pass-through from policy rate to tier debt service per unit of variable-rate exposure. */
   tierDebtServiceSensitivity: number;
+  /** Interest *income* a tier earns on its savings, per unit savingsRate per unit
+   * policy rate (quarterly). Nets against gross debt service, so high-savings
+   * tiers (the top quintile) are cushioned by — or even net benefit from — higher
+   * rates, while high-variable-debt middle tiers are hurt. 0 disables the channel. */
+  tierSavingsIncomeSensitivity: number;
   /** Default-rate response per pp of debt service ratio above the steady-state level. */
   tierDefaultStress: number;
   /** Default-rate response per pp of negative output gap (recession channel),
@@ -199,7 +203,8 @@ export interface SimConfig {
    * or cycle shock is also firing. Multiplier on positive default stress is
    * 1 + gain × max(0, housing leverage deviation from baseline). 0 disables it. */
   leverageFragilityGain: number;
-  /** Tier consumption response to a 100 bp rise in debt service ratio. */
+  /** Tier consumption response per UNIT rise in the debt-service ratio (which is
+   * a fraction of income — NOT per 100 bp; 1.0 here = response to a full +1.0 DSR). */
   tierConsumptionDebtServiceBeta: number;
   /** Tier consumption response to its own income growth. */
   tierConsumptionIncomeBeta: number;
@@ -254,12 +259,33 @@ export interface SimConfig {
   /** Max stress pulse on a guidance miss (scaled by miss size, same scale used
    * for the credibility penalty: full at ≥100 bp miss, linear below). */
   guidanceMissStressPulse: number;
+  /** Miss size (annualized rate fraction) at which the guidance-miss credibility
+   * penalty and stress pulse hit full strength; linearly scaled below. */
+  guidanceMissFullScaleBand: number;
+
+  // --- Stress composition (weights that build the sector/tier stress indices
+  // fed into the aggregate financialStress) ---
+  /** Annual structural credit-growth trend (financial deepening). Defaults to
+   * potentialGrowthAnnual so sector leverage is stationary in steady state. */
+  structuralCreditTrendAnnual: number;
+  /** Sector stress per unit of negative output gap. */
+  sectorStressGapWeight: number;
+  /** Sector stress per unit of positive leverage build (deviation from baseline). */
+  sectorStressLeverageWeight: number;
+  /** Sector stress per unit of annualized credit growth above the threshold. */
+  sectorStressCreditWeight: number;
+  /** Annualized credit-growth level above which it contributes to sector stress. */
+  sectorStressCreditThreshold: number;
+  /** Tier stress per unit rise in debt-service ratio above its steady state. */
+  tierStressDebtServiceWeight: number;
+  /** Tier stress per unit rise in default rate above baseline. */
+  tierStressDefaultWeight: number;
+  /** Tier stress per unit fall in real consumption below its run-start level. */
+  tierStressConsumptionWeight: number;
 }
 
 export const DEFAULT_CONFIG: SimConfig = {
   isLagQuarters: 2,
-  isPersistence: 0.85,
-  isRateSensitivity: 0.3,
   isLongRateWeight: 0.6,
   isDiscountSpreadSensitivity: 0.15,
   defaultDiscountSpread: 0.005,
@@ -268,10 +294,9 @@ export const DEFAULT_CONFIG: SimConfig = {
 
   pcExpectationsBase: 0.3,
   pcExpectationsCredibilityWeight: 0.4,
-  pcSlope: 0.15,
 
   okunCoef: 0.4,
-  unemploymentAdjustSpeed: 0.30, // ≈1.5q half-life of labour-hoarding lag
+  unemploymentAdjustSpeed: 0.30, // ~2q half-life of labour-hoarding lag
   unemploymentFrictionalFloor: 0.02, // 2% — invisible above ~2.5%, asymptote below
   unemploymentFloorScale: 0.002, // 20 bp transition width
 
@@ -294,11 +319,10 @@ export const DEFAULT_CONFIG: SimConfig = {
   gdpNoiseSigma: 0.005,
   unemploymentNoiseSigma: 0.001,
 
-  termPremiumBaseline: 0.005, // 50 bp at 10y
-  termPremiumPerYear: 0.0008, // 8 bp per year
+  termPremiumPerYear: 0.0008, // 8 bp per year (⇒ ~80 bp baseline at 10y)
   cbBalanceSheetNeutral: 100,
   qeTermPremiumElasticity: 0.000005, // ~50 bp 10y compression at 100 units excess
-  tpShockPersistence: 0.85, // AR(1) — noise persists for ~6q half-life
+  tpShockPersistence: 0.85, // AR(1) — ~4q half-life (ln0.5/ln0.85)
   tpShockSigma: 0.0008, // ~8 bp/q innovations on 10y
   levelShockPersistence: 0.70, // less persistent — money-market noise mean-reverts faster
   levelShockSigma: 0.0003, // ~3 bp/q parallel shift
@@ -347,6 +371,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   peerReversalThresholdMultiplier: 3.0,
 
   tierDebtServiceSensitivity: 0.6,
+  tierSavingsIncomeSensitivity: 1.0,
   tierDefaultStress: 0.4,
   tierDefaultRecessionSensitivity: 1.0,
   tierDefaultMinRatio: 0.2,
@@ -375,4 +400,14 @@ export const DEFAULT_CONFIG: SimConfig = {
   financialStressToSpread: 0.005, // stress=1.0 ⇒ +50 bp on effective real rate
   guidanceSupersedeStressPulse: 0.20,
   guidanceMissStressPulse: 0.30,
+  guidanceMissFullScaleBand: 0.01, // 100 bp
+
+  structuralCreditTrendAnnual: 0.02, // tracks potentialGrowthAnnual ⇒ stationary leverage
+  sectorStressGapWeight: 12,
+  sectorStressLeverageWeight: 3,
+  sectorStressCreditWeight: 4,
+  sectorStressCreditThreshold: 0.05,
+  tierStressDebtServiceWeight: 80,
+  tierStressDefaultWeight: 40,
+  tierStressConsumptionWeight: 5,
 };
