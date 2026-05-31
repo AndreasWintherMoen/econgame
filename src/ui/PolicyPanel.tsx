@@ -268,6 +268,7 @@ export function PolicyPanel() {
       <div style={SECTION}>
         <FxInterventionSection
           fxIndex={cur.fxIndex}
+          reserves={cur.fxReserves}
           pendingIntervention={pending.fxIntervention}
           onChange={(v) => patchPending({ fxIntervention: v })}
         />
@@ -318,10 +319,12 @@ function clamp(v: number, min: number, max: number): number {
 
 function FxInterventionSection({
   fxIndex,
+  reserves,
   pendingIntervention,
   onChange,
 }: {
   fxIndex: number;
+  reserves: number;
   pendingIntervention: number;
   onChange: (v: number) => void;
 }) {
@@ -330,16 +333,18 @@ function FxInterventionSection({
       <div style={HEADER_ROW}>
         <h3 style={TITLE}>FX Intervention</h3>
         <span style={CURRENT}>
-          home FX index {fxIndex.toFixed(3)} · pending{" "}
+          home FX index {fxIndex.toFixed(3)} · reserves {reserves.toFixed(1)} ·
+          pending{" "}
           {pendingIntervention === 0
-            ? "no change"
-            : `${pendingIntervention > 0 ? "+" : ""}${pendingIntervention.toFixed(1)}`}
+            ? "none"
+            : `${pendingIntervention > 0 ? "+" : ""}${pendingIntervention.toFixed(1)}/q`}
         </span>
       </div>
       <div style={HINT}>
-        Buy or sell home currency in the FX market. Positive = sell home
-        (depreciates the trade-weighted FX index — supports exports). Negative
-        = buy home (appreciates). Effect applies once when you advance.
+        A standing FX order, held every quarter until you change it. Positive =
+        sell home (depreciates the trade-weighted FX index — supports exports —
+        and builds reserves). Negative = buy home (appreciates) — this spends
+        reserves, and when they hit 0 the defense can no longer be sustained.
       </div>
       <div style={ROW}>
         <button
@@ -604,42 +609,56 @@ type PathSeries = {
 
 /** The chart series, as EXPECTED POLICY RATES (not yields — no term premium),
  * sampled monthly out to 5y so the step path reads as a staircase and the reverting
- * market line draws smoothly. `editorState` (the pending schedule) adds the dashed
- * "predicted" line and is what "your path" traces while editing. */
+ * market line draws smoothly. `yourPathState` traces the green plan line (its
+ * policyRate baseline can fold in a move due this quarter); `marketState` drives the
+ * blue market line off the real rate; `predictedState` (when editing) adds the dashed
+ * "predicted" line. */
 function ratePathSeries(
-  applied: MacroState,
-  editorState: MacroState | null,
+  marketState: MacroState,
+  yourPathState: MacroState,
+  predictedState: MacroState | null,
 ): PathSeries[] {
   const months: number[] = [];
   for (let m = 1; m <= PATH_CHART_MONTHS; m++) months.push(m);
-  const yourPath = editorState ?? applied;
   const series: PathSeries[] = [
     {
       name: "your path",
-      data: months.map((m) => [m / 12, pathLevelAt(yourPath, m) * 100] as const),
+      data: months.map((m) => [m / 12, pathLevelAt(yourPathState, m) * 100] as const),
       color: "#7ee787",
     },
     {
       name: "market expects",
       data: months.map(
         (m) =>
-          [m / 12, expectedAvgShortRate(applied, m, DEFAULT_CONFIG) * 100] as const,
+          [m / 12, expectedAvgShortRate(marketState, m, DEFAULT_CONFIG) * 100] as const,
       ),
       color: "#4ea1ff",
     },
   ];
-  if (editorState) {
+  if (predictedState) {
     series.push({
       name: "predicted",
       data: months.map(
         (m) =>
-          [m / 12, expectedAvgShortRate(editorState, m, DEFAULT_CONFIG) * 100] as const,
+          [m / 12, expectedAvgShortRate(predictedState, m, DEFAULT_CONFIG) * 100] as const,
       ),
       color: "#ffb84d",
       dashed: true,
     });
   }
   return series;
+}
+
+/** The move from the standing path scheduled to LAND in the current quarter (0 quarters
+ * ahead), if any — this quarter's planned policy-rate move, which the player makes via
+ * the FFR control. Returned for the Q1 assessment reminder (the locked panel surfaces
+ * the same thing). */
+function dueThisQuarter(state: MacroState): RatePathAdjustment | null {
+  const publishQ = quarterFromWeek(state.guidance.publishedAtWeek);
+  const curQ = quarterFromWeek(state.week);
+  return (
+    state.guidance.adjustments.find((a) => publishQ + a.atQuarter === curQ) ?? null
+  );
 }
 
 function RatePathEditor({
@@ -679,14 +698,25 @@ function RatePathAssessment({
   // silently wiping them. Empty on the first year (no path yet).
   const carriedForward = carryForwardAdjustments(state.guidance, state.week);
   const adjustments = pendingRevision?.adjustments ?? carriedForward;
+  // A move your standing path scheduled to land THIS quarter isn't part of the
+  // future schedule (you make it now, via the FFR), but it still counts toward the
+  // plan — fold it into the baseline so the rungs below and the chart reach the
+  // level you actually planned, and remind you to make it.
+  const dueMove = dueThisQuarter(state);
+  const baseRate = state.policyRate + (dueMove?.delta ?? 0);
   const editorState: MacroState = {
     ...state,
+    policyRate: baseRate,
     guidance: {
       publishedAtWeek: state.week,
       adjustments,
       revisionCount: state.guidance.revisionCount,
     },
   };
+  // Cumulative policy-rate level each future move lands at, continuing from the
+  // post-due-move baseline (rows are kept sorted by quarter).
+  let lvl = baseRate;
+  const levels = adjustments.map((a) => (lvl += a.delta));
 
   const sortAsc = (xs: RatePathAdjustment[]) =>
     [...xs].sort((a, b) => a.atQuarter - b.atQuarter);
@@ -751,16 +781,40 @@ function RatePathAssessment({
       </div>
 
       <div style={{ flex: "1 1 0", minWidth: 0 }}>
+        {dueMove && (
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 2,
+              padding: "6px 8px",
+              marginBottom: 8,
+              borderRadius: 4,
+              background: "rgba(255, 217, 160, 0.12)",
+              borderLeft: "3px solid #ffd9a0",
+            }}
+          >
+            <span style={{ fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
+              Due this quarter: {fmtBp(dueMove.delta)} → {fmtPct(baseRate)}
+            </span>
+            <span style={{ fontSize: 11, color: "var(--text-dim)" }}>
+              your path calls for this now — set the Federal Funds Rate above to
+              follow it
+            </span>
+          </div>
+        )}
         {!queued && carriedForward.length > 0 && (
           <div style={{ ...HINT, color: "#ffd9a0" }}>
-            Carried over from your last assessment — review and keep, or revise.
+            {dueMove ? "Then, later this year:" : "Carried over from your last assessment — review and keep, or revise."}
           </div>
         )}
         {adjustments.length === 0 ? (
           <div style={HINT}>
             {queued
-              ? "Holding — no scheduled moves this year."
-              : "No scheduled moves. Add an adjustment to forecast a hike or cut, or confirm to hold."}
+              ? "Holding — no further moves scheduled."
+              : dueMove
+                ? "No further moves scheduled. Add one, or confirm to hold after this quarter's move."
+                : "No scheduled moves. Add an adjustment to forecast a hike or cut, or confirm to hold."}
           </div>
         ) : (
           adjustments.map((a, i) => (
@@ -768,6 +822,7 @@ function RatePathAssessment({
               key={`${a.atQuarter}-${i}`}
               adj={a}
               week={state.week}
+              level={levels[i]!}
               onChange={(c) => update(i, c)}
               onDelete={() => remove(i)}
             />
@@ -783,7 +838,7 @@ function RatePathAssessment({
           xFormatter={(v) => `${v}y`}
           yFormatter={(v) => `${v.toFixed(2)}%`}
           height={210}
-          series={ratePathSeries(state, queued ? editorState : null)}
+          series={ratePathSeries(state, editorState, queued ? editorState : null)}
         />
       </div>
     </div>
@@ -793,11 +848,14 @@ function RatePathAssessment({
 function AdjustmentRow({
   adj,
   week,
+  level,
   onChange,
   onDelete,
 }: {
   adj: RatePathAdjustment;
   week: number;
+  /** Cumulative policy-rate level this move lands at. */
+  level: number;
   onChange: (changes: Partial<RatePathAdjustment>) => void;
   onDelete: () => void;
 }) {
@@ -838,6 +896,16 @@ function AdjustmentRow({
       >
         +25bp
       </button>
+      <span
+        style={{
+          width: 56,
+          textAlign: "right",
+          color: "var(--text-dim)",
+          fontVariantNumeric: "tabular-nums",
+        }}
+      >
+        → {fmtPct(level)}
+      </span>
       <button
         type="button"
         style={{ ...BTN, color: "var(--text-dim)" }}
@@ -948,7 +1016,16 @@ function RatePathLocked({ state }: { state: MacroState }) {
           xFormatter={(v) => `${v}y`}
           yFormatter={(v) => `${v.toFixed(2)}%`}
           height={180}
-          series={ratePathSeries(state, null)}
+          series={ratePathSeries(
+            state,
+            // Fold this quarter's due move into the green-line baseline so it reaches
+            // the same level as the list above (pathLevelAt only counts future moves).
+            {
+              ...state,
+              policyRate: state.policyRate + (dueThisQuarter(state)?.delta ?? 0),
+            },
+            null,
+          )}
         />
       </div>
     </div>
