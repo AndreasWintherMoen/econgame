@@ -1,4 +1,3 @@
-import { COUNTRY_ARCHETYPES } from "./archetypes";
 import type { SimConfig } from "./config";
 import { sampleNormal } from "./normal";
 import type { RNG } from "./rng";
@@ -196,7 +195,6 @@ export function generatePeers(rng: RNG, config: SimConfig): PeerCountry[] {
   const archetypeIds = Object.keys(ARCHETYPE_PROFILES);
   return archetypeIds.map((archetypeId, i) => {
     const profile = ARCHETYPE_PROFILES[archetypeId]!;
-    const arch = COUNTRY_ARCHETYPES[archetypeId];
     const name = PEER_NAME_BY_ARCHETYPE[archetypeId] ?? archetypeId;
 
     const initialGap = sampleNormal(rng, 0, config.peerInitGapSigma);
@@ -218,7 +216,7 @@ export function generatePeers(rng: RNG, config: SimConfig): PeerCountry[] {
     return {
       id: `peer-${i + 1}`,
       name,
-      archetypeId: arch?.id ?? archetypeId,
+      archetypeId,
       outputGap: initialGap,
       inflation,
       inflationExpected: profile.inflationTarget,

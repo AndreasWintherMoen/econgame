@@ -7,9 +7,10 @@
 // They deliberately do NOT touch model-dynamics knobs (persistence, pcSlope,
 // rateSensitivity) — those are physics, not country structure.
 //
-// Currently unused by the running simulation; reserved for Phase 6
-// (multi-country world) where each peer country will draw a sector
-// composition from one of these archetypes.
+// This sector-composition data is NOT yet consumed by the running simulation;
+// it is reserved for the planned peer rework (each peer will draw a sector
+// composition from one of these archetypes). Peer dynamics today come entirely
+// from ARCHETYPE_PROFILES in ./peers.ts.
 //
 // All weight vectors sum to 1.0 (asserted at module load below).
 

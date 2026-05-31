@@ -139,3 +139,17 @@ export function latestRelease(run: RunState): PublishedStats | undefined {
 }
 
 export const STANDARD_TENORS_MONTHS = [3, 12, 24, 60, 120, 360] as const;
+
+/** The short and long tenors the UI reads off the curve, typed as members of
+ * STANDARD_TENORS_MONTHS so dropping/renaming a tenor surfaces at compile time
+ * instead of silently degrading a chart to a `?? policyRate` fallback. */
+export const SHORT_TENOR_MONTHS: (typeof STANDARD_TENORS_MONTHS)[number] = 3;
+export const LONG_TENOR_MONTHS: (typeof STANDARD_TENORS_MONTHS)[number] = 120;
+
+/** Rate at a given tenor on a priced curve, or undefined if that tenor is absent. */
+export function yieldAt(
+  curve: readonly YieldPoint[],
+  months: number,
+): number | undefined {
+  return curve.find((p) => p.months === months)?.rate;
+}

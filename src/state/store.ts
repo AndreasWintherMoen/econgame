@@ -43,16 +43,13 @@ export const TIME_RANGE_WEEKS: Readonly<Record<TimeRange, number>> = {
   max: Number.POSITIVE_INFINITY,
 };
 
-export interface PendingDecisions {
-  policyRate: number;
-  discountRate: number;
-  reserveRatio: number;
-  qeQuarterly: number;
+/** The player's in-progress decisions. Derived from the sim's Decisions type so
+ * adding a lever to Decisions forces it to appear here (and in the bridge) too —
+ * only the guidance shape differs (the UI tracks just target+horizon; the sim's
+ * announcedAtWeek/evaluated are filled in by buildDecisionsFromPending). */
+export type PendingDecisions = Omit<Decisions, "guidance"> & {
   guidance: { targetRate: number; horizonQuarters: number } | null;
-  housingLtvCap: number;
-  capitalRatioMin: number;
-  fxIntervention: number;
-}
+};
 
 interface SetupDefaults {
   countryName: string;
@@ -168,7 +165,13 @@ function findPriorQuarterBoundary(
 }
 
 /** Advance the run by a single weekly tick. Decisions are held constant; the
- * step function only emits decision-change events on the quarter boundary. */
+ * step function only emits decision-change events on the quarter boundary.
+ *
+ * NOTE: `run.rng` is shared mutable state — every intermediate per-tick snapshot
+ * returned here aliases the same PRNG instance, whose serialized state reflects
+ * only the LATEST draw. Only the final post-finalizeQuarter run may be persisted;
+ * persisting an intermediate snapshot would capture an rng state inconsistent
+ * with that snapshot's history and break reload determinism. */
 function tickWeek(
   run: RunState,
   decisions: Decisions,

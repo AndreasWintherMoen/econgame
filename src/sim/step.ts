@@ -314,6 +314,11 @@ export function step(
     config.pcExpectationsCredibilityWeight * prev.credibility;
   const alphaPi = partialAlphaWeekly(alphaPiQuarterly);
 
+  // Per-week potential-output growth — used by the sector leverage trend, the
+  // household income/consumption trend, and potential GDP below. Computed once
+  // (/4 converts annual → per-quarter; ×DT → per-week).
+  const trendWeekly = (config.potentialGrowthAnnual / 4) * DT;
+
   const newSectors: SectorState[] = DEFAULT_SECTOR_PARAMS.map((p, i) => {
     const prevSector = prev.sectors[i] ?? {
       id: p.id,
@@ -352,13 +357,16 @@ export function step(
       (evSectorShock?.supply ?? 0);
 
     const macropruModifier = macroprudentialModifier(p, decisions, config, mods);
-    // Per-week credit growth: rate-driven flow + structural trend (~0.5%/q).
+    // Per-week credit growth: rate-driven flow + structural trend. The trend
+    // tracks potential growth (structuralCreditTrendAnnual defaults to
+    // potentialGrowthAnnual) so sector leverage is stationary in steady state.
     const baseCreditGrowth =
-      (p.creditElasticityToRate * (-laggedRealRateGap) + 0.005) * DT;
+      (p.creditElasticityToRate * (-laggedRealRateGap) +
+        config.structuralCreditTrendAnnual / 4) *
+      DT;
     const creditGrowth =
       baseCreditGrowth * macropruModifier * evHome.creditGrowthMultiplier;
 
-    const trendWeekly = (config.potentialGrowthAnnual / 4) * DT;
     const rawLeverage = prevSector.leverage * (1 + creditGrowth - trendWeekly);
     // Hard floor near 0 (a true non-negativity invariant), but a one-sided SOFT
     // ceiling at 15 so sustained easy money approaches the cap smoothly instead
@@ -373,9 +381,10 @@ export function step(
     // creditGrowth is per-week → annualise by × 52.
     const annualizedCG = creditGrowth * 52;
     const stress =
-      Math.max(0, -clampedGap) * 12 +
-      Math.max(0, dLeverage) * 3 +
-      Math.max(0, annualizedCG - 0.05) * 4;
+      Math.max(0, -clampedGap) * config.sectorStressGapWeight +
+      Math.max(0, dLeverage) * config.sectorStressLeverageWeight +
+      Math.max(0, annualizedCG - config.sectorStressCreditThreshold) *
+        config.sectorStressCreditWeight;
 
     return {
       id: p.id,
@@ -392,7 +401,6 @@ export function step(
     const w = DEFAULT_SECTOR_PARAMS[i]!.outputWeight;
     return acc + w * s.outputGap;
   }, 0);
-  const trendWeekly = (config.potentialGrowthAnnual / 4) * DT;
   const provisionalGap = softClamp(
     sectoralGap + trade.netExportsContribution,
     0.20,
@@ -526,7 +534,7 @@ export function step(
           text: `Guidance hit: ${fmtPct(guidance.targetRate)} target, ${fmtPct(policyRate)} actual. Credibility +${(bonus * 100).toFixed(0)} pp.`,
         });
       } else {
-        const scale = Math.min(1, dev / 0.01);
+        const scale = Math.min(1, dev / config.guidanceMissFullScaleBand);
         const penalty =
           config.guidanceMissPenalty * scale * mods.guidanceMissPenaltyMultiplier;
         credibility = Math.max(0, credibility - penalty);
@@ -548,8 +556,7 @@ export function step(
   }
 
   // 10. Other macro updates — potential GDP grows weekly at the dt-scaled rate.
-  const potentialGDP =
-    prev.potentialGDP * (1 + (config.potentialGrowthAnnual / 4) * DT);
+  const potentialGDP = prev.potentialGDP * (1 + trendWeekly);
   const realGDP = potentialGDP * (1 + outputGap);
   // Unemployment partially adjusts toward its Okun-implied target each tick,
   // so it lags output (labour hoarding in downturns, jobless recoveries). The

@@ -47,7 +47,7 @@ export interface SectorParams {
 /**
  * Default 10-sector parameterisation. Calibrated so:
  *  - outputWeight, cpiWeight, initialEmploymentShare each sum to 1.
- *  - sum(outputWeight × rateSensitivity) ≈ 0.30 (matches existing aggregate β_IS).
+ *  - sum(outputWeight × rateSensitivity) ≈ 0.30 (the intended aggregate IS β).
  *  - housing & durable manufacturing are most rate-sensitive; healthcare and
  *    government are least.
  */

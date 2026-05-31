@@ -1,7 +1,5 @@
 export interface SimConfig {
   isLagQuarters: number;
-  isPersistence: number;
-  isRateSensitivity: number;
   /** Weight of long real rate in the IS transmission rate (rest is short). */
   isLongRateWeight: number;
   /** Effect of (discount − policy − defaultDiscountSpread) on transmission. */
@@ -14,7 +12,6 @@ export interface SimConfig {
 
   pcExpectationsBase: number;
   pcExpectationsCredibilityWeight: number;
-  pcSlope: number;
 
   okunCoef: number;
   /** Per-quarter speed at which unemployment partially adjusts toward its
@@ -59,8 +56,7 @@ export interface SimConfig {
   unemploymentNoiseSigma: number;
 
   /** Term-premium model. */
-  termPremiumBaseline: number; // 10y baseline term premium
-  termPremiumPerYear: number; // additional premium per year of tenor
+  termPremiumPerYear: number; // premium per year of tenor (10y baseline ≈ 80 bp)
   cbBalanceSheetNeutral: number; // baseline (level)
   qeTermPremiumElasticity: number; // bp compression per unit excess balance sheet
   /** AR(1) persistence for the slope (term-premium) shock. */
@@ -259,12 +255,33 @@ export interface SimConfig {
   /** Max stress pulse on a guidance miss (scaled by miss size, same scale used
    * for the credibility penalty: full at ≥100 bp miss, linear below). */
   guidanceMissStressPulse: number;
+  /** Miss size (annualized rate fraction) at which the guidance-miss credibility
+   * penalty and stress pulse hit full strength; linearly scaled below. */
+  guidanceMissFullScaleBand: number;
+
+  // --- Stress composition (weights that build the sector/tier stress indices
+  // fed into the aggregate financialStress) ---
+  /** Annual structural credit-growth trend (financial deepening). Defaults to
+   * potentialGrowthAnnual so sector leverage is stationary in steady state. */
+  structuralCreditTrendAnnual: number;
+  /** Sector stress per unit of negative output gap. */
+  sectorStressGapWeight: number;
+  /** Sector stress per unit of positive leverage build (deviation from baseline). */
+  sectorStressLeverageWeight: number;
+  /** Sector stress per unit of annualized credit growth above the threshold. */
+  sectorStressCreditWeight: number;
+  /** Annualized credit-growth level above which it contributes to sector stress. */
+  sectorStressCreditThreshold: number;
+  /** Tier stress per unit rise in debt-service ratio above its steady state. */
+  tierStressDebtServiceWeight: number;
+  /** Tier stress per unit rise in default rate above baseline. */
+  tierStressDefaultWeight: number;
+  /** Tier stress per unit fall in real consumption below its run-start level. */
+  tierStressConsumptionWeight: number;
 }
 
 export const DEFAULT_CONFIG: SimConfig = {
   isLagQuarters: 2,
-  isPersistence: 0.85,
-  isRateSensitivity: 0.3,
   isLongRateWeight: 0.6,
   isDiscountSpreadSensitivity: 0.15,
   defaultDiscountSpread: 0.005,
@@ -273,7 +290,6 @@ export const DEFAULT_CONFIG: SimConfig = {
 
   pcExpectationsBase: 0.3,
   pcExpectationsCredibilityWeight: 0.4,
-  pcSlope: 0.15,
 
   okunCoef: 0.4,
   unemploymentAdjustSpeed: 0.30, // ≈1.5q half-life of labour-hoarding lag
@@ -299,8 +315,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   gdpNoiseSigma: 0.005,
   unemploymentNoiseSigma: 0.001,
 
-  termPremiumBaseline: 0.005, // 50 bp at 10y
-  termPremiumPerYear: 0.0008, // 8 bp per year
+  termPremiumPerYear: 0.0008, // 8 bp per year (⇒ ~80 bp baseline at 10y)
   cbBalanceSheetNeutral: 100,
   qeTermPremiumElasticity: 0.000005, // ~50 bp 10y compression at 100 units excess
   tpShockPersistence: 0.85, // AR(1) — noise persists for ~6q half-life
@@ -381,4 +396,14 @@ export const DEFAULT_CONFIG: SimConfig = {
   financialStressToSpread: 0.005, // stress=1.0 ⇒ +50 bp on effective real rate
   guidanceSupersedeStressPulse: 0.20,
   guidanceMissStressPulse: 0.30,
+  guidanceMissFullScaleBand: 0.01, // 100 bp
+
+  structuralCreditTrendAnnual: 0.02, // tracks potentialGrowthAnnual ⇒ stationary leverage
+  sectorStressGapWeight: 12,
+  sectorStressLeverageWeight: 3,
+  sectorStressCreditWeight: 4,
+  sectorStressCreditThreshold: 0.05,
+  tierStressDebtServiceWeight: 80,
+  tierStressDefaultWeight: 40,
+  tierStressConsumptionWeight: 5,
 };

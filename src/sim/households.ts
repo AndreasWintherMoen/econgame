@@ -243,9 +243,11 @@ export function stepTiers(
     // Composite stress: same shape the UI used to compute, now stored.
     // Real consumption change vs run start = consumptionIndex - 1 (initial = 1.0).
     const stress =
-      Math.max(0, debtServiceRatio - initialDebtServiceRatio) * 80 +
-      Math.max(0, defaultRate - params.initialDefaultRate) * 40 +
-      Math.max(0, 1 - consumptionIndex) * 5;
+      Math.max(0, debtServiceRatio - initialDebtServiceRatio) *
+        config.tierStressDebtServiceWeight +
+      Math.max(0, defaultRate - params.initialDefaultRate) *
+        config.tierStressDefaultWeight +
+      Math.max(0, 1 - consumptionIndex) * config.tierStressConsumptionWeight;
 
     return {
       id: tier.id,

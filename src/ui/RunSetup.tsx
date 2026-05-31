@@ -120,6 +120,9 @@ export function RunSetup() {
   };
 
   const randomizeTraits = () => {
+    // UI-ONLY entropy: this re-rolls the trait *picker* before a run starts so
+    // each click differs. It is NOT part of the deterministic sim — the run is
+    // seeded separately from the seed field. Do not lift this into run creation.
     const rng = mulberry32(Date.now() & 0xffffffff);
     setTraits(rollTraits(rng, TRAIT_COUNT));
   };

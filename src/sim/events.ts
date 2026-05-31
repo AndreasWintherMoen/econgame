@@ -1025,7 +1025,11 @@ export function aggregatePeerEffects(
         acc.triggerInflationShock += t.inflationShock * sev;
     }
 
-    if (tier.peerPerQuarter) {
+    // Guard duration > 0 so a freshly-fired one-shot (durationWeeks === 0) event
+    // contributes no per-quarter flow on its trigger week, mirroring the home
+    // side (which excludes a 0-duration newEvent from its per-week loop). The
+    // peerTrigger above still fires once via startWeek === currentWeek.
+    if (tier.peerPerQuarter && ev.durationWeeks > 0) {
       const p = tier.peerPerQuarter;
       if (p.outputGapShock !== undefined)
         acc.perQuarterOutputGapShock += p.outputGapShock * DT * sev;
