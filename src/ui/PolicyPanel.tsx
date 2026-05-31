@@ -197,6 +197,9 @@ export function PolicyPanel() {
 
   if (!run) return null;
   const cur = currentMacro(run);
+  // The rate path is revisable only in Q1; the rest of the year it's a read-only,
+  // visibly-inert card (see the locked styling below).
+  const ratePathLocked = quarterFromWeek(cur.week) % QUARTERS_PER_YEAR !== 0;
 
   const setPolicy = (v: number) => patchPending({ policyRate: clamp(v, 0, 0.25) });
   const setDiscount = (v: number) =>
@@ -280,7 +283,20 @@ export function PolicyPanel() {
       <div
         ref={ratePathRef}
         className={flashing ? "rate-path-flash" : undefined}
-        style={{ ...SECTION, gridColumn: "1 / -1" }}
+        style={{
+          ...SECTION,
+          gridColumn: "1 / -1",
+          // Locked (Q2–Q4): dim + desaturate the whole card and disable pointer
+          // interaction so it reads as plainly inert, not just unchanged.
+          ...(ratePathLocked
+            ? {
+                opacity: 0.5,
+                filter: "grayscale(0.9)",
+                background: "var(--bg)",
+                pointerEvents: "none" as const,
+              }
+            : null),
+        }}
       >
         <RatePathEditor
           state={cur}
@@ -288,8 +304,6 @@ export function PolicyPanel() {
           onPatch={(rev) => patchPending({ guidance: rev })}
         />
       </div>
-      {/* Placeholder for a future full-width guidance card (press conference, etc.). */}
-      <div style={{ ...SECTION, gridColumn: "1 / -1", minHeight: 80 }} />
     </div>
   );
 }
@@ -829,7 +843,7 @@ function RatePathLocked({ state }: { state: MacroState }) {
       <div style={{ flex: "0 0 240px", minWidth: 0 }}>
         <div style={HEADER_ROW}>
           <h3 style={TITLE}>Rate Path</h3>
-          <span style={CURRENT}>locked</span>
+          <span style={{ ...CURRENT, fontWeight: 600 }}>🔒 locked</span>
         </div>
         <div style={HINT}>
           Your published rate path is locked until next year's assessment (
