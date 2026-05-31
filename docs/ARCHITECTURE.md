@@ -207,14 +207,17 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
 
 ## Known weak spots & intended reworks
 
-- **Systematic recessionary/deflationary bias (diagnosed, fix planned).** The economy drifts
-  into recession on its own — even under an active Taylor rule the mean output gap is
-  meaningfully negative and inflation runs below target. Three independent root causes (a
-  term-premium/neutral-rate inconsistency, a net-contractionary event catalog, and one-sided
-  stress/expectations feedback), compounded by the IS curve having no error-correction to
-  potential. This is the top realism issue. Full diagnosis in `docs/audit-2026-05.md` (Part 1)
-  and a step-by-step fix in **`docs/recessionary-bias-plan.md`** — read that before touching
-  the IS/stress/expectations machinery or the neutral-rate definition.
+- **Recessionary-bias realism refinements (diagnosed, fix planned).** *Under active play the
+  economy is stable at potential* — this is NOT an engine-wide doom loop (an earlier draft
+  overstated it). Two genuine refinements: (1) the rate *labeled* "neutral" is mildly tight
+  because the IS curve uses a blended (term-premium-bearing) real rate while neutrality is judged
+  against a short-rate r\*; (2) the model lacks the non-monetary cushions (automatic fiscal
+  stabilizers, etc.) that floor real downturns and absorb tiny standing nudges — so a *passive*
+  economy over-falls and small biases accumulate. **Kept by design:** the net-negative event
+  catalog and the passivity deflation-spiral (a fixed rate *should* be unstable — Taylor
+  principle). The warmup auto-pilot inherits (1)+(2) and can hand a soft start. Read
+  **`docs/recessionary-bias-plan.md`** (and `docs/audit-2026-05.md` Part 1) before touching the
+  IS/stress/expectations machinery, the neutral-rate definition, or the warmup.
 - **Foreign nations rework (wanted).** The peers are the known weak point. The intent is to
   give each peer a **full simulation with parity to the home country** — real sectors,
   households, markets, the works — instead of today's mean-field stub, so their histories
