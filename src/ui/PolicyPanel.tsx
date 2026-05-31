@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { LineChart } from "../charts/LineChart";
 import { DEFAULT_CONFIG } from "../sim/config";
 import { expectedAvgShortRate, pathLevelAt } from "../sim/markets";
@@ -170,6 +171,30 @@ export function PolicyPanel() {
   const run = useGameStore((s) => s.run);
   const pending = useGameStore((s) => s.pending);
   const patchPending = useGameStore((s) => s.patchPending);
+  const ratePathPrompt = useGameStore((s) => s.ratePathPrompt);
+  const clearRatePathPrompt = useGameStore((s) => s.clearRatePathPrompt);
+  const ratePathRef = useRef<HTMLDivElement>(null);
+  const [flashKey, setFlashKey] = useState(0);
+  const [flashing, setFlashing] = useState(false);
+
+  // Consume a prompt (player tried to advance in Q1 without assessing): scroll the
+  // Rate Path into view, bump the flash key, and clear the store signal. No flash
+  // timeout here, so the clear can't race the animation.
+  useEffect(() => {
+    if (ratePathPrompt === 0) return;
+    ratePathRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    setFlashKey((k) => k + 1);
+    clearRatePathPrompt();
+  }, [ratePathPrompt, clearRatePathPrompt]);
+
+  // Drive the one-shot highlight off flashKey, independent of the prompt lifecycle.
+  useEffect(() => {
+    if (flashKey === 0) return;
+    setFlashing(true);
+    const t = window.setTimeout(() => setFlashing(false), 1600);
+    return () => window.clearTimeout(t);
+  }, [flashKey]);
+
   if (!run) return null;
   const cur = currentMacro(run);
 
@@ -252,7 +277,11 @@ export function PolicyPanel() {
         />
       </div>
 
-      <div style={{ ...SECTION, gridColumn: "1 / -1" }}>
+      <div
+        ref={ratePathRef}
+        className={flashing ? "rate-path-flash" : undefined}
+        style={{ ...SECTION, gridColumn: "1 / -1" }}
+      >
         <RatePathEditor
           state={cur}
           pendingRevision={pending.guidance}
@@ -656,14 +685,22 @@ function RatePathAssessment({
       <div style={{ flex: "0 0 220px", minWidth: 0 }}>
         <div style={HEADER_ROW}>
           <h3 style={TITLE}>Rate Path</h3>
-          <span style={CURRENT}>Q1 assessment</span>
+          <span
+            style={{
+              ...CURRENT,
+              color: queued ? "#7ee787" : "#ffd9a0",
+              fontWeight: 600,
+            }}
+          >
+            {queued ? "ready to publish" : "annual assessment due"}
+          </span>
         </div>
         <div style={HINT}>
-          Publish your expected policy-rate moves for the years ahead. Each is a
-          ±move at a chosen quarter; the rate holds between them. The yield curve
-          follows your schedule within its horizon — this is how you move long
-          rates. Deviating from it later costs stress and credibility. Revisable
-          only in Q1.
+          Your once-a-year (Q1) rate-path assessment. Publish your expected
+          policy-rate moves for the years ahead — each is a ±move at a chosen
+          quarter, and the rate holds between them. The yield curve follows your
+          schedule within its horizon, so this is how you move long rates;
+          deviating from it later costs stress and credibility.
         </div>
         <div style={ROW}>
           <button type="button" style={BTN} onClick={addAdjustment}>

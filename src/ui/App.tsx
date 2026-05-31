@@ -1,5 +1,9 @@
 import { useEffect, useState } from "react";
-import { WEEKS_PER_QUARTER } from "../sim/time";
+import {
+  QUARTERS_PER_YEAR,
+  WEEKS_PER_QUARTER,
+  quarterFromWeek,
+} from "../sim/time";
 import { useGameStore } from "../state/store";
 import { ActiveEventsBar } from "./ActiveEventsBar";
 import { ChairmanTab } from "./ChairmanTab";
@@ -61,6 +65,15 @@ const HEADER_BTN_PRIMARY: React.CSSProperties = {
   fontWeight: 600,
 };
 
+// Amber variant for when the annual rate-path assessment is outstanding: pressing
+// it redirects to the Rate Path rather than advancing the quarter.
+const HEADER_BTN_DUE: React.CSSProperties = {
+  ...HEADER_BTN_PRIMARY,
+  background: "#5a3d12",
+  color: "#ffd9a0",
+  border: "1px solid #8a5e1f",
+};
+
 export function App() {
   const bootStatus = useGameStore((s) => s.bootStatus);
   const boot = useGameStore((s) => s.boot);
@@ -70,9 +83,29 @@ export function App() {
   const skipAnimation = useGameStore((s) => s.skipAnimation);
   const animating = useGameStore((s) => s.animating);
   const ticksRemaining = useGameStore((s) => s.ticksRemaining);
+  const promptRatePath = useGameStore((s) => s.promptRatePath);
+  // The annual rate-path assessment is due iff it's Q1 and the player hasn't
+  // queued a revision yet (re-affirming a hold also counts — it sets guidance).
+  const ratePathDue = useGameStore(
+    (s) =>
+      s.run !== null &&
+      quarterFromWeek(s.current()!.week) % QUARTERS_PER_YEAR === 0 &&
+      s.pending.guidance === null,
+  );
 
   const [tab, setTab] = useState<TabId>("policy");
   const [savesOpen, setSavesOpen] = useState(false);
+
+  // Intercept Next Quarter while the annual assessment is outstanding: send the
+  // player to the Policy tab and flash the Rate Path instead of advancing.
+  const handleNextQuarter = () => {
+    if (ratePathDue) {
+      setTab("policy");
+      promptRatePath();
+      return;
+    }
+    nextQuarter();
+  };
 
   useEffect(() => {
     void boot();
@@ -123,11 +156,16 @@ export function App() {
           ) : (
             <button
               type="button"
-              style={HEADER_BTN_PRIMARY}
-              onClick={nextQuarter}
+              style={ratePathDue ? HEADER_BTN_DUE : HEADER_BTN_PRIMARY}
+              onClick={handleNextQuarter}
               disabled={animating}
+              title={
+                ratePathDue
+                  ? "Annual rate-path assessment due — review the Rate Path first"
+                  : undefined
+              }
             >
-              Next Quarter →
+              {ratePathDue ? "Rate path due →" : "Next Quarter →"}
             </button>
           )}
         </div>

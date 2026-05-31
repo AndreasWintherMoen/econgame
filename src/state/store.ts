@@ -112,6 +112,15 @@ interface GameStore {
   /** During animation, run all remaining weekly ticks instantly. */
   skipAnimation: () => void;
 
+  /** Bumped when the player tries to advance in Q1 without having made their
+   * annual rate-path assessment (pending.guidance === null). The Policy tab
+   * watches this to scroll to + flash the Rate Path section. 0 = nothing pending. */
+  ratePathPrompt: number;
+  /** Flag the annual rate-path assessment as due (drives ratePathPrompt). */
+  promptRatePath: () => void;
+  /** Clear the prompt once the Policy tab has reacted to it. */
+  clearRatePathPrompt: () => void;
+
   saveAs: (name: string) => Promise<void>;
   loadFromSlot: (id: string) => Promise<void>;
   removeSavedSlot: (id: string) => Promise<void>;
@@ -412,6 +421,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
   animationToken: 0,
   activeDecisions: null,
   activeQuarterStartWeek: 0,
+
+  ratePathPrompt: 0,
+  promptRatePath: () => set((s) => ({ ratePathPrompt: s.ratePathPrompt + 1 })),
+  clearRatePathPrompt: () => set({ ratePathPrompt: 0 }),
 
   boot: async () => {
     const slot = await readSlot(AUTOSAVE_ID).catch(() => undefined);
