@@ -107,9 +107,10 @@ const ppLine =
 const pctMagnitude = (base: number) => (f: number) =>
   `${Math.abs(base * f * 100).toFixed(0)}%`;
 
-/** "Y×" multiplier text where the deviation from 1 scales by tier. */
+/** "Y×" multiplier text where the deviation from 1 scales by tier. Uses the
+ * same scaleMultiplier the sim uses, so displayed and applied values agree. */
 const xMultiplier = (base: number) => (f: number) => {
-  const effective = 1 + (base - 1) * f;
+  const effective = scaleMultiplier(base, f);
   return `${effective.toFixed(2).replace(/0$/, "").replace(/\.$/, "")}×`;
 };
 
@@ -193,17 +194,13 @@ export const CHAIR_TRAITS: readonly ChairTrait[] = [
     description: [
       { text: "Greenspan-style fog", tone: "neutral" },
       {
-        text: (f) => {
-          const eff = Math.max(0, 1 + (0.3 - 1) * f);
-          return `guidance miss costs ${(eff * 100).toFixed(0)}% of normal`;
-        },
+        text: (f) =>
+          `guidance miss costs ${(scaleMultiplier(0.3, f) * 100).toFixed(0)}% of normal`,
         tone: "positive",
       },
       {
-        text: (f) => {
-          const eff = Math.max(0, 1 + (0.5 - 1) * f);
-          return `markets weight your guidance at ${(eff * 100).toFixed(0)}% of normal`;
-        },
+        text: (f) =>
+          `markets weight your guidance at ${(scaleMultiplier(0.5, f) * 100).toFixed(0)}% of normal`,
         tone: "negative",
       },
     ],
@@ -336,8 +333,12 @@ export function tierStars(tier: Tier): string {
   return "★".repeat(tier) + "☆".repeat(3 - tier);
 }
 
+// Floored at 0: at tier 3 (factor 1.5) a strong reduction multiplier (base <
+// ~0.334, e.g. Cryptic's 0.3) would otherwise go negative and INVERT the effect
+// it scales (a guidance miss would *add* credibility). 0 = "fully neutralised".
+// Single source of truth — the display formatters above call this too.
 function scaleMultiplier(base: number, factor: number): number {
-  return 1 + (base - 1) * factor;
+  return Math.max(0, 1 + (base - 1) * factor);
 }
 
 export function combineModifiers(

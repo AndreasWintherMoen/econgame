@@ -38,7 +38,10 @@ export function expectedAvgShortRate(
   if (!s.guidance || s.guidance.evaluated) {
     baseline = cur;
   } else {
-    const horizonMonths = s.guidance.horizonQuarters * 3;
+    // Guard against a 0-quarter horizon (would divide by zero → NaN poisoning
+    // every yield/IS/equity term). The UI clamps it, but the pure core must not
+    // rely on that for a caller/loaded-save that bypasses the panel.
+    const horizonMonths = Math.max(1, s.guidance.horizonQuarters * 3);
     const target = s.guidance.targetRate;
     let guidedAvg: number;
     if (monthsAhead <= horizonMonths) {

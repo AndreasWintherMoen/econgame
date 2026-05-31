@@ -35,9 +35,16 @@ export function computeChairmanStats(
   history: readonly MacroState[],
   asOfWeek: number,
 ): ChairmanStats {
+  // A replaced chair's successor starts on the same week the predecessor ends,
+  // so the boundary week is attributed to the SUCCESSOR only (half-open tenure
+  // [startWeek, endWeek)). The current chair (endWeek === null) runs inclusively
+  // up to asOfWeek. This keeps each week counted in exactly one tenure.
+  const isCurrent = chairman.endWeek === null;
   const tenureEnd = chairman.endWeek ?? asOfWeek;
-  const tenure = history.filter(
-    (s) => s.week >= chairman.startWeek && s.week <= tenureEnd,
+  const tenure = history.filter((s) =>
+    isCurrent
+      ? s.week >= chairman.startWeek && s.week <= tenureEnd
+      : s.week >= chairman.startWeek && s.week < tenureEnd,
   );
   const n = tenure.length;
   if (n === 0) {

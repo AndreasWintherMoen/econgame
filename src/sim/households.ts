@@ -139,7 +139,7 @@ export interface HouseholdContext {
   housingLeverageDeviation: number;
 }
 
-function computeDebtServiceRatio(
+export function computeDebtServiceRatio(
   dti: number,
   policyRate: number,
   variableRateExposure: number,

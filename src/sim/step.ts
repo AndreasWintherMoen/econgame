@@ -51,10 +51,19 @@ function macroprudentialModifier(
   config: SimConfig,
   mods: ChairModifiers,
 ): number {
-  const capAdj = config.capitalRatioReference / Math.max(1e-6, decisions.capitalRatioMin);
+  // Lower capital-ratio floor ⇒ banks lend more ⇒ capAdj > 1. The raw reciprocal
+  // is unbounded as the floor → 0 (the UI allows 0%), which would explode credit
+  // growth across all sectors. Soft-clamp the deviation from the neutral 1× so an
+  // aggressively low floor SATURATES (to ~4×) instead of blowing up, while the
+  // normal range around the reference is left untouched (linear).
+  const rawCapAdj = config.capitalRatioReference / Math.max(1e-6, decisions.capitalRatioMin);
+  const capAdj = 1 + softClamp(rawCapAdj - 1, 1.5, 3);
   if (!p.housingLtvAffected) return capAdj * mods.creditGrowthMultiplier;
-  const ltvDeviation = decisions.housingLtvCap / Math.max(1e-6, config.housingLtvReference) - 1;
-  const scaledLtv = 1 + ltvDeviation * mods.ltvEffectMultiplier;
+  const ltvDeviation = decisions.housingLtvCap / config.housingLtvReference - 1;
+  // Floor at 0: a strong LTV cut combined with the housingSpecialist trait
+  // (ltvEffectMultiplier up to 2.5) could otherwise drive scaledLtv negative,
+  // perversely flipping a credit *contraction* into expansion. 0 = credit frozen.
+  const scaledLtv = Math.max(0, 1 + ltvDeviation * mods.ltvEffectMultiplier);
   return capAdj * scaledLtv * mods.creditGrowthMultiplier;
 }
 

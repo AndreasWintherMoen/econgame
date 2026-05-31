@@ -85,7 +85,10 @@ export function HistoryTab() {
                 const truth = histByReleaseWeek.get(r.releasedAtWeek);
                 return (
                   <tr key={r.releasedAtWeek}>
-                    <td style={TD_LEFT}>{quarterLabel(r.releasedAtWeek)}</td>
+                    {/* Period = the quarter the figures describe (ended at the
+                        release boundary); Released = the boundary itself (start
+                        of the next quarter). No publication lag is modeled. */}
+                    <td style={TD_LEFT}>{quarterLabel(r.releasedAtWeek - 1)}</td>
                     <td style={TD}>{quarterLabel(r.releasedAtWeek)}</td>
                     <td style={TD}>{pct(r.cpi)}</td>
                     <td style={TD}>{pct(r.unemployment)}</td>
