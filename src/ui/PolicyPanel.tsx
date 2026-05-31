@@ -1,7 +1,12 @@
-import { useGameStore } from "../state/store";
+import { LineChart } from "../charts/LineChart";
+import { DEFAULT_CONFIG } from "../sim/config";
+import { expectedAvgShortRate, pathLevelAt } from "../sim/markets";
+import { QUARTERS_PER_YEAR, WEEKS_PER_QUARTER, quarterFromWeek } from "../sim/time";
+import { quarterLabel, useGameStore } from "../state/store";
 import {
   currentMacro,
   type MacroState,
+  type RatePathAdjustment,
   type RatePathRevision,
 } from "../sim/types";
 
@@ -247,15 +252,15 @@ export function PolicyPanel() {
         />
       </div>
 
-      <div style={SECTION}>
+      <div style={{ ...SECTION, gridColumn: "1 / -1" }}>
         <RatePathEditor
           state={cur}
           pendingRevision={pending.guidance}
           onPatch={(rev) => patchPending({ guidance: rev })}
         />
       </div>
-      {/* Placeholder for a future right-hand guidance card (commitments, etc.). */}
-      <div style={SECTION} />
+      {/* Placeholder for a future full-width guidance card (press conference, etc.). */}
+      <div style={{ ...SECTION, gridColumn: "1 / -1", minHeight: 80 }} />
     </div>
   );
 }
@@ -525,39 +530,287 @@ function OmoSection({
   );
 }
 
-// MVP path editor: numeric steppers for the +1y/+2y/+3y control points + a
-// tenor-axis view of your published path against the current market curve. The
-// curve-follows-path engine reverts the yield curve toward this within its
-// horizon (forward-guidance-redesign.md §4). The forced ANNUAL assessment cadence
-// (you may only revise once a year) is a later stage; for now it's editable each
-// quarter. Surprise→stress (deviating from the path costs credibility) is also later.
-// MVP Stage A stub: read-only schedule summary. The full adjustments editor
-// (3-zone layout + 5y step chart + locked panel) is rebuilt in Stage B.
+// ── Rate Path editor (annual adjustments-schedule assessment) ───────────────────
+const PATH_MAX_HORIZON_Q = 20; // editable / visible window: 5 years
+const PATH_CHART_MONTHS = 60; // 5y chart
+
+const SELECT_STYLE: React.CSSProperties = {
+  background: "#0b0d10",
+  color: "var(--text)",
+  border: "1px solid var(--border)",
+  borderRadius: 4,
+  padding: "4px 6px",
+  fontSize: 12,
+};
+
+function fmtBp(delta: number): string {
+  const v = Math.round(delta * 10_000);
+  return `${v >= 0 ? "+" : "−"}${Math.abs(v)} bp`;
+}
+
+type PathSeries = {
+  name: string;
+  data: ReadonlyArray<readonly [number, number]>;
+  color: string;
+  dashed?: boolean;
+};
+
+/** The chart series, as EXPECTED POLICY RATES (not yields — no term premium),
+ * sampled monthly out to 5y so the step path reads as a staircase and the reverting
+ * market line draws smoothly. `editorState` (the pending schedule) adds the dashed
+ * "predicted" line and is what "your path" traces while editing. */
+function ratePathSeries(
+  applied: MacroState,
+  editorState: MacroState | null,
+): PathSeries[] {
+  const months: number[] = [];
+  for (let m = 1; m <= PATH_CHART_MONTHS; m++) months.push(m);
+  const yourPath = editorState ?? applied;
+  const series: PathSeries[] = [
+    {
+      name: "your path",
+      data: months.map((m) => [m / 12, pathLevelAt(yourPath, m) * 100] as const),
+      color: "#7ee787",
+    },
+    {
+      name: "market expects",
+      data: months.map(
+        (m) =>
+          [m / 12, expectedAvgShortRate(applied, m, DEFAULT_CONFIG) * 100] as const,
+      ),
+      color: "#4ea1ff",
+    },
+  ];
+  if (editorState) {
+    series.push({
+      name: "predicted",
+      data: months.map(
+        (m) =>
+          [m / 12, expectedAvgShortRate(editorState, m, DEFAULT_CONFIG) * 100] as const,
+      ),
+      color: "#ffb84d",
+      dashed: true,
+    });
+  }
+  return series;
+}
+
 function RatePathEditor({
   state,
+  pendingRevision,
+  onPatch,
 }: {
   state: MacroState;
   pendingRevision: RatePathRevision | null;
   onPatch: (rev: RatePathRevision | null) => void;
 }) {
-  const adj = state.guidance.adjustments;
-  const summary =
-    adj.length === 0
-      ? "no scheduled moves (flat hold)"
-      : adj
-          .map(
-            (a) =>
-              `${a.delta >= 0 ? "+" : "−"}${Math.abs(a.delta * 10000).toFixed(0)}bp in ${a.atQuarter}q`,
-          )
-          .join(" · ");
+  const isQ1 = quarterFromWeek(state.week) % QUARTERS_PER_YEAR === 0;
+  return isQ1 ? (
+    <RatePathAssessment
+      state={state}
+      pendingRevision={pendingRevision}
+      onPatch={onPatch}
+    />
+  ) : (
+    <RatePathLocked state={state} />
+  );
+}
+
+function RatePathAssessment({
+  state,
+  pendingRevision,
+  onPatch,
+}: {
+  state: MacroState;
+  pendingRevision: RatePathRevision | null;
+  onPatch: (rev: RatePathRevision | null) => void;
+}) {
+  const queued = pendingRevision !== null;
+  const adjustments = pendingRevision?.adjustments ?? [];
+  const editorState: MacroState = {
+    ...state,
+    guidance: {
+      publishedAtWeek: state.week,
+      adjustments,
+      revisionCount: state.guidance.revisionCount,
+    },
+  };
+
+  const sortAsc = (xs: RatePathAdjustment[]) =>
+    [...xs].sort((a, b) => a.atQuarter - b.atQuarter);
+  const publish = (next: RatePathAdjustment[]) =>
+    onPatch({ adjustments: sortAsc(next) });
+  const addAdjustment = () => {
+    const used = new Set(adjustments.map((a) => a.atQuarter));
+    let q = 1;
+    while (used.has(q) && q < PATH_MAX_HORIZON_Q) q++;
+    publish([...adjustments, { atQuarter: q, delta: 0.0025 }]);
+  };
+  const update = (i: number, changes: Partial<RatePathAdjustment>) =>
+    publish(adjustments.map((a, j) => (j === i ? { ...a, ...changes } : a)));
+  const remove = (i: number) =>
+    onPatch({ adjustments: sortAsc(adjustments.filter((_, j) => j !== i)) });
+
   return (
-    <div>
-      <div style={HEADER_ROW}>
-        <h3 style={TITLE}>Rate Path</h3>
-        <span style={CURRENT}>{summary}</span>
+    <div style={{ display: "flex", gap: 16, alignItems: "stretch", minWidth: 0 }}>
+      <div style={{ flex: "0 0 220px", minWidth: 0 }}>
+        <div style={HEADER_ROW}>
+          <h3 style={TITLE}>Rate Path</h3>
+          <span style={CURRENT}>Q1 assessment</span>
+        </div>
+        <div style={HINT}>
+          Publish your expected policy-rate moves for the years ahead. Each is a
+          ±move at a chosen quarter; the rate holds between them. The yield curve
+          follows your schedule within its horizon — this is how you move long
+          rates. Deviating from it later costs stress and credibility. Revisable
+          only in Q1.
+        </div>
+        <div style={ROW}>
+          <button type="button" style={BTN} onClick={addAdjustment}>
+            + Add adjustment
+          </button>
+          {queued && (
+            <button type="button" style={BTN} onClick={() => onPatch(null)}>
+              reset
+            </button>
+          )}
+        </div>
+        {!queued && (
+          <div style={ROW}>
+            <button
+              type="button"
+              style={BTN}
+              onClick={() => onPatch({ adjustments: [] })}
+            >
+              re-affirm (hold, no moves)
+            </button>
+          </div>
+        )}
       </div>
-      <div style={HINT}>
-        The annual rate-path editor is being rebuilt (adjustments model).
+
+      <div style={{ flex: "1 1 0", minWidth: 0 }}>
+        {adjustments.length === 0 ? (
+          <div style={HINT}>
+            {queued
+              ? "Holding — no scheduled moves this year."
+              : "No scheduled moves yet. Add an adjustment to forecast a hike or cut, or re-affirm to hold."}
+          </div>
+        ) : (
+          adjustments.map((a, i) => (
+            <AdjustmentRow
+              key={`${a.atQuarter}-${i}`}
+              adj={a}
+              week={state.week}
+              onChange={(c) => update(i, c)}
+              onDelete={() => remove(i)}
+            />
+          ))
+        )}
+      </div>
+
+      <div style={{ flex: "1.5 1 0", minWidth: 0, alignSelf: "center" }}>
+        <LineChart
+          yName="%"
+          yScale
+          yMinSpan={0.6}
+          xFormatter={(v) => `${v}y`}
+          yFormatter={(v) => `${v.toFixed(2)}%`}
+          height={210}
+          series={ratePathSeries(state, queued ? editorState : null)}
+        />
+      </div>
+    </div>
+  );
+}
+
+function AdjustmentRow({
+  adj,
+  week,
+  onChange,
+  onDelete,
+}: {
+  adj: RatePathAdjustment;
+  week: number;
+  onChange: (changes: Partial<RatePathAdjustment>) => void;
+  onDelete: () => void;
+}) {
+  return (
+    <div style={{ ...ROW, marginBottom: 6, flexWrap: "nowrap" }}>
+      <select
+        style={SELECT_STYLE}
+        value={adj.atQuarter}
+        onChange={(e) => onChange({ atQuarter: Number(e.target.value) })}
+      >
+        {Array.from({ length: PATH_MAX_HORIZON_Q }, (_, k) => k + 1).map((q) => (
+          <option key={q} value={q}>
+            {quarterLabel(week + q * WEEKS_PER_QUARTER)}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        style={BTN}
+        onClick={() => onChange({ delta: adj.delta - 0.0025 })}
+      >
+        −25bp
+      </button>
+      <span
+        style={{
+          width: 56,
+          textAlign: "center",
+          fontVariantNumeric: "tabular-nums",
+          color: adj.delta >= 0 ? "#7ee787" : "#ff7b72",
+        }}
+      >
+        {fmtBp(adj.delta)}
+      </span>
+      <button
+        type="button"
+        style={BTN}
+        onClick={() => onChange({ delta: adj.delta + 0.0025 })}
+      >
+        +25bp
+      </button>
+      <button
+        type="button"
+        style={{ ...BTN, color: "var(--text-dim)" }}
+        onClick={onDelete}
+        aria-label="delete adjustment"
+      >
+        ✕
+      </button>
+    </div>
+  );
+}
+
+function RatePathLocked({ state }: { state: MacroState }) {
+  const curQ = quarterFromWeek(state.week);
+  const nextQ1Week =
+    (Math.floor(curQ / QUARTERS_PER_YEAR) + 1) * QUARTERS_PER_YEAR * WEEKS_PER_QUARTER;
+  return (
+    <div style={{ display: "flex", gap: 16, alignItems: "stretch", minWidth: 0 }}>
+      <div style={{ flex: "0 0 240px", minWidth: 0 }}>
+        <div style={HEADER_ROW}>
+          <h3 style={TITLE}>Rate Path</h3>
+          <span style={CURRENT}>locked</span>
+        </div>
+        <div style={HINT}>
+          Your published rate path is locked until next year's assessment (
+          {quarterLabel(nextQ1Week)}). Between assessments you live with your
+          forecast — deviating from it with the policy rate costs stress and
+          credibility.
+        </div>
+      </div>
+      <div style={{ flex: "1 1 0", minWidth: 0, alignSelf: "center" }}>
+        <LineChart
+          yName="%"
+          yScale
+          yMinSpan={0.6}
+          xFormatter={(v) => `${v}y`}
+          yFormatter={(v) => `${v.toFixed(2)}%`}
+          height={180}
+          series={ratePathSeries(state, null)}
+        />
       </div>
     </div>
   );

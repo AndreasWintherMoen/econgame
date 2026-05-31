@@ -57,6 +57,11 @@ export interface LineChartProps {
    * zero into view. Useful for level series (e.g. an index) where 0 is far
    * outside the meaningful range. */
   yScale?: boolean;
+  /** Minimum visible span of the primary y-axis (in data units), used only with
+   * `yScale`. Guards against the auto-fit zooming into a microscopic range when
+   * the data is near-flat (e.g. a held rate path drifting a couple bp) and making
+   * that drift read as dramatic. Wider data ranges are unaffected. */
+  yMinSpan?: number;
   /** Secondary (right-hand) y-axis. Its presence — or any series with
    * `secondaryAxis` — enables the dual-axis layout. */
   y2Name?: string;
@@ -91,6 +96,7 @@ export function LineChart({
   syncedX,
   onHoverX,
   yScale,
+  yMinSpan,
   y2Name,
   y2Formatter,
   y2Scale,
@@ -232,10 +238,24 @@ export function LineChart({
     ...syncItems,
   ];
 
+  // Enforce a minimum visible span by widening the auto-fit extent around its
+  // midpoint when the data range is narrower than `yMinSpan` (no effect on wider
+  // ranges). ECharts calls these with the data's own {min,max}.
+  const spanBound = (which: "min" | "max") =>
+    yMinSpan === undefined
+      ? undefined
+      : (e: { min: number; max: number }) => {
+          const mid = (e.min + e.max) / 2;
+          const half = Math.max((e.max - e.min) / 2, yMinSpan / 2);
+          return which === "min" ? mid - half : mid + half;
+        };
+
   const primaryYAxis = {
     type: "value" as const,
     name: yName,
     scale: yScale ?? false,
+    min: spanBound("min"),
+    max: spanBound("max"),
     nameTextStyle: { color: TEXT_DIM },
     axisLine: { lineStyle: { color: BORDER } },
     splitLine: { lineStyle: { color: GRID_LINE } },
