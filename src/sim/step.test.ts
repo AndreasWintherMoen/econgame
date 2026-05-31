@@ -733,3 +733,37 @@ describe("Phase 3 monetary tools", () => {
     expect(s.financialStress).toBeLessThan(0.01);
   });
 });
+
+describe("inflation expectations anchoring (anti-spiral mechanism)", () => {
+  // inflationExpected = credibility·target + (1−credibility)·realized. This is
+  // the pillar that keeps the real-rate channel from blowing up when inflation
+  // drifts: a credible chair keeps expectations near target; a non-credible one
+  // sees them track realized inflation. Pin both directions.
+  it("high credibility keeps expectations near target; low credibility tracks realized", () => {
+    const base = createCalmInitialState(noShockConfig);
+    const target = base.inflationTarget;
+    const hot = target + 0.04; // realized 4 pp above target
+
+    // Identical states except credibility; seed realized inflation (aggregate +
+    // every sector + expectations) at `hot` so the no-shock step holds it there.
+    const seed = (credibility: number): MacroState => ({
+      ...base,
+      credibility,
+      inflation: hot,
+      inflationExpected: hot,
+      sectors: base.sectors.map((s) => ({ ...s, inflation: hot })),
+    });
+
+    const hi = step(seed(0.95), decisions(), mulberry32(1), noShockConfig).state;
+    const lo = step(seed(0.2), decisions(), mulberry32(1), noShockConfig).state;
+
+    // High-credibility expectations sit closer to target than low-credibility.
+    expect(Math.abs(hi.inflationExpected - target)).toBeLessThan(
+      Math.abs(lo.inflationExpected - target),
+    );
+    // Low-credibility expectations sit closer to realized inflation.
+    expect(Math.abs(lo.inflationExpected - hot)).toBeLessThan(
+      Math.abs(hi.inflationExpected - hot),
+    );
+  });
+});
