@@ -207,17 +207,41 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
 
 ## Known weak spots & intended reworks
 
-- **Recessionary-bias realism refinements (diagnosed, fix planned).** *Under active play the
-  economy is stable at potential* — this is NOT an engine-wide doom loop (an earlier draft
-  overstated it). Two genuine refinements: (1) the rate *labeled* "neutral" is mildly tight
-  because the IS curve uses a blended (term-premium-bearing) real rate while neutrality is judged
-  against a short-rate r\*; (2) the model lacks the non-monetary cushions (automatic fiscal
-  stabilizers, etc.) that floor real downturns and absorb tiny standing nudges — so a *passive*
-  economy over-falls and small biases accumulate. **Kept by design:** the net-negative event
-  catalog and the passivity deflation-spiral (a fixed rate *should* be unstable — Taylor
-  principle). The warmup auto-pilot inherits (1)+(2) and can hand a soft start. Read
-  **`docs/recessionary-bias-plan.md`** (and `docs/audit-2026-05.md` Part 1) before touching the
-  IS/stress/expectations machinery, the neutral-rate definition, or the warmup.
+- **Recessionary-bias realism refinements (Fixes 1, 2 + warmup DONE; minor items + FX/trade
+  pending).** *Under active play the economy is stable at potential* — this is NOT an engine-wide
+  doom loop (an earlier draft overstated it). The two core fixes are now implemented:
+  - **Fix 1 — consistent neutral (`step.ts`).** The IS curve nets the steady-state term-premium
+    baseline (`termPremiumPerYear × 10y`) out of the long leg before blending, so the blended
+    real rate equals `neutralRealRate` exactly when policy sits at the neutral *nominal* rate
+    (`neutralRealRate + target`). A long no-shock hold at neutral now leaves `|gap| ≈ 0` (was
+    ~−0.9% of gap, i.e. the dial read "neutral" while policy was mildly tight).
+  - **Fix 2 — gentle cushioning (`step.ts`, `config.ts`).** Three downside-biased terms:
+    `fiscalStabilizerStrength` (a partial demand cushion ∝ the negative gap — automatic
+    stabilizers), `expectationsAnchorFloor` (a residual nominal anchor that only bites at low
+    credibility, capping the deflation-spiral real-rate runaway), and a `softClamp` on the
+    stress→spread feedback. **Cushion, not cure:** a +6 pp tightening still disinflates and
+    decays credibility (Phillips lever intact), passivity still leaves ~20% of runs in deep
+    recession, and the *worst-case passive spiral now bottoms at ~−18% gap / ~−23% deflation*
+    (was a cartoon −38% / −40%). Calibrated against a 1000-seed passive-floor sweep — the
+    spiral's real-rate feedback is near-unstable, so the cushion alone can't cap it; the anchor
+    floor does the anti-spiral work.
+  - **Warmup re-centred + founder un-stuck.** With Fixes 1+2 the founder auto-pilot hands the
+    player a centred start (mean gap ~−0.3%, ~46% positive, inflation ≈ target) instead of the old
+    soft/occasionally-awful one (mean ~−3.3%, 26% positive, avg deflation, worst inherited gap
+    −37%). The founder rule itself was also retuned (smoothing 0.85→0.70, deadband 50→25 bp): the
+    old pair was so sticky it left the rate **frozen at the 2.5% starting value for the whole
+    decade in ~70% of runs** — never walking to the true ~3% neutral, never reacting to shocks.
+    The looser pair converges to neutral and adjusts ~once every 3–4 quarters. See `founder.ts` /
+    `founder.test.ts`.
+  - **Headless measurement harness:** `src/sim/recessionary-bias.measure.test.ts` reproduces the
+    decompositions (deterministic drift, multi-seed passive/active, spiral floor) — run it to
+    re-measure before/after when re-tuning this cluster.
+  - **Kept by design:** the net-negative event catalog and the passivity deflation-spiral (a
+    fixed rate *should* be unstable — Taylor principle; Fix 2 only caps its magnitude).
+  - **Still pending:** the minor bias-coupled items (tier steady-state benchmark, the
+    `commonDemandLoading` 0.78 average, AR-vs-noise sigma) and the FX/trade re-tune. Read
+    **`docs/recessionary-bias-plan.md`** before touching the IS/stress/expectations machinery,
+    the neutral-rate definition, or the warmup.
 - **Foreign nations rework (wanted).** The peers are the known weak point. The intent is to
   give each peer a **full simulation with parity to the home country** — real sectors,
   households, markets, the works — instead of today's mean-field stub, so their histories

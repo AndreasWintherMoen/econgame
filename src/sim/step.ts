@@ -36,6 +36,11 @@ export interface StepResult {
   events: readonly QuarterEvent[];
 }
 
+/** Tenor (months) of the "long" leg the IS curve blends into its transmission
+ * rate. 120 = 10y, the benchmark long bond. Named so the rate read and the
+ * steady-state term-premium netting below stay in lock-step. */
+const IS_LONG_TENOR_MONTHS = 120;
+
 function fmtPct(v: number, d = 2): string {
   return `${(v * 100).toFixed(d)}%`;
 }
@@ -285,9 +290,22 @@ export function step(
     tpShock,
     levelShock,
   };
-  const longNom = longTermNominalRate(stateForCurve, config, 120, mods);
+  const longNom = longTermNominalRate(stateForCurve, config, IS_LONG_TENOR_MONTHS, mods);
   const shortReal = policyRate - prev.inflationExpected;
-  const longReal = longNom - prev.inflationExpected;
+  // The long leg carries a term premium (~80 bp at 10y) that the short-rate
+  // benchmark (config.neutralRealRate, a short r*) does not. Net out the
+  // steady-state (neutral-balance-sheet, calm-market) baseline premium —
+  // termPremiumPerYear × tenor — so the blended IS rate equals neutralRealRate
+  // when policy sits at the neutral nominal rate and markets are calm. Without
+  // this, the dial reads "neutral" while policy is mildly tight (the standing
+  // premium biases the output gap negative). We subtract ONLY the constant
+  // baseline; genuine QE compression and tpShock movements in the long leg are
+  // left intact so they still transmit as easing/tightening. Mirrors the peer
+  // IS curve, which already judges neutrality against the short real rate it
+  // uses (peerStep.ts).
+  const steadyStateTermPremium =
+    config.termPremiumPerYear * (IS_LONG_TENOR_MONTHS / 12);
+  const longReal = longNom - prev.inflationExpected - steadyStateTermPremium;
   const blendedReal =
     (1 - config.isLongRateWeight) * shortReal +
     config.isLongRateWeight * longReal;
@@ -297,8 +315,14 @@ export function step(
   const reservesEffect =
     config.reservesDampening * (reserveRatio - config.reservesNeutral);
   // Use prev.financialStress so the spread reflects last week's stress (avoids
-  // same-tick circularity with the stress that will be computed below).
-  const stressSpread = config.financialStressToSpread * prev.financialStress;
+  // same-tick circularity with the stress that will be computed below). Soft-
+  // clamp it (Fix 2) so the stress→real-rate→deeper-slump→stress loop saturates
+  // in a deep crisis instead of running away; the normal range stays linear.
+  const stressSpread = softClamp(
+    config.financialStressToSpread * prev.financialStress,
+    config.stressSpreadSoftCap,
+    config.stressSpreadHardCap,
+  );
   const effectiveRealRate =
     blendedReal + discountSpreadEffect + reservesEffect + stressSpread;
   const realRateGap = effectiveRealRate - config.neutralRealRate;
@@ -318,6 +342,21 @@ export function step(
   // household income/consumption trend, and potential GDP below. Computed once
   // (/4 converts annual → per-quarter; ×DT → per-week).
   const trendWeekly = (config.potentialGrowthAnnual / 4) * DT;
+
+  // Automatic fiscal stabilizers (Fix 2): a downside-only, partial demand
+  // cushion proportional to the previous aggregate NEGATIVE gap (rising
+  // transfers + lost tax drag in a slump). Computed once from the aggregate
+  // (fiscal policy responds to the whole economy, not one sector) and added to
+  // each sector's demand below, so it flows through the AR(1) gap dynamics and
+  // forms a genuine floor: a deep slump finds a plausible bottom and a partial,
+  // hump-shaped recovery instead of spiralling to cartoon depths. Deliberately
+  // PARTIAL — it cushions, it does not cure, so passivity stays costly and the
+  // player must still act. Booms (gap > 0) get nothing: cooling overheating
+  // remains the chair's job, and there is no symmetric "return to potential"
+  // term that would make a hands-off bank self-correcting. Spread × DT over the
+  // 13 weekly ticks.
+  const fiscalCushionWeekly =
+    config.fiscalStabilizerStrength * Math.max(0, -prev.outputGap) * DT;
 
   const newSectors: SectorState[] = DEFAULT_SECTOR_PARAMS.map((p, i) => {
     const prevSector = prev.sectors[i] ?? {
@@ -346,6 +385,7 @@ export function step(
       p.rateSensitivity * DT * laggedRealRateGap +
       p.commonDemandLoading * commonDemandShock +
       sectorDemand +
+      fiscalCushionWeekly +
       (evSectorShock?.demand ?? 0);
 
     const newSectorInflation =
@@ -492,13 +532,21 @@ export function step(
       policyShockPulse,
   );
 
-  // 7. Inflation expectations (level — no flow scaling needed)
+  // 7. Inflation expectations (level — no flow scaling needed). The weight on
+  //    the target equals credibility, but FLOORED at expectationsAnchorFloor
+  //    (Fix 2): even a fully-discredited regime keeps a residual nominal anchor
+  //    (inflation-target mandate, indexation conventions), so expectations never
+  //    track realized inflation 1:1. This caps the self-reinforcing de-anchoring
+  //    leg of a deflation spiral without making a credible anchor free.
+  const targetAnchorWeight =
+    config.expectationsAnchorFloor +
+    (1 - config.expectationsAnchorFloor) * prev.credibility;
   const inflationExpected = Math.max(
     -0.50,
     Math.min(
       0.50,
-      prev.credibility * prev.inflationTarget +
-        (1 - prev.credibility) * inflation,
+      targetAnchorWeight * prev.inflationTarget +
+        (1 - targetAnchorWeight) * inflation,
     ),
   );
 

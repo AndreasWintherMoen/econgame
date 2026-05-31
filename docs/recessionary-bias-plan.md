@@ -1,9 +1,24 @@
 # Plan: recessionary-bias realism refinements
 
-**Status: planned, not yet implemented.** Deferred from the 2026-05-31 audit
-(`docs/audit-2026-05.md`, Part 1). Read this before touching the IS / stress / expectations
-machinery, the neutral-rate definition, or the warmup. Analogous in spirit to
+**Status: Fix 1, Fix 2, and the warmup re-check are DONE (2026-05-31). The minor
+bias-coupled items and the FX/trade re-tune are still pending.** Deferred originally from the
+2026-05-31 audit (`docs/audit-2026-05.md`, Part 1). Read this before touching the IS / stress /
+expectations machinery, the neutral-rate definition, or the warmup. Analogous in spirit to
 `docs/forward-guidance-modeling.md`.
+
+**What landed (see `src/sim/recessionary-bias.measure.test.ts` for the before/after harness):**
+- **Fix 1** (`step.ts`): the IS curve nets the steady-state term-premium baseline out of the long
+  leg, so neutral is consistent. No-shock hold at the neutral nominal rate now gives `|gap| ≈ 0`
+  (was −0.9% of gap). Asserted in `step.test.ts`.
+- **Fix 2** (`step.ts` + `config.ts`): `fiscalStabilizerStrength` (0.07), `expectationsAnchorFloor`
+  (0.45), and a `softClamp` on the stress→spread loop. Worst-case passive spiral: −38% → ~−18%
+  gap, with the disinflation lever intact (a +6 pp hike still disinflates + decays credibility).
+- **Warmup** (`founder.ts`, extracted from the store; `founder.test.ts`): mean inherited gap
+  −3.3% → −0.3%, 26% → 46% positive, deflation → on-target inflation, worst −37% → bounded. The
+  founder was ALSO retuned (smoothing 0.85→0.70, deadband 50→25 bp) because it was otherwise too
+  sticky to ever leave the 2.5% start — ~70% of warmups froze the rate flat for the whole decade.
+
+The detailed plan for each, plus the kept-by-design notes and the still-pending work, follows.
 
 ## What this is (and isn't) — read first
 
@@ -32,7 +47,7 @@ So: the structural tilt is tiny and trivially offset; **events are the bulk of i
 by design; and a fixed rate goes wherever shocks push it. This plan therefore targets **two**
 real refinements plus the warmup, and explicitly **keeps** two behaviors.
 
-## Fix 1 — make "neutral" consistent with the rate the IS curve uses *(small, clearly correct)*
+## Fix 1 — make "neutral" consistent with the rate the IS curve uses ✅ DONE
 
 `step.ts:280-295`. The IS curve consumes a **blended** real rate (`blendedReal = 0.4·shortReal +
 0.6·longReal`, `isLongRateWeight = 0.6`), but the real-rate gap is `effectiveRealRate −
@@ -48,7 +63,7 @@ neutral equals `neutralRealRate` when policy is at the neutral nominal rate and 
 **Don't** just lower the founder's Taylor target — that hides the same wedge from the player. Add
 a `step.test` asserting a long no-shock hold (shocks + events off) keeps `|gap| < ~0.2%`.
 
-## Fix 2 — add gentle non-monetary cushioning / a floor *(highest leverage)*
+## Fix 2 — add gentle non-monetary cushioning / a floor ✅ DONE
 
 `step.ts:331-336` (IS), `292-295` (stress→spread), `365-368` (stress), `479-486` (expectations).
 Real economies have policy-*independent* stabilizers the model entirely lacks: **automatic
@@ -75,7 +90,19 @@ standing nudge no longer compounds into a permanent recession.
 This fix also self-limits Fix-4-territory: with a floor, the deflation spiral bottoms at "severe
 depression" instead of cartoon numbers, so no separate spiral cap is needed.
 
-## Warmup auto-pilot *(player-facing follow-on of Fixes 1 & 2)*
+**As-built note (what calibration actually showed).** The fiscal cushion *alone* can NOT cap the
+spiral. The deflation→real-rate→deflation loop is *near-unstable*, so a gentle linear cushion gets
+tipped to the −38% soft-clamp asymptote by a bad-enough event sequence (visible only at high seed
+counts — a 40-seed sweep hides it; 1000 seeds exposes it). The **`expectationsAnchorFloor` is the
+real spiral cap**: it only bites at low credibility — exactly the spiral regime — so it caps the
+real-rate runaway *without* touching a high-credibility disinflation. The two levers must be
+balanced against each other, not just made "gentle": too strong a cushion neuters the deliberate-
+disinflation lever (a rate hike stops disinflating — gut-check it against the
+`credibility decays…` test and a +6 pp hold), while the anti-spiral job falls to the anchor.
+Shipped defaults: `fiscalStabilizerStrength 0.07`, `expectationsAnchorFloor 0.45` — worst-case
+passive spiral ~−18% gap / ~−23% deflation, disinflation lever intact.
+
+## Warmup auto-pilot ✅ DONE *(player-facing follow-on of Fixes 1 & 2)*
 
 `store.ts:264-300`. The 10-year warmup runs a mechanical founder Taylor rule against the
 mislabeled neutral with no cushioning, so it can hand the player a too-soft (occasionally awful)
@@ -83,6 +110,17 @@ starting economy. Fixes 1 and 2 should largely cure this — re-run the warmup d
 afterward and confirm the player's mean starting gap is near 0 with a roughly symmetric spread
 (add a warmup sanity assertion). The founder rule is also fairly laggy (heavy smoothing + a 50 bp
 deadband); retune only if the distribution is still skewed after Fixes 1 & 2.
+
+**As-built note.** The founder rule was MOVED to `src/sim/founder.ts` (out of the store) so the
+warmup is testable, and the distribution check + sanity assertion live in `founder.test.ts`. The
+founder also needed the retune after all — not because the *gap* distribution was skewed (it
+wasn't), but because the rule was so sticky (0.85 smoothing × 50 bp deadband ⇒ needs the Taylor
+target ~330 bp away to move) that ~70% of warmups left the policy rate **frozen at the 2.5% start
+for the entire decade** — never converging to the true ~3% neutral and never reacting to shocks,
+which reads as "the founder did nothing." Loosened to **0.70 smoothing / 25 bp deadband**: the
+rate now walks to neutral and adjusts ~once every 3–4 quarters, gradual but alive, with the gap
+distribution still centred (mean ~−0.3%, ~46% positive, worst bounded). Lesson: check the founder
+*behaviour* (does the rate actually move and sit at neutral?), not just the outcome distribution.
 
 **Future (not this pass):** difficulty presets (easy/medium/hard) that *deliberately* bias the
 inherited starting economy. A rough inheritance you must dig out of is good gameplay, so the goal

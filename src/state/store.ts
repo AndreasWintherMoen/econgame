@@ -5,6 +5,7 @@ import {
   generateChairName,
 } from "../sim/chairmen";
 import { DEFAULT_CONFIG, type SimConfig } from "../sim/config";
+import { founderTaylorDecisions } from "../sim/founder";
 import { createInitialRun } from "../sim/init";
 import { publishStats } from "../sim/publish";
 import { mulberry32 } from "../sim/rng";
@@ -252,63 +253,6 @@ function finalizeQuarter(
     decisions: [...run.decisions, decisions],
     releases: [...run.releases, release],
     events: [...run.events, releaseEvent, ...transitionEvents],
-  };
-}
-
-/** Taylor-rule decisions for the procedurally-generated founding chair during
- * pre-game warmup. Without this, rates sit at the initial value for 10 years
- * regardless of what the economy does, often producing absurd starting states.
- * Mirrors the peer Taylor rule shape (smoothing + per-quarter cap + inertia
- * threshold + 25 bp quantisation), but reads the *true* macro state since the
- * founder isn't constrained by release lag. */
-function founderTaylorDecisions(
-  state: MacroState,
-  config: SimConfig,
-): Decisions {
-  const TAYLOR_INFLATION_COEF = 1.5;
-  const TAYLOR_OUTPUT_COEF = 0.5;
-  const TAYLOR_SMOOTHING = 0.85;
-  const RATE_STEP = 0.0025;
-  const MAX_MOVE = 0.0100; // 100 bp cap per quarter
-  const MIN_MOVE = 0.0050; // hold if change < 50 bp
-  const NOMINAL_FLOOR = -0.01;
-  const NOMINAL_CEILING = 0.25;
-
-  const taylorTarget = Math.max(
-    NOMINAL_FLOOR,
-    Math.min(
-      NOMINAL_CEILING,
-      config.neutralRealRate +
-        state.inflationTarget +
-        TAYLOR_INFLATION_COEF * (state.inflation - state.inflationTarget) +
-        TAYLOR_OUTPUT_COEF * state.outputGap,
-    ),
-  );
-  const desired =
-    TAYLOR_SMOOTHING * state.policyRate +
-    (1 - TAYLOR_SMOOTHING) * taylorTarget;
-  const cappedDesired = Math.max(
-    state.policyRate - MAX_MOVE,
-    Math.min(state.policyRate + MAX_MOVE, desired),
-  );
-  let policyRate = state.policyRate;
-  if (Math.abs(cappedDesired - state.policyRate) >= MIN_MOVE) {
-    policyRate = Math.max(
-      NOMINAL_FLOOR,
-      Math.round(cappedDesired / RATE_STEP) * RATE_STEP,
-    );
-  }
-  return {
-    policyRate,
-    // Hold the discount-policy spread at its default so the founder never
-    // accidentally triggers a discount-spread stress pulse.
-    discountRate: policyRate + config.defaultDiscountSpread,
-    reserveRatio: config.initialReserveRatio,
-    qeQuarterly: 0,
-    guidance: null,
-    housingLtvCap: config.defaultHousingLtvCap,
-    capitalRatioMin: config.defaultCapitalRatioMin,
-    fxIntervention: 0,
   };
 }
 

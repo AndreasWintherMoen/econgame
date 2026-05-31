@@ -46,6 +46,27 @@ export interface SimConfig {
   neutralRealRate: number;
   potentialGrowthAnnual: number;
 
+  // --- Downturn cushioning / automatic stabilizers (Fix 2). These give a deep
+  // slump a plausible floor and a partial recovery WITHOUT making passivity
+  // safe: every term is downside-biased and partial, so a recession still hurts
+  // and still requires the player to act. ---
+  /** Automatic fiscal stabilizers: per-quarter aggregate demand cushion per unit
+   * of NEGATIVE output gap (transfers rising + tax drag falling in a slump).
+   * Downside-only — booms are left uncushioned so cooling overheating stays the
+   * player's job. Partial — it cushions, it does not cure. 0 disables. */
+  fiscalStabilizerStrength: number;
+  /** Residual structural anchor on inflation expectations: the weight on the
+   * inflation target is floored at this value even at credibility 0, so a
+   * fully-discredited regime still keeps SOME nominal anchor (inflation-target
+   * mandate, indexation) and expectations never track realized 1:1. Caps the
+   * self-reinforcing de-anchoring leg of a deflation spiral. Small by design. */
+  expectationsAnchorFloor: number;
+  /** Soft/hard caps (in added real-rate spread) at which the financial-stress→
+   * rate spread saturates, so the stress→real-rate→deeper-slump→stress feedback
+   * loop can't run away. softClamp leaves the normal range linear. */
+  stressSpreadSoftCap: number;
+  stressSpreadHardCap: number;
+
   demandShockSigma: number;
   supplyShockSigma: number;
   /** Multiplier on sector-idiosyncratic shock sigmas (1 default, 0 to silence). */
@@ -309,6 +330,29 @@ export const DEFAULT_CONFIG: SimConfig = {
 
   neutralRealRate: 0.0098,
   potentialGrowthAnnual: 0.02,
+
+  // Calibrated jointly (1000-seed passive-hold floor sweep + a disinflation
+  // probe). The two levers do DIFFERENT jobs and must be balanced against each
+  // other:
+  //  • The cushion fires on any negative gap, so it also cushions a downturn the
+  //    chair DELIBERATELY engineers to fight inflation. Too strong and a rate
+  //    hike barely disinflates — it guts the Phillips/disinflation lever that is
+  //    core to the game. So keep it modest (a partial offset, like real
+  //    automatic stabilizers that softened but never prevented the Volcker
+  //    recession).
+  //  • The anchor floor only bites at LOW credibility — exactly the deflation-
+  //    spiral regime — and is irrelevant to a high-credibility disinflation. So
+  //    it caps the spiral's real-rate runaway WITHOUT touching the disinflation
+  //    lever, doing most of the anti-spiral work.
+  // Net (1000 seeds): +6 pp tightening for a decade still drives inflation to
+  // ~0.6% and decays credibility (lever intact), while the worst-case passive
+  // spiral bottoms at ~−18% gap / ~−23% deflation — a catastrophic depression,
+  // but bounded well below the old cartoon −38% / −40%. ~21% of passive runs
+  // still hit a deep (>5%) recession: passivity stays costly.
+  fiscalStabilizerStrength: 0.07, // demand cushion = 0.07 × |negative gap| per quarter
+  expectationsAnchorFloor: 0.45, // ≥45% weight on target even at credibility 0
+  stressSpreadSoftCap: 0.01, // spread linear to ~100 bp, then saturates
+  stressSpreadHardCap: 0.02, // asymptote ~200 bp
 
   demandShockSigma: 0.005,
   supplyShockSigma: 0.003,

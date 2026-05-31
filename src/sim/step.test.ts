@@ -80,6 +80,28 @@ describe("step (closed-economy macro core)", () => {
     expect(Math.abs(s.unemployment - s.naturalUnemployment)).toBeLessThan(0.005);
   });
 
+  it("holding at the neutral nominal rate leaves a ~zero output gap (IS neutral is consistent)", () => {
+    // The IS curve blends a long real rate that carries an ~80 bp term premium;
+    // its baseline must be netted against neutralRealRate (Fix 1) or the
+    // *labeled* neutral nominal rate would be mildly contractionary. Hold at
+    // exactly neutralRealRate + target for a long no-shock run and confirm the
+    // gap settles near zero — i.e. neutral really is neutral.
+    const neutralNominal =
+      DEFAULT_CONFIG.neutralRealRate + DEFAULT_CONFIG.initialInflationTarget;
+    const s = runFor(
+      80,
+      // Keep the discount spread at its neutral default so only the policy-rate
+      // channel is under test.
+      decisions({
+        policyRate: neutralNominal,
+        discountRate: neutralNominal + DEFAULT_CONFIG.defaultDiscountSpread,
+      }),
+      1,
+    );
+    expect(Math.abs(s.outputGap)).toBeLessThan(0.002);
+    expect(Math.abs(s.inflation - s.inflationTarget)).toBeLessThan(0.003);
+  });
+
   it("output gap reacts negatively to a sustained rate hike with a transmission lag", () => {
     let s = createCalmInitialState(noShockConfig);
     const rng = mulberry32(1);
@@ -156,9 +178,18 @@ describe("step (closed-economy macro core)", () => {
     // the credibility partial-update should drag credibility down. Hikes are
     // more reliable here than cuts since the −1% nominal yield floor caps the
     // long-rate response to extreme cuts under mean-reverting expectations.
+    // Move the discount rate WITH the policy rate so this is a clean tightening
+    // — leaving discount at its default would invert the corridor and inject a
+    // perverse discount-spread *easing* that partly offsets the hike. (With the
+    // Fix-2 cushioning the economy is more resilient, so the tightening must be
+    // a genuine one to clearly disinflate.)
+    const hikedRate = DEFAULT_CONFIG.initialPolicyRate + 0.06;
     const s = runFor(
       40,
-      decisions({ policyRate: DEFAULT_CONFIG.initialPolicyRate + 0.06 }),
+      decisions({
+        policyRate: hikedRate,
+        discountRate: hikedRate + DEFAULT_CONFIG.defaultDiscountSpread,
+      }),
       11,
     );
     expect(s.credibility).toBeLessThan(DEFAULT_CONFIG.initialCredibility);
