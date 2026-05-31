@@ -269,12 +269,15 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
   look as believable as home's. This is planned as its own focused session. Don't pour more
   tuning into the existing thin peer model expecting it to look realistic; the ceiling is
   low by construction.
-- **Forward-guidance transmission gap (unfixed).** `docs/forward-guidance-modeling.md`
-  analyzes a real structural gap: mean reversion toward neutral dominates long-tenor
-  expected rates, so guidance barely moves long yields exactly when it should matter most
-  (at the ZLB). The recommended fix (suppress mean reversion proportional to credibility ×
-  remaining horizon) is **not yet implemented**. Read that doc before touching guidance.
-  Now folded into the broader credibility plan below.
+- **Forward-guidance — fully redesigned (designed, not yet built).** The current MVP is a single
+  "rate will be X in Y quarters" announcement, and it's neutered at long horizons (mean reversion to
+  neutral dominates long-tenor expected rates, so guidance barely moves long yields exactly where it
+  matters — the ZLB). The complete replacement is designed in **`docs/forward-guidance-redesign.md`**:
+  a surprise-management frame, a standing rate path (the curve reverts toward *it*, not neutral),
+  optional commitments, an off-cycle extraordinary announcement, and an annual press conference (with
+  a deferred/pluggable local-LLM question layer). **Read §0 of that doc first** — it carries the
+  binding stress-test corrections (the spiral sweep is a hard gate; the surprise baseline needs a
+  genuine non-path market-expectation state). The old `forward-guidance-modeling.md` is superseded.
 - **Credibility & expectations rework — Phase 1 done, rest planned.** The real policy rate
   used to be near-rigid because a single `inflationExpected` was both the long anchor and the
   expectation netted out for the real rate. **Phase 1 (2026-05-31)** split it: a near-term

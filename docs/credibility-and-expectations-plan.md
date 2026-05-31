@@ -171,7 +171,12 @@ sanity-check amendment — see §6.1).
   the same [−0.50, 0.50] envelope. Pull the asymmetric accumulator to land *with or before* the
   first lucrative credibility consumer (Phase FG/IRP), not after.
 
-- **Phase FG — fold in guidance (planned, RE-SCOPED into two channels).** Split:
+- **Phase FG — fold in guidance (now DESIGNED in full — see `docs/forward-guidance-redesign.md`).**
+  The forward-guidance rework grew into its own complete redesign (surprise-management frame, rate
+  path / commitments / extraordinary, annual press conference). The two channels below are realized
+  there: option A as "curve-follows-path", option B as the ZLB commitment expectations channel
+  (gated on tested `credCommitment`). This plan stays the home of the two-sided credibility *stock*;
+  the redesign owns how guidance *spends* it. The summary below is retained as the credibility-side view:
   - *Rate channel* (option A) — suppress mean reversion ∝ credibility × remaining horizon in
     `markets.ts:expectedAvgShortRate`. **Independent of the expectations rework**; ship anytime.
     **Cap/saturate** the suppression so full credibility + full horizon can't drive the 10y
@@ -214,7 +219,10 @@ sanity-check amendment — see §6.1).
 5. **Save/load: no field migration.** The persistence layer hard-rejects any `SCHEMA_VERSION`
    mismatch (per-field default shims were removed as unreachable). For a new MacroState field:
    bump `SCHEMA_VERSION` and add the born-default in `init.ts`; old saves are discarded by the
-   gate. (Phase 1: 16→17. Phase 3 would be →18.)
+   gate. (Phase 1 shipped: 16→17.) **Version-ladder coordination:** the forward-guidance redesign
+   (`docs/forward-guidance-redesign.md`) also adds state and shares the `credInflation`/`credCommitment`
+   fields, so the post-17 numbers must be allocated jointly across both docs (whichever lands first
+   takes 18, the next 19, …) — don't let both plans independently claim "→18".
 
 ## 7. Verification
 
