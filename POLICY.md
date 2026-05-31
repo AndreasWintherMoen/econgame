@@ -13,13 +13,13 @@ Your headline tool — the rate banks charge each other overnight. Every other r
 - **Cut it**: opposite. Stimulates demand, pushes inflation up, helps employment, lifts equities. If you cut into a hot economy, you can pile on inflation that's hard to wring out later.
 - **What to watch**: inflation vs. target, output gap, credibility (markets penalise you for tolerating drift).
 
-### Forward Guidance
-A *promise* about where the rate will be N quarters from now. Markets price in your promised path *proportional to your credibility* — a 90%-credible chair moves long yields just by talking; a 30%-credible chair barely moves them.
+### Rate path (forward guidance)
+Your published **rate path** — a schedule of planned rate *moves* (a ± adjustment at a quarter you choose; the rate holds steady between them). It isn't a single promise about one future date; it's the whole trajectory you're signalling. Markets price it *proportional to your credibility* — a highly-credible chair moves long yields just by publishing a path; a low-credibility chair barely moves them. Within the path's horizon the yield curve leans toward your schedule, then drifts back to neutral beyond it. This is how you move **long** rates without touching today's short rate (e.g., signal "lower for longer" in a recession, or a gradual hiking cycle to cool things slowly).
 
-- **Hit your target** (within ~25 bp at the horizon) → +5pp credibility.
-- **Miss** → up to −10pp credibility, scaled by how far off you were.
-- **Replace an active guidance with a new one** → counts as a miss.
-- **Use it**: when you want to shape long yields without moving short rates today (e.g., commit to "lower for longer" in a recession). Don't promise something you'll be tempted to back out of.
+- **Annual cadence**: you set the path once a year, at a forced **Q1 assessment** — you can't advance past Q1 until you've revised it or confirmed it. The rest of the year it's locked and you live with your forecast. It carries forward: each new year the moves you already scheduled are pre-loaded, so you review and adjust rather than start from scratch.
+- **Deviating costs you**: if your actual rate move surprises markets versus what your published path led them to expect, that spikes **financial stress** and takes a **small credibility nick**. Following your own path is roughly free; springing a move nobody saw coming — or promising a move you never deliver — is what hurts. (Even a perfectly telegraphed move isn't *entirely* free — you can't farm zero-surprise moves.)
+- **No bonus for "hitting"**: there's no credit for landing on a target. Credibility is won and lost through how well you actually keep inflation anchored, not a guidance scorecard.
+- **Use it**: to shape long yields and pre-position markets ahead of where you're taking the short rate. Don't publish a path you'll be tempted to abandon — the surprise when you back out is the expensive part.
 
 ---
 
