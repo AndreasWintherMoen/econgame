@@ -8,13 +8,14 @@ import {
   templateById,
 } from "./events";
 import { DEFAULT_TIER_PARAMS, stepTiers, tierGapContribution } from "./households";
-import { computeMarkets, longTermNominalRate, pathRateAt } from "./markets";
+import { computeMarkets, longTermNominalRate } from "./markets";
 import { sampleNormal } from "./normal";
 import { computeHomeTrade, stepPeer } from "./peerStep";
 import type { RNG } from "./rng";
 import { DEFAULT_SECTOR_PARAMS, type SectorParams } from "./sectors";
 import {
   DT,
+  QUARTERS_PER_YEAR,
   arPersistWeekly,
   arSigmaWeekly,
   isQuarterStart,
@@ -143,50 +144,49 @@ export function step(
     }
   }
 
-  // 2. Forward guidance — roll the standing rate path forward, re-anchored to the
-  //    current rate. A submitted revision (decisions.guidance) replaces the forward
-  //    shape and bumps revisionCount. (Annual-cadence gating + surprise scoring land
-  //    in later MVP stages; for now the path is carried but does not yet transmit.)
+  // 2. Forward guidance — roll the standing rate-path schedule forward. The path is
+  //    revised ONLY at the annual (Q1) assessment; off-cycle revisions are ignored
+  //    (the schedule carries, its already-reached moves aging off automatically — see
+  //    futureAdjustments in markets.ts). This is the forced once-a-year ritual.
   let credibility = prev.credibility;
   const prevPath = prev.guidance;
-  // The rate path is revised at the ANNUAL assessment only: the first publish is
-  // always allowed, then at most once every 4 quarters. Off-cycle revisions are
-  // ignored (the path rolls forward, re-anchored). This is the forced once-a-year
-  // ritual — between assessments you live with your published forecast.
-  const quartersSincePublish =
-    quarterFromWeek(newWeek) - quarterFromWeek(prevPath.publishedAtWeek);
-  const annualAssessmentDue =
-    prevPath.revisionCount === 0 || quartersSincePublish >= 4;
-  const revised =
-    decisions.guidance !== null && firstTickOfQuarter && annualAssessmentDue;
+  const isQ1Assessment =
+    firstTickOfQuarter && quarterFromWeek(newWeek) % QUARTERS_PER_YEAR === 0;
+  const revised = decisions.guidance !== null && isQ1Assessment;
   const guidance: RatePath = {
     publishedAtWeek: revised ? newWeek : prevPath.publishedAtWeek,
-    anchorRate: policyRate,
-    points: revised ? decisions.guidance!.points : prevPath.points,
+    adjustments: revised ? decisions.guidance!.adjustments : prevPath.adjustments,
     revisionCount: revised ? prevPath.revisionCount + 1 : prevPath.revisionCount,
   };
   if (revised) {
+    const n = guidance.adjustments.length;
     events.push({
       week: newWeek,
       kind: "decision",
-      text: `Rate path revised (${guidance.points.length} horizon point${guidance.points.length === 1 ? "" : "s"})`,
+      text: `Rate path published (${n} scheduled move${n === 1 ? "" : "s"})`,
     });
   }
 
   // Surprise — how far this quarter's rate move deviated from what the market
-  // expected, given the path published BEFORE the move. The baseline blends the
-  // path's near-term (~1q) implied rate with the inertial prior rate; the path's
+  // expected, given the schedule published BEFORE the move. The baseline blends the
+  // schedule's near-term (~1q) implied rate with the inertial prior rate; the path's
   // weight is CAPPED below 1 (surpriseFloorWeight) so a move can never be fully
-  // telegraphed away — you can't farm zero-surprise moves. With no path the
-  // baseline = the prior rate, so surprise = the raw move (the pre-redesign
-  // behavior). It drives both the financial-stress pulse (below) and a small
-  // credibility nick (deviating from your communicated path dents your
-  // predictability). Computed once per quarter.
+  // telegraphed away — you can't farm zero-surprise moves. With an empty schedule the
+  // baseline = the prior rate, so surprise = the raw move (the pre-redesign behavior).
+  // Drives the financial-stress pulse (below) + a small credibility nick. Once/quarter.
   let surprise = 0;
   if (firstTickOfQuarter) {
     const wPrev = Math.min(prev.credibility, 1 - config.surpriseFloorWeight);
-    const marketExpected =
-      wPrev * pathRateAt(prevPath, 3) + (1 - wPrev) * prev.policyRate;
+    // The move the published schedule said would LAND this quarter (0 if none) —
+    // believed at weight wPrev. Following it ⇒ ~0 surprise; not delivering it, or
+    // moving when nothing was scheduled, ⇒ surprise. The floor on wPrev keeps even
+    // a perfectly-telegraphed move from being fully free.
+    const newQuarter = quarterFromWeek(newWeek);
+    const publishQuarter = quarterFromWeek(prevPath.publishedAtWeek);
+    const scheduledMove = prevPath.adjustments
+      .filter((a) => publishQuarter + a.atQuarter === newQuarter)
+      .reduce((sum, a) => sum + a.delta, 0);
+    const marketExpected = prev.policyRate + wPrev * scheduledMove;
     surprise = Math.max(
       0,
       Math.abs(policyRate - marketExpected) -

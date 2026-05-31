@@ -5,34 +5,32 @@ import type { PeerCountry } from "./peers";
 import type { RNG } from "./rng";
 import type { SectorId } from "./sectors";
 
-/** One horizon→expected-rate control point on the published rate path. */
-export interface RatePathPoint {
-  /** Quarters ahead of the publish week (>0, strictly ascending). */
-  horizonQuarters: number;
-  /** Expected policy rate at that horizon (annualized fraction). */
-  rate: number;
+/** One scheduled policy-rate move on the published path: "in N quarters, ±X". */
+export interface RatePathAdjustment {
+  /** Quarters ahead of the publish week the move is scheduled for (≥1). */
+  atQuarter: number;
+  /** Signed rate change at that quarter (annualized fraction, e.g. +0.0025 = +25 bp). */
+  delta: number;
 }
 
-/** The bank's STANDING published policy-rate forecast. Always
- * present once the player is in control (never null). Revised once a year at the
- * annual assessment; rolls forward and re-anchors to the current rate each quarter
- * in between. The yield curve mean-reverts toward THIS path, not toward neutral
- * (forward-guidance-redesign.md §4.1). Empty `points` = flat at `anchorRate`. */
+/** The bank's STANDING published policy-rate forecast — a SCHEDULE of future moves
+ * (adjustments) relative to the current rate. Always present once the player is in
+ * control. Revised only at the annual (Q1) assessment; locked in between. The implied
+ * path is a STEP function: the current rate, jumping by each adjustment at its quarter
+ * and holding between. The yield curve mean-reverts toward this within its horizon,
+ * not toward neutral (forward-guidance-redesign.md §4.1). Empty `adjustments` = "hold". */
 export interface RatePath {
-  /** Week the current forward shape was last published/revised. */
+  /** Week the schedule was last published/revised (adjustments are relative to it). */
   publishedAtWeek: number;
-  /** Policy rate at the anchor (re-set to the current rate each quarter). Stored so
-   * transmission/replay never has to reconstruct the rate at publish time. */
-  anchorRate: number;
-  /** Sorted-ascending forward control points (typically 0–3). */
-  points: readonly RatePathPoint[];
-  /** Monotonic count of REVISIONS (not re-anchors) — over-communication signal. */
+  /** Scheduled future moves, ascending by `atQuarter`. Empty = a flat hold. */
+  adjustments: readonly RatePathAdjustment[];
+  /** Monotonic count of REVISIONS — over-communication signal. */
   revisionCount: number;
 }
 
-/** The player's annual decision to revise the path's forward shape (null = leave it). */
+/** The player's annual decision to revise the schedule (null = leave it). */
 export interface RatePathRevision {
-  points: readonly RatePathPoint[];
+  adjustments: readonly RatePathAdjustment[];
 }
 
 export interface YieldPoint {

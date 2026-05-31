@@ -750,10 +750,10 @@ describe("near-term inflation expectation (two horizons, Phase 1)", () => {
 describe("surprise → stress / credibility (forward-guidance MVP Stage 3)", () => {
   const cur0 = DEFAULT_CONFIG.initialPolicyRate;
 
-  // From calm: optionally publish a 1y path point in Q1 (telegraphing), hold the
-  // rate through Q1, then hike `hikeBp` at the Q2 boundary. Returns the Q2 state.
+  // From calm (week 0 = Q1): optionally publish a schedule telegraphing a move next
+  // quarter, hold the rate through Q1, then hike `hikeBp` at the Q2 boundary.
   function hikeRun(
-    telegraph1yRate: number | null,
+    telegraphBp: number | null,
     hikeBp: number,
     seed: number,
   ): MacroState {
@@ -763,8 +763,8 @@ describe("surprise → stress / credibility (forward-guidance MVP Stage 3)", () 
       s,
       decisions({
         guidance:
-          telegraph1yRate !== null
-            ? { points: [{ horizonQuarters: 4, rate: telegraph1yRate }] }
+          telegraphBp !== null
+            ? { adjustments: [{ atQuarter: 1, delta: telegraphBp / 10000 }] }
             : null,
       }),
       rng,
@@ -787,17 +787,15 @@ describe("surprise → stress / credibility (forward-guidance MVP Stage 3)", () 
   }
 
   it("an un-telegraphed hike spikes stress; a telegraphed one barely does", () => {
-    // 1y point = cur0 + 4×100bp ⇒ the near-term (~1q) implied rate moves ~100bp,
-    // so a 100bp hike is what the path already told markets to expect.
     const untelegraphed = hikeRun(null, 100, 5);
-    const telegraphed = hikeRun(cur0 + 0.04, 100, 5);
+    const telegraphed = hikeRun(100, 100, 5); // scheduled +100bp next quarter
     expect(untelegraphed.financialStress).toBeGreaterThan(
       telegraphed.financialStress + 0.1,
     );
   });
 
   it("surprise can't be fully zeroed — a telegraphed move still leaves residual stress", () => {
-    const telBig = hikeRun(cur0 + 0.16, 400, 6); // perfectly telegraph a 400bp move
+    const telBig = hikeRun(400, 400, 6); // perfectly telegraph a 400bp move
     const unBig = hikeRun(null, 400, 6);
     expect(telBig.financialStress).toBeGreaterThan(0); // floor: never free
     expect(telBig.financialStress).toBeLessThan(unBig.financialStress);
@@ -805,13 +803,13 @@ describe("surprise → stress / credibility (forward-guidance MVP Stage 3)", () 
 
   it("an un-telegraphed move costs more credibility than a telegraphed one", () => {
     const untelegraphed = hikeRun(null, 200, 7);
-    const telegraphed = hikeRun(cur0 + 0.08, 200, 7);
+    const telegraphed = hikeRun(200, 200, 7);
     expect(untelegraphed.credibility).toBeLessThan(telegraphed.credibility);
   });
 });
 
-describe("annual rate-path assessment cadence (MVP Stage 4)", () => {
-  it("path is revisable only once a year (off-cycle revisions ignored)", () => {
+describe("annual rate-path assessment cadence (Q1-aligned)", () => {
+  it("path is revisable only in Q1 (off-cycle revisions ignored)", () => {
     const rng = mulberry32(11);
     const rq = (s: MacroState, d: Decisions): MacroState => {
       let c = s;
@@ -820,23 +818,23 @@ describe("annual rate-path assessment cadence (MVP Stage 4)", () => {
       }
       return c;
     };
-    const revise = (rate: number): Decisions =>
-      decisions({ guidance: { points: [{ horizonQuarters: 4, rate }] } });
+    const revise = (delta: number): Decisions =>
+      decisions({ guidance: { adjustments: [{ atQuarter: 2, delta }] } });
 
-    let s = createCalmInitialState(noShockConfig);
-    // First publish is always allowed.
-    s = rq(s, revise(0.04));
-    expect(s.guidance.points[0]?.rate).toBeCloseTo(0.04);
-    expect(s.guidance.revisionCount).toBe(1);
-    // The very next quarter, a revision is IGNORED — the path is locked.
+    let s = createCalmInitialState(noShockConfig); // week 0 = Q1
+    // Q1 → honored.
     s = rq(s, revise(0.01));
-    expect(s.guidance.points[0]?.rate).toBeCloseTo(0.04); // unchanged
+    expect(s.guidance.adjustments[0]?.delta).toBeCloseTo(0.01);
     expect(s.guidance.revisionCount).toBe(1);
-    // ~A year later (4 quarters from the publish), a revision is honored again.
-    s = rq(s, decisions()); // hold
+    // Q2 → ignored (locked between assessments).
+    s = rq(s, revise(0.02));
+    expect(s.guidance.adjustments[0]?.delta).toBeCloseTo(0.01); // unchanged
+    expect(s.guidance.revisionCount).toBe(1);
+    // Q3, Q4 hold, then the next Q1 → honored again.
     s = rq(s, decisions());
-    s = rq(s, revise(0.01));
-    expect(s.guidance.points[0]?.rate).toBeCloseTo(0.01);
+    s = rq(s, decisions());
+    s = rq(s, revise(0.02));
+    expect(s.guidance.adjustments[0]?.delta).toBeCloseTo(0.02);
     expect(s.guidance.revisionCount).toBe(2);
   });
 });

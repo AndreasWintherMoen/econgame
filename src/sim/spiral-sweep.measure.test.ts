@@ -132,10 +132,11 @@ describe("two-horizon spiral-floor sweep", () => {
     // follows-path transmits it → lower long rates → demand injection) published and
     // held while the economy passively slides. Confirm the easing cap + slump-gate
     // keep the deflation floor bounded AND the stimulus doesn't blow up into
-    // overheating. The path promises ~0.5% over 3y; the rate itself is held passive.
-    const easingPoints = [
-      { horizonQuarters: 4, rate: 0.005 },
-      { horizonQuarters: 12, rate: 0.005 },
+    // overheating. The schedule promises deep cuts over 3y; the rate is held passive.
+    const easingAdjustments = [
+      { atQuarter: 4, delta: -0.01 },
+      { atQuarter: 8, delta: -0.005 },
+      { atQuarter: 12, delta: -0.005 },
     ];
     let worstGap = 0;
     let worstInf = 0;
@@ -145,7 +146,7 @@ describe("two-horizon spiral-floor sweep", () => {
       const init = createCalmInitialState(DEFAULT_CONFIG, mulberry32(seed));
       let s: MacroState = {
         ...init,
-        guidance: { ...init.guidance, points: easingPoints },
+        guidance: { ...init.guidance, adjustments: easingAdjustments },
       };
       const rng = mulberry32(seed * 1_000_003);
       for (let q = 0; q < QUARTERS; q++) {

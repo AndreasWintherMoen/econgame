@@ -2,7 +2,7 @@ import { softClamp } from "./clamp";
 import type { SimConfig } from "./config";
 import { sampleNormal } from "./normal";
 import type { RNG } from "./rng";
-import { WEEKS_PER_YEAR, noiseSigmaWeekly } from "./time";
+import { WEEKS_PER_YEAR, noiseSigmaWeekly, quarterFromWeek } from "./time";
 import { NEUTRAL_MODIFIERS, type ChairModifiers } from "./traits";
 import {
   type RatePath,
@@ -15,65 +15,74 @@ import {
 interface RateExpectInputs {
   policyRate: number;
   inflationTarget: number;
-  /** Standing published rate path the curve reverts toward (within its horizon). */
+  /** Standing published rate path (adjustment schedule) the curve reverts toward. */
   guidance: RatePath;
   /** Current output gap — gates the spiral-relevant easing-direction transmission. */
   outputGap: number;
+  /** Current week — used to age the schedule (drop adjustments already in the past). */
+  week: number;
 }
 
-/** Path knots in months, including the implicit anchor at month 0. */
-function pathKnots(path: RatePath): { m: number; rate: number }[] {
-  const knots = [{ m: 0, rate: path.anchorRate }];
-  for (const p of path.points) knots.push({ m: p.horizonQuarters * 3, rate: p.rate });
-  return knots;
-}
-
-/** Instantaneous expected policy rate implied by the path at `monthsAhead`: anchor
- * at 0, piecewise-linear between control points, flat past the last point. */
-export function pathRateAt(path: RatePath, monthsAhead: number): number {
-  const knots = pathKnots(path);
-  if (monthsAhead <= 0) return knots[0]!.rate;
-  for (let i = 1; i < knots.length; i++) {
-    const a = knots[i - 1]!;
-    const b = knots[i]!;
-    if (monthsAhead <= b.m) {
-      const t = (monthsAhead - a.m) / (b.m - a.m);
-      return a.rate + t * (b.rate - a.rate);
-    }
-  }
-  return knots[knots.length - 1]!.rate;
-}
-
-/** Average of the path's implied short rate over [0, monthsAhead]: believed within
- * its horizon (no reversion), then the tail reverts toward neutral over τ. A FLAT
- * path (no points) reduces to the old anchor→neutral reversion, so the no-guidance
- * case is unchanged. */
-function pathAverageRate(
+/** The scheduled moves still AHEAD of `s.week`, each with how many quarters out it is
+ * now. Adjustments are relative to the publish week, so as the year passes the
+ * already-reached ones drop off (they're baked into the current policy rate) and the
+ * remaining ones march closer — and a deviation is handled automatically because the
+ * level is rebuilt from the actual current rate, not the publish-time rate. */
+function futureAdjustments(
   path: RatePath,
+  week: number,
+): { quartersAhead: number; delta: number }[] {
+  const elapsedQ =
+    quarterFromWeek(week) - quarterFromWeek(path.publishedAtWeek);
+  return path.adjustments
+    .map((a) => ({ quartersAhead: a.atQuarter - elapsedQ, delta: a.delta }))
+    .filter((a) => a.quartersAhead > 0)
+    .sort((x, y) => x.quartersAhead - y.quartersAhead);
+}
+
+/** Step-function implied policy rate at `monthsAhead` from now: the current rate plus
+ * every scheduled move that has landed by then. (Empty schedule ⇒ the current rate.) */
+export function pathLevelAt(s: RateExpectInputs, monthsAhead: number): number {
+  let level = s.policyRate;
+  for (const a of futureAdjustments(s.guidance, s.week)) {
+    if (a.quartersAhead * 3 <= monthsAhead) level += a.delta;
+  }
+  return level;
+}
+
+/** Average of the implied short rate over [0, monthsAhead]: a STEP function (current
+ * rate, jumping at each scheduled move and holding between) within the schedule's
+ * horizon, then a tail reverting toward neutral over τ. An empty schedule reduces to
+ * the old current-rate→neutral reversion, so the no-guidance case is unchanged. */
+function pathAverageRate(
+  s: RateExpectInputs,
   monthsAhead: number,
   neutralNominal: number,
   tauYears: number,
 ): number {
-  const knots = pathKnots(path);
-  const horizonMonths = knots[knots.length - 1]!.m; // 0 if flat
-  const terminal = knots[knots.length - 1]!.rate;
-  // Trapezoidal integral of the piecewise-linear path over [0, min(monthsAhead, H)].
-  let withinArea = 0;
+  const fa = futureAdjustments(s.guidance, s.week);
+  const horizonMonths = fa.length ? fa[fa.length - 1]!.quartersAhead * 3 : 0;
   const within = Math.min(monthsAhead, horizonMonths);
-  for (let i = 1; i < knots.length; i++) {
-    const a = knots[i - 1]!;
-    const segEnd = Math.min(knots[i]!.m, within);
-    if (segEnd <= a.m) break;
-    withinArea +=
-      ((pathRateAt(path, a.m) + pathRateAt(path, segEnd)) / 2) * (segEnd - a.m);
+  // Integrate the step over [0, within]; a move at month m adds area only AFTER m.
+  let area = 0;
+  let prevM = 0;
+  let level = s.policyRate;
+  for (const a of fa) {
+    const m = a.quartersAhead * 3;
+    const segEnd = Math.min(m, within);
+    area += level * (segEnd - prevM);
+    prevM = segEnd;
+    if (m <= within) level += a.delta; // the jump lands at m
     if (segEnd >= within) break;
   }
-  if (monthsAhead <= horizonMonths) return withinArea / monthsAhead;
-  // Tail past the horizon: revert from the terminal rate toward neutral over τ.
+  if (prevM < within) area += level * (within - prevM);
+  if (monthsAhead <= horizonMonths) return area / monthsAhead;
+  // Tail past the horizon: revert from the terminal level toward neutral over τ.
+  const terminal = level; // includes all scheduled moves
   const tailMonths = monthsAhead - horizonMonths;
   const rwTail = 1 - Math.exp(-(tailMonths / 12) / tauYears);
   const tailAvg = (1 - rwTail) * terminal + rwTail * neutralNominal;
-  return (withinArea + tailAvg * tailMonths) / monthsAhead;
+  return (area + tailAvg * tailMonths) / monthsAhead;
 }
 
 /** Average expected short rate over the next `monthsAhead` months — the
@@ -89,11 +98,11 @@ export function expectedAvgShortRate(
 ): number {
   const neutralNominal = config.neutralRealRate + s.inflationTarget;
   const tau = config.expectationsMeanReversionYears;
-  // Old baseline: current rate reverting to neutral (≡ a flat path) — so a
+  // Old baseline: current rate reverting to neutral (≡ an empty schedule) — so a
   // flat/default path is behaviorally identical to the pre-redesign engine.
   const rw = 1 - Math.exp(-(monthsAhead / 12) / tau);
   const flatAvg = (1 - rw) * s.policyRate + rw * neutralNominal;
-  const pathAvg = pathAverageRate(s.guidance, monthsAhead, neutralNominal, tau);
+  const pathAvg = pathAverageRate(s, monthsAhead, neutralNominal, tau);
   let delta = config.pathBelievabilityWeight * (pathAvg - flatAvg);
   if (delta < 0) {
     // Easing direction (path pulls long rates DOWN — the spiral-relevant one):

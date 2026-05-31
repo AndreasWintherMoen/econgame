@@ -1,33 +1,29 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CONFIG } from "./config";
 import { createCalmInitialState } from "./init";
-import { longTermNominalRate, pathRateAt } from "./markets";
-import type { MacroState, RatePath } from "./types";
+import { longTermNominalRate, pathLevelAt } from "./markets";
+import type { MacroState, RatePathAdjustment } from "./types";
 
-const base = createCalmInitialState(); // policyRate = initialPolicyRate (2.5%), gap 0
+const base = createCalmInitialState(); // policyRate = initialPolicyRate, gap 0, week 0
 
-function withPath(
+// Attach a fresh published schedule (publishedAtWeek = now ⇒ all moves still ahead).
+function withAdj(
   s: MacroState,
-  points: RatePath["points"],
+  adjustments: RatePathAdjustment[],
 ): MacroState {
   return {
     ...s,
-    guidance: {
-      publishedAtWeek: 0,
-      anchorRate: s.policyRate,
-      points,
-      revisionCount: 0,
-    },
+    guidance: { publishedAtWeek: s.week, adjustments, revisionCount: 1 },
   };
 }
 
-describe("curve-follows-path engine (MVP Stage 2)", () => {
-  it("a credible easing path lowers long rates vs a flat path", () => {
+describe("curve-follows-path engine (adjustments / step model)", () => {
+  it("a scheduled cut lowers long rates vs an empty schedule", () => {
     const flat = longTermNominalRate(base, DEFAULT_CONFIG, 60);
     const easing = longTermNominalRate(
-      withPath(base, [
-        { horizonQuarters: 4, rate: 0.005 },
-        { horizonQuarters: 12, rate: 0.005 },
+      withAdj(base, [
+        { atQuarter: 4, delta: -0.02 },
+        { atQuarter: 8, delta: -0.02 },
       ]),
       DEFAULT_CONFIG,
       60,
@@ -35,12 +31,12 @@ describe("curve-follows-path engine (MVP Stage 2)", () => {
     expect(easing).toBeLessThan(flat);
   });
 
-  it("a tightening path raises long rates (uncapped — cooling is safe)", () => {
+  it("a scheduled hike raises long rates (uncapped — cooling is safe)", () => {
     const flat = longTermNominalRate(base, DEFAULT_CONFIG, 60);
     const tightening = longTermNominalRate(
-      withPath(base, [
-        { horizonQuarters: 4, rate: 0.05 },
-        { horizonQuarters: 12, rate: 0.05 },
+      withAdj(base, [
+        { atQuarter: 4, delta: 0.025 },
+        { atQuarter: 8, delta: 0.025 },
       ]),
       DEFAULT_CONFIG,
       60,
@@ -48,24 +44,24 @@ describe("curve-follows-path engine (MVP Stage 2)", () => {
     expect(tightening).toBeGreaterThan(flat);
   });
 
-  it("horizon matters: a longer easing path grips the 10y harder than a short one", () => {
-    const short = longTermNominalRate(
-      withPath(base, [{ horizonQuarters: 2, rate: 0.005 }]),
+  it("timing matters: a SOONER cut lowers the 2y more than a later one", () => {
+    const soon = longTermNominalRate(
+      withAdj(base, [{ atQuarter: 2, delta: -0.02 }]),
       DEFAULT_CONFIG,
-      120,
+      24,
     );
-    const long = longTermNominalRate(
-      withPath(base, [{ horizonQuarters: 12, rate: 0.005 }]),
+    const later = longTermNominalRate(
+      withAdj(base, [{ atQuarter: 7, delta: -0.02 }]),
       DEFAULT_CONFIG,
-      120,
+      24,
     );
-    expect(long).toBeLessThan(short);
+    expect(soon).toBeLessThan(later);
   });
 
   it("the easing pull is hard-capped (no long-rate remote control)", () => {
     const flat = longTermNominalRate(base, DEFAULT_CONFIG, 120);
     const extreme = longTermNominalRate(
-      withPath(base, [{ horizonQuarters: 12, rate: -0.01 }]),
+      withAdj(base, [{ atQuarter: 4, delta: -0.1 }]),
       DEFAULT_CONFIG,
       120,
     );
@@ -73,32 +69,28 @@ describe("curve-follows-path engine (MVP Stage 2)", () => {
   });
 
   it("easing transmission attenuates in a deep slump (spiral guard)", () => {
-    const points = [{ horizonQuarters: 12, rate: 0.005 }];
+    const adj: RatePathAdjustment[] = [{ atQuarter: 4, delta: -0.02 }];
     const flat = longTermNominalRate(base, DEFAULT_CONFIG, 60);
     const healthy = longTermNominalRate(
-      withPath({ ...base, outputGap: 0 }, points),
+      withAdj({ ...base, outputGap: 0 }, adj),
       DEFAULT_CONFIG,
       60,
     );
     const slump = longTermNominalRate(
-      withPath({ ...base, outputGap: -0.08 }, points),
+      withAdj({ ...base, outputGap: -0.08 }, adj),
       DEFAULT_CONFIG,
       60,
     );
-    // Healthy economy: the easing path moves the long rate. Deep slump: it barely does.
     expect(flat - healthy).toBeGreaterThan(0.001);
     expect(flat - slump).toBeLessThan(flat - healthy);
   });
 
-  it("pathRateAt interpolates: anchor at 0, linear between, flat past last", () => {
-    const path: RatePath = {
-      publishedAtWeek: 0,
-      anchorRate: 0.03,
-      points: [{ horizonQuarters: 4, rate: 0.01 }],
-      revisionCount: 0,
-    };
-    expect(pathRateAt(path, 0)).toBeCloseTo(0.03);
-    expect(pathRateAt(path, 6)).toBeCloseTo(0.02); // halfway through the 12-month ramp
-    expect(pathRateAt(path, 24)).toBeCloseTo(0.01); // flat past the last point
+  it("pathLevelAt is a step: holds the rate, then jumps at the scheduled quarter", () => {
+    const s = withAdj(base, [{ atQuarter: 4, delta: 0.01 }]); // +100bp at 1y
+    const r = base.policyRate;
+    expect(pathLevelAt(s, 6)).toBeCloseTo(r); // before the move
+    expect(pathLevelAt(s, 11)).toBeCloseTo(r); // still before (move is at 12mo)
+    expect(pathLevelAt(s, 12)).toBeCloseTo(r + 0.01); // the move lands
+    expect(pathLevelAt(s, 36)).toBeCloseTo(r + 0.01); // holds after
   });
 });

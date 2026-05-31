@@ -43,8 +43,7 @@ export function createCalmInitialState(
     inflationTarget: config.initialInflationTarget,
     guidance: {
       publishedAtWeek: 0,
-      anchorRate: config.initialPolicyRate,
-      points: [],
+      adjustments: [],
       revisionCount: 0,
     },
     realRateGapBuffer: new Array<number>(

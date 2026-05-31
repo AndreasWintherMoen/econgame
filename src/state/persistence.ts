@@ -9,6 +9,10 @@ import type {
   RunState,
 } from "../sim/types";
 
+// Bumped to 19: rate-path UX redesign — RatePath is now an adjustments SCHEDULE
+// ({publishedAtWeek, adjustments:[{atQuarter, delta}], revisionCount}) instead of
+// {anchorRate, points}. The curve follows a STEP function of current rate + future
+// scheduled moves; the assessment is Q1-aligned.
 // Bumped to 18: forward-guidance redesign MVP Stage 1 — MacroState.guidance is now
 // a RatePath (the standing rate path) instead of a single ForwardGuidance
 // announcement; Decisions.guidance is a RatePathRevision. (Engine still reverts to
@@ -28,7 +32,7 @@ import type {
 // dead SectorState.employmentShare removed, dead aggregate config knobs dropped).
 // Saves are not migrated across schema versions — an incompatible save is
 // rejected and the app falls back to setup (see boot()).
-const SCHEMA_VERSION = 18;
+const SCHEMA_VERSION = 19;
 const KEY_PREFIX = "slot:";
 export const AUTOSAVE_ID = "autosave";
 

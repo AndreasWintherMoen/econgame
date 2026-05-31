@@ -1,12 +1,7 @@
-import { LineChart } from "../charts/LineChart";
-import { DEFAULT_CONFIG } from "../sim/config";
-import { expectedAvgShortRate, pathRateAt } from "../sim/markets";
-import { quarterFromWeek } from "../sim/time";
 import { useGameStore } from "../state/store";
 import {
   currentMacro,
   type MacroState,
-  type RatePath,
   type RatePathRevision,
 } from "../sim/types";
 
@@ -536,171 +531,33 @@ function OmoSection({
 // horizon (forward-guidance-redesign.md §4). The forced ANNUAL assessment cadence
 // (you may only revise once a year) is a later stage; for now it's editable each
 // quarter. Surprise→stress (deviating from the path costs credibility) is also later.
-const PATH_HORIZONS_Q = [4, 8, 12] as const; // 1y / 2y / 3y
-const PATH_RATE_FLOOR = -0.01;
-const PATH_RATE_CAP = 0.2;
-const PATH_TENORS_M = [3, 12, 24, 36, 60, 120];
-
+// MVP Stage A stub: read-only schedule summary. The full adjustments editor
+// (3-zone layout + 5y step chart + locked panel) is rebuilt in Stage B.
 function RatePathEditor({
   state,
-  pendingRevision,
-  onPatch,
 }: {
   state: MacroState;
   pendingRevision: RatePathRevision | null;
   onPatch: (rev: RatePathRevision | null) => void;
 }) {
-  const currentRate = state.policyRate;
-  const path = state.guidance;
-  const effectivePoints = pendingRevision ? pendingRevision.points : path.points;
-  const rateAt = (hq: number) =>
-    effectivePoints.find((p) => p.horizonQuarters === hq)?.rate ?? currentRate;
-  // The 3-point path the editor is currently expressing (anchored at the live rate).
-  const editorPath: RatePath = {
-    publishedAtWeek: path.publishedAtWeek,
-    anchorRate: currentRate,
-    points: PATH_HORIZONS_Q.map((hq) => ({ horizonQuarters: hq, rate: rateAt(hq) })),
-    revisionCount: path.revisionCount,
-  };
-
-  const bump = (hq: number, bp: number) => {
-    onPatch({
-      points: PATH_HORIZONS_Q.map((h) => ({
-        horizonQuarters: h,
-        rate:
-          h === hq
-            ? Math.max(
-                PATH_RATE_FLOOR,
-                Math.min(PATH_RATE_CAP, rateAt(h) + bp / 10000),
-              )
-            : rateAt(h),
-      })),
-    });
-  };
-
-  const queued = pendingRevision !== null;
-  // Annual assessment gate: the path is revisable only at the once-a-year
-  // assessment (or the very first time). Between assessments the editor is locked.
-  const quartersSince =
-    quarterFromWeek(state.week) - quarterFromWeek(path.publishedAtWeek);
-  const assessmentDue = path.revisionCount === 0 || quartersSince >= 4;
-  const quartersToAssessment = Math.max(0, 4 - quartersSince);
-  // The chart compares EXPECTED POLICY RATES, not bond yields — a yield carries a
-  // term premium (≈0.2% at 2y rising to ≈0.9% at 10y) that isn't comparable to your
-  // raw path. "market expects" is the market's current expected-rate path (reverts
-  // toward neutral absent guidance); "predicted" is where it would move under your
-  // pending path (advisory, client-side, never feeds the sim) — only while editing.
-  const expShort = (p: RatePath) =>
-    PATH_TENORS_M.map(
-      (m) =>
-        [
-          m / 12,
-          expectedAvgShortRate({ ...state, guidance: p }, m, DEFAULT_CONFIG) * 100,
-        ] as const,
-    );
-  const labelCell: React.CSSProperties = {
-    width: 28,
-    fontSize: 12,
-    color: "var(--text-dim)",
-  };
-  const valueCell: React.CSSProperties = {
-    width: 52,
-    textAlign: "center",
-    fontVariantNumeric: "tabular-nums",
-  };
-  const lockedBtn: React.CSSProperties = assessmentDue
-    ? BTN
-    : { ...BTN, opacity: 0.4, cursor: "not-allowed" };
-
-  const series = [
-    {
-      name: "your path",
-      data: PATH_TENORS_M.map(
-        (m) => [m / 12, pathRateAt(editorPath, m) * 100] as const,
-      ),
-      color: "#7ee787",
-    },
-    {
-      name: "market expects",
-      data: expShort(path), // current applied path → reverts toward neutral
-      color: "#4ea1ff",
-    },
-  ];
-  // Overlay the prediction only while editing (with no edit it traces "market expects").
-  if (queued) {
-    series.push({
-      name: "predicted",
-      data: expShort(editorPath),
-      color: "#ffb84d",
-      dashed: true,
-    } as (typeof series)[number]);
-  }
-
+  const adj = state.guidance.adjustments;
+  const summary =
+    adj.length === 0
+      ? "no scheduled moves (flat hold)"
+      : adj
+          .map(
+            (a) =>
+              `${a.delta >= 0 ? "+" : "−"}${Math.abs(a.delta * 10000).toFixed(0)}bp in ${a.atQuarter}q`,
+          )
+          .join(" · ");
   return (
-    <div style={{ display: "flex", gap: 14, alignItems: "stretch", minWidth: 0 }}>
-      <div style={{ flex: "0 0 240px", minWidth: 0 }}>
-        <div style={HEADER_ROW}>
-          <h3 style={TITLE}>Rate Path</h3>
-          <span style={CURRENT}>
-            {assessmentDue
-              ? queued
-                ? "revision queued"
-                : "assessment available"
-              : `locked · next in ${quartersToAssessment}q`}
-          </span>
-        </div>
-        <div style={HINT}>
-          {assessmentDue
-            ? "Annual rate-path assessment — revise your expected policy-rate path (or advance to re-affirm it). The yield curve follows it within its horizon, so this is how you move long rates. You can only revise once a year."
-            : `Locked until the next annual assessment (in ${quartersToAssessment} quarter${quartersToAssessment === 1 ? "" : "s"}). Between assessments you live with your published forecast — deviating from it with the policy rate costs stress and credibility.`}
-        </div>
-        {PATH_HORIZONS_Q.map((hq) => (
-          <div style={ROW} key={hq}>
-            <span style={labelCell}>{hq / 4}y</span>
-            <button
-              type="button"
-              style={lockedBtn}
-              disabled={!assessmentDue}
-              onClick={() => bump(hq, -25)}
-            >
-              −25bp
-            </button>
-            <span style={valueCell}>{(rateAt(hq) * 100).toFixed(2)}%</span>
-            <button
-              type="button"
-              style={lockedBtn}
-              disabled={!assessmentDue}
-              onClick={() => bump(hq, 25)}
-            >
-              +25bp
-            </button>
-          </div>
-        ))}
-        <div style={ROW}>
-          <button
-            type="button"
-            style={lockedBtn}
-            disabled={!assessmentDue}
-            onClick={() => onPatch({ points: [] })}
-          >
-            clear
-          </button>
-          {queued && (
-            <button type="button" style={BTN} onClick={() => onPatch(null)}>
-              cancel revision
-            </button>
-          )}
-        </div>
+    <div>
+      <div style={HEADER_ROW}>
+        <h3 style={TITLE}>Rate Path</h3>
+        <span style={CURRENT}>{summary}</span>
       </div>
-      <div style={{ flex: 1, minWidth: 0, alignSelf: "center" }}>
-        <LineChart
-          yName="%"
-          yScale
-          xFormatter={(v) => `${v}y`}
-          yFormatter={(v) => `${v.toFixed(2)}%`}
-          height={180}
-          series={series}
-        />
+      <div style={HINT}>
+        The annual rate-path editor is being rebuilt (adjustments model).
       </div>
     </div>
   );
