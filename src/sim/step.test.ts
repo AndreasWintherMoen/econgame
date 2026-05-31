@@ -809,3 +809,34 @@ describe("surprise → stress / credibility (forward-guidance MVP Stage 3)", () 
     expect(untelegraphed.credibility).toBeLessThan(telegraphed.credibility);
   });
 });
+
+describe("annual rate-path assessment cadence (MVP Stage 4)", () => {
+  it("path is revisable only once a year (off-cycle revisions ignored)", () => {
+    const rng = mulberry32(11);
+    const rq = (s: MacroState, d: Decisions): MacroState => {
+      let c = s;
+      for (let i = 0; i < WEEKS_PER_QUARTER; i++) {
+        c = step(c, d, rng, noShockConfig).state;
+      }
+      return c;
+    };
+    const revise = (rate: number): Decisions =>
+      decisions({ guidance: { points: [{ horizonQuarters: 4, rate }] } });
+
+    let s = createCalmInitialState(noShockConfig);
+    // First publish is always allowed.
+    s = rq(s, revise(0.04));
+    expect(s.guidance.points[0]?.rate).toBeCloseTo(0.04);
+    expect(s.guidance.revisionCount).toBe(1);
+    // The very next quarter, a revision is IGNORED — the path is locked.
+    s = rq(s, revise(0.01));
+    expect(s.guidance.points[0]?.rate).toBeCloseTo(0.04); // unchanged
+    expect(s.guidance.revisionCount).toBe(1);
+    // ~A year later (4 quarters from the publish), a revision is honored again.
+    s = rq(s, decisions()); // hold
+    s = rq(s, decisions());
+    s = rq(s, revise(0.01));
+    expect(s.guidance.points[0]?.rate).toBeCloseTo(0.01);
+    expect(s.guidance.revisionCount).toBe(2);
+  });
+});

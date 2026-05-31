@@ -20,6 +20,7 @@ import {
   isQuarterStart,
   noiseSigmaWeekly,
   partialAlphaWeekly,
+  quarterFromWeek,
 } from "./time";
 import { NEUTRAL_MODIFIERS, type ChairModifiers } from "./traits";
 import type {
@@ -148,7 +149,16 @@ export function step(
   //    in later MVP stages; for now the path is carried but does not yet transmit.)
   let credibility = prev.credibility;
   const prevPath = prev.guidance;
-  const revised = decisions.guidance !== null && firstTickOfQuarter;
+  // The rate path is revised at the ANNUAL assessment only: the first publish is
+  // always allowed, then at most once every 4 quarters. Off-cycle revisions are
+  // ignored (the path rolls forward, re-anchored). This is the forced once-a-year
+  // ritual — between assessments you live with your published forecast.
+  const quartersSincePublish =
+    quarterFromWeek(newWeek) - quarterFromWeek(prevPath.publishedAtWeek);
+  const annualAssessmentDue =
+    prevPath.revisionCount === 0 || quartersSincePublish >= 4;
+  const revised =
+    decisions.guidance !== null && firstTickOfQuarter && annualAssessmentDue;
   const guidance: RatePath = {
     publishedAtWeek: revised ? newWeek : prevPath.publishedAtWeek,
     anchorRate: policyRate,

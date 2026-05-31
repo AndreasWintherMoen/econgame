@@ -1,6 +1,7 @@
 import { LineChart } from "../charts/LineChart";
 import { DEFAULT_CONFIG } from "../sim/config";
 import { pathRateAt, priceYieldCurve } from "../sim/markets";
+import { quarterFromWeek } from "../sim/time";
 import { useGameStore } from "../state/store";
 import {
   currentMacro,
@@ -581,6 +582,12 @@ function RatePathEditor({
   };
 
   const queued = pendingRevision !== null;
+  // Annual assessment gate: the path is revisable only at the once-a-year
+  // assessment (or the very first time). Between assessments the editor is locked.
+  const quartersSince =
+    quarterFromWeek(state.week) - quarterFromWeek(path.publishedAtWeek);
+  const assessmentDue = path.revisionCount === 0 || quartersSince >= 4;
+  const quartersToAssessment = Math.max(0, 4 - quartersSince);
   // Live, client-side preview of where the market curve would move if this path
   // were published — advisory only, never feeds the sim. With no edit it equals
   // the current curve (predictedPath = the live path); as you nudge a stepper it
@@ -600,34 +607,56 @@ function RatePathEditor({
     textAlign: "center",
     fontVariantNumeric: "tabular-nums",
   };
+  const lockedBtn: React.CSSProperties = assessmentDue
+    ? BTN
+    : { ...BTN, opacity: 0.4, cursor: "not-allowed" };
 
   return (
     <div>
       <div style={HEADER_ROW}>
         <h3 style={TITLE}>Rate Path</h3>
         <span style={CURRENT}>
-          {queued ? "revision queued" : "no change queued"}
+          {assessmentDue
+            ? queued
+              ? "revision queued"
+              : "annual assessment available"
+            : `locked · next assessment in ${quartersToAssessment}q`}
         </span>
       </div>
       <div style={HINT}>
-        Publish your expected policy-rate path. The yield curve follows it within
-        its horizon — a longer path grips the long end harder — so this is how you
-        move long rates and pre-position markets ahead of an actual move.
+        {assessmentDue
+          ? "Annual rate-path assessment — revise your expected policy-rate path (or advance to re-affirm it). The yield curve follows it within its horizon, so this is how you move long rates. You can only revise once a year."
+          : `Locked until the next annual assessment (in ${quartersToAssessment} quarter${quartersToAssessment === 1 ? "" : "s"}). Between assessments you live with your published forecast — deviating from it with the policy rate costs stress and credibility.`}
       </div>
       {PATH_HORIZONS_Q.map((hq) => (
         <div style={ROW} key={hq}>
           <span style={labelCell}>{hq / 4}y</span>
-          <button type="button" style={BTN} onClick={() => bump(hq, -25)}>
+          <button
+            type="button"
+            style={lockedBtn}
+            disabled={!assessmentDue}
+            onClick={() => bump(hq, -25)}
+          >
             −25bp
           </button>
           <span style={valueCell}>{(rateAt(hq) * 100).toFixed(2)}%</span>
-          <button type="button" style={BTN} onClick={() => bump(hq, 25)}>
+          <button
+            type="button"
+            style={lockedBtn}
+            disabled={!assessmentDue}
+            onClick={() => bump(hq, 25)}
+          >
             +25bp
           </button>
         </div>
       ))}
       <div style={ROW}>
-        <button type="button" style={BTN} onClick={() => onPatch({ points: [] })}>
+        <button
+          type="button"
+          style={lockedBtn}
+          disabled={!assessmentDue}
+          onClick={() => onPatch({ points: [] })}
+        >
           clear (revert to neutral)
         </button>
         {queued && (
