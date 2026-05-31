@@ -291,7 +291,13 @@ export function step(
     levelShock,
   };
   const longNom = longTermNominalRate(stateForCurve, config, IS_LONG_TENOR_MONTHS, mods);
-  const shortReal = policyRate - prev.inflationExpected;
+  // Short leg nets out the NEAR-TERM (~1y) expectation, not the long anchor: the
+  // overnight policy rate transmits at a short horizon, where expected inflation
+  // tracks the cycle. This is what lets the real policy rate breathe during a
+  // shock. Its deflation-side responsiveness is credibility-floored (see the
+  // inflationExpectedShort construction below) so this primary spiral channel
+  // gains no new gain at low credibility. The long leg keeps the long anchor.
+  const shortReal = policyRate - prev.inflationExpectedShort;
   // The long leg carries a term premium (~80 bp at 10y) that the short-rate
   // benchmark (config.neutralRealRate, a short r*) does not. Net out the
   // steady-state (neutral-balance-sheet, calm-market) baseline premium —
@@ -550,6 +556,41 @@ export function step(
     ),
   );
 
+  // 7b. Near-term (~1y) inflation expectation (Phase 1: two horizons). The long
+  //     anchor above is what credibility pins to target; this short series tracks
+  //     the cycle so the *displayed* real rate and the IS short leg breathe during
+  //     shocks. Target = the long anchor (the attractor it returns to) + a
+  //     realized-inflation pass-through (how far current inflation sits from the
+  //     anchor) + a forward-looking output-gap lead (a slump is disinflationary
+  //     before realized inflation has fully moved). It then partial-adjusts toward
+  //     that target as a stock (smooths quarter-to-quarter jitter).
+  const shortExpTarget =
+    inflationExpected +
+    config.expectationsShortPassthrough * (inflation - inflationExpected) +
+    config.expectationsShortGapSensitivity * outputGap;
+  // Spiral guard (asymmetric). This series feeds IS shortReal — a primary
+  // deflation-spiral channel — so BELOW the anchor we floor how far it may fall,
+  // scaled by credibility: at high credibility it breathes (the visible win),
+  // but as credibility collapses (the spiral regime) the allowance shrinks to ~0
+  // and the short series snaps back to the floored long-anchor behavior, adding NO
+  // new responsiveness to the spiral loop. ABOVE the anchor (overheating) it
+  // breathes freely — there is no zero-lower-bound trap on that side.
+  const maxBelowAnchor =
+    prev.credibility * config.expectationsShortDeflationBreathe;
+  const shortExpFloored = Math.max(
+    shortExpTarget,
+    inflationExpected - maxBelowAnchor,
+  );
+  const shortAlpha = partialAlphaWeekly(config.expectationsShortAdjustSpeed);
+  const inflationExpectedShort = Math.max(
+    -0.50,
+    Math.min(
+      0.50,
+      (1 - shortAlpha) * prev.inflationExpectedShort +
+        shortAlpha * shortExpFloored,
+    ),
+  );
+
   // 8. Credibility — partial-update rate scaled to weekly cadence.
   const deviation = Math.abs(inflation - prev.inflationTarget);
   const targetCred = Math.max(
@@ -633,6 +674,7 @@ export function step(
     capitalRatioMin: decisions.capitalRatioMin,
     inflation,
     inflationExpected,
+    inflationExpectedShort,
     outputGap,
     realGDP,
     potentialGDP,

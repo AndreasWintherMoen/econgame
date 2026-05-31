@@ -76,8 +76,10 @@ export function Dashboard() {
   );
 
   const rateSeries = history.map((s) => [s.week, s.policyRate * 100] as const);
+  // Near-term real policy rate: nominal minus the ~1y expectation, so the line
+  // breathes during shocks (the long anchor barely moves at high credibility).
   const realRate = history.map(
-    (s) => [s.week, (s.policyRate - s.inflationExpected) * 100] as const,
+    (s) => [s.week, (s.policyRate - s.inflationExpectedShort) * 100] as const,
   );
   // The player is the central banker: they only ever see the official
   // (released) figures — the true underlying series is deliberately not

@@ -92,7 +92,7 @@ export function TopBar() {
         <span style={LABEL}>Policy rate</span>
         <span style={VALUE_BASE}>{pct(cur.policyRate, 2)}</span>
         <span style={SUB}>
-          real {bp(cur.policyRate - cur.inflationExpected)}
+          real {bp(cur.policyRate - cur.inflationExpectedShort)}
         </span>
       </div>
 

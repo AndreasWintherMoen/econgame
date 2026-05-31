@@ -33,6 +33,7 @@ export function createCalmInitialState(
     capitalRatioMin: config.defaultCapitalRatioMin,
     inflation: config.initialInflation,
     inflationExpected: config.initialInflation,
+    inflationExpectedShort: config.initialInflation,
     outputGap: 0,
     realGDP: config.initialPotentialGDP,
     potentialGDP: config.initialPotentialGDP,

@@ -86,9 +86,20 @@ if (s.guidance && !s.guidance.evaluated) {
 
 ### B. Affect inflation expectations directly
 
-Currently `inflationExpected = credibility × target + (1 − credibility) × inflation` (`step.ts:447-455`). Add a guidance term — credible "low rates for long" pulls expected inflation UP toward (or above) target, helping break deflation.
+> **Formula correction (2026-05):** the long anchor is `inflationExpected = w·target + (1−w)·realized`
+> where `w = expectationsAnchorFloor + (1−expectationsAnchorFloor)·credibility` (`step.ts`, the
+> inflation-expectations block — **not** the floor-less `credibility·target + (1−credibility)·inflation`
+> form earlier drafts cited). The `expectationsAnchorFloor` is the load-bearing spiral guardrail;
+> any option-B lift must be applied **on top of** the floored anchor and must never let the
+> deflation-side weight fall below the floor. Since Phase 1 of
+> `docs/credibility-and-expectations-plan.md`, the near-term expectation netted out for the
+> *real* rate is a separate series (`inflationExpectedShort`); option B is really about lifting
+> the **near-term** expectation (`credCommitment`), which is the right horizon for this channel.
 
-**Implementation sketch:** when guidance is active and target rate is significantly below neutral, pull `inflationExpected` upward by `credibility × (neutralRate − targetRate) × someCoefficient`.
+Add a guidance term — credible "low rates for long" pulls near-term expected inflation UP toward
+(or above) target, helping break deflation.
+
+**Implementation sketch:** when guidance is active and target rate is significantly below neutral, pull the near-term expectation upward by `credCommitment × (neutralRate − targetRate) × someCoefficient`, capped so it cannot exceed what `credCommitment` was genuinely spent to earn.
 
 - **Pros:** captures the "we'll let it run hot" channel. Direct attack on deflation expectations — exactly what's needed at the ZLB.
 - **Cons:** more behavioral assumption baked in. Could be overdone — if guidance perfectly controls inflation expectations, it becomes a free magic wand. Tuning matters.

@@ -9,6 +9,10 @@ import type {
   RunState,
 } from "../sim/types";
 
+// Bumped to 17: two-horizon expectations (Phase 1) — MacroState gained
+// inflationExpectedShort (the near-term ~1y expectation feeding the displayed real
+// rate + IS shortReal). No field migration: old saves are rejected by the gate
+// below and the app falls back to setup; the only default is the init.ts seed.
 // Bumped to 16: PublishedStats gained per-sector quarterly GDP contributions
 // (sectorGdpContributions).
 // Bumped to 15: monthly household releases — PublishedStats gained per-tier
@@ -20,7 +24,7 @@ import type {
 // dead SectorState.employmentShare removed, dead aggregate config knobs dropped).
 // Saves are not migrated across schema versions — an incompatible save is
 // rejected and the app falls back to setup (see boot()).
-const SCHEMA_VERSION = 16;
+const SCHEMA_VERSION = 17;
 const KEY_PREFIX = "slot:";
 export const AUTOSAVE_ID = "autosave";
 

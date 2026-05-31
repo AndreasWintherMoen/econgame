@@ -87,7 +87,8 @@ outside the deterministic core.)
    plus term-premium (slope), level, and commodity AR(1) processes. All weekly-scaled.
 5. **Peers** — each peer steps (`src/sim/peerStep.ts` → `stepPeer`); then trade/FX
    contribution to the home output gap (`computeHomeTrade`).
-6. **Effective real rate** — blends short and long real rates, plus discount-spread,
+6. **Effective real rate** — blends short and long real rates (the short leg nets out the
+    near-term `inflationExpectedShort`, the long leg the long anchor), plus discount-spread,
    reserve, and financial-stress spreads; compared to neutral to get the real-rate gap,
    which is **lagged** through a ring buffer (`realRateGapBuffer`, length =
    `isLagQuarters × 13`) to model transmission lag.
@@ -102,8 +103,12 @@ outside the deterministic core.)
 10. **Financial stress** — decays weekly; spikes on large policy moves (discounted if a
     move was telegraphed via guidance) and on weighted sector/household stress; feeds back
     into next tick's effective real rate as a credit spread.
-11. **Inflation expectations** — credibility-weighted blend of target and realized
-    inflation (anchored expectations).
+11. **Inflation expectations** — TWO horizons. The long anchor (`inflationExpected`) is a
+    credibility-weighted, floored blend of target and realized inflation (drives Phillips, the
+    long real rate, FX, equity, peers). The near-term `inflationExpectedShort` (~1y) tracks the
+    cycle — realized pass-through + a gap-implied lead, with a credibility-scaled deflation-side
+    floor — and feeds ONLY the displayed real rate and the IS `shortReal` leg (step 6), so the
+    real policy rate breathes during shocks. See `docs/credibility-and-expectations-plan.md` §9.
 12. **Credibility** — partial-adjusts toward a target set by inflation deviation; event
     deltas applied.
 13. **Guidance evaluation** — at the horizon, hit (within band → +credibility) or miss
@@ -270,14 +275,16 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
   (at the ZLB). The recommended fix (suppress mean reversion proportional to credibility ×
   remaining horizon) is **not yet implemented**. Read that doc before touching guidance.
   Now folded into the broader credibility plan below.
-- **Credibility & expectations over-anchoring (planned).** A single anchored
-  `inflationExpected` does double duty as both the long-run anchor and the near-term
-  expectation netted out for the real policy rate, so the displayed/transmitted real rate
-  barely moves even when realized inflation swings hard — too rigid even at full credibility.
-  `docs/credibility-and-expectations-plan.md` reconceives credibility (two horizons →
-  forward/backward weight → two-sided reputation → legible breakevens) and subsumes the
-  forward-guidance gap. Hard guardrail: the deflation-spiral stability in
-  `recessionary-bias-plan.md`. **Not yet implemented.**
+- **Credibility & expectations rework — Phase 1 done, rest planned.** The real policy rate
+  used to be near-rigid because a single `inflationExpected` was both the long anchor and the
+  expectation netted out for the real rate. **Phase 1 (2026-05-31)** split it: a near-term
+  `inflationExpectedShort` now feeds the displayed real rate + IS `shortReal` and breathes with
+  the cycle, guarded by a credibility-scaled deflation floor so the spiral stays bounded (worst-
+  case passive floor unchanged at ~−18%). `docs/credibility-and-expectations-plan.md` is the
+  spec; §9 is the as-built. **Still planned** (the credibility-numbers deep-dive): two-sided
+  credibility, a reputation accumulator, legible breakevens + an inflation risk premium, and the
+  forward-guidance rework with anti-farming discipline. Hard guardrail throughout: the deflation-
+  spiral stability in `recessionary-bias-plan.md`.
 - **General mechanics audit (done 2026-05).** A full bug/realism/maintainability audit was
   run — see `docs/audit-2026-05.md`. Most correctness bugs, contained realism gaps, and
   maintainability items were fixed; the recessionary-bias cluster (above) and a few

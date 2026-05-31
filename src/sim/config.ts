@@ -61,6 +61,33 @@ export interface SimConfig {
    * mandate, indexation) and expectations never track realized 1:1. Caps the
    * self-reinforcing de-anchoring leg of a deflation spiral. Small by design. */
   expectationsAnchorFloor: number;
+
+  // --- Near-term (~1y) inflation expectation (Phase 1: two horizons). The long
+  // anchor above is what credibility pins to target; this SHORT series tracks the
+  // cycle so the *displayed* real policy rate and the IS short leg breathe during
+  // shocks the way a forward-looking ~1y expectation would. It feeds ONLY the
+  // displayed real rate and the IS `shortReal` leg; the long anchor still drives
+  // the Phillips curve, the long real rate, FX, equity, and peers. ---
+  /** Fraction of the current realized-inflation gap-to-anchor that the near-term
+   * expectation's target absorbs (backward/realized pass-through). ~0.6 ⇒ ~1y
+   * expectations move ~60% of a realized shock short-run while the long anchor
+   * (5–10y) stays ~pinned — the empirical horizon asymmetry. */
+  expectationsShortPassthrough: number;
+  /** Forward-looking gap channel: the current output gap pulls the near-term
+   * expectation's target (a deep negative gap is disinflationary, lifting the
+   * near-term *real* rate BEFORE realized inflation has fully moved). Modest. */
+  expectationsShortGapSensitivity: number;
+  /** Per-quarter partial-adjustment speed of the near-term expectation toward its
+   * target (scaled to weekly via partialAlphaWeekly). Higher = jumpier. */
+  expectationsShortAdjustSpeed: number;
+  /** Spiral guard. The near-term series feeds IS `shortReal` (a primary deflation-
+   * spiral channel), so BELOW the anchor it may sit at most this far under the long
+   * anchor — and that allowance is scaled by credibility, so it shrinks toward 0 as
+   * credibility collapses (the spiral regime). Net: the near-term real rate breathes
+   * in a high-credibility shock (the visible win) but collapses back to the floored
+   * long-anchor behavior once credibility craters, adding NO new responsiveness to
+   * the spiral loop. ABOVE the anchor (overheating) it breathes freely. */
+  expectationsShortDeflationBreathe: number;
   /** Soft/hard caps (in added real-rate spread) at which the financial-stress→
    * rate spread saturates, so the stress→real-rate→deeper-slump→stress feedback
    * loop can't run away. softClamp leaves the normal range linear. */
@@ -360,6 +387,17 @@ export const DEFAULT_CONFIG: SimConfig = {
   // still hit a deep (>5%) recession: passivity stays costly.
   fiscalStabilizerStrength: 0.07, // demand cushion = 0.07 × |negative gap| per quarter
   expectationsAnchorFloor: 0.45, // ≥45% weight on target even at credibility 0
+
+  // Near-term (~1y) expectation — Phase 1 two-horizon split. Feeds ONLY the
+  // displayed real rate + IS shortReal; the long anchor still drives Phillips/
+  // longReal/FX/equity/peers (so the deflation-spiral guardrail is untouched on
+  // those legs). The deflation-side breathe allowance is credibility-scaled so the
+  // short leg adds no new spiral gain at low credibility (validated by the
+  // ≥1000-seed passive-hold sweep + disinflation probe).
+  expectationsShortPassthrough: 0.6, // ~60% realized pass-through short-run
+  expectationsShortGapSensitivity: 0.10, // forward-looking gap lead (e.g. −5% gap ⇒ −0.5 pp)
+  expectationsShortAdjustSpeed: 0.5, // per-quarter; ~1q half-life of catch-up
+  expectationsShortDeflationBreathe: 0.015, // ≤1.5 pp below anchor at full credibility
   stressSpreadSoftCap: 0.01, // spread linear to ~100 bp, then saturates
   stressSpreadHardCap: 0.02, // asymptote ~200 bp
 

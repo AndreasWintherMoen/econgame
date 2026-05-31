@@ -1,11 +1,14 @@
 # Credibility & Expectations — Reconception & Plan
 
-> **Status:** unimplemented plan. Written 2026-05. The trigger was a play-session
-> observation (below); the scope grew into a rethink of what *credibility* is in this
-> sim. Line/symbol refs are current as of writing — verify against `src/sim/step.ts`,
-> `markets.ts`, and `config.ts` before relying on them. Read `docs/recessionary-bias-plan.md`
-> first: the deflation-spiral stability constraint is a **hard guardrail** on everything here.
-> This doc also subsumes `docs/forward-guidance-modeling.md` — that gap is the same root cause.
+> **Status:** **Phase 1 SHIPPED 2026-05-31** (two horizons — the near-term real rate now
+> breathes; see §5/§9). Phases 2–4 + FG remain planned, re-scoped below per an adversarial
+> sanity-check that found the original draft under-guarded the spiral and mis-stated two
+> facts (see §6/§9). Written 2026-05. The trigger was a play-session observation (below); the
+> scope grew into a rethink of what *credibility* is in this sim. Line/symbol refs are current
+> as of writing — verify against `src/sim/step.ts`, `markets.ts`, and `config.ts` before
+> relying on them. Read `docs/recessionary-bias-plan.md` first: the deflation-spiral stability
+> constraint is a **hard guardrail** on everything here. This doc also subsumes
+> `docs/forward-guidance-modeling.md` — that gap is the same root cause.
 
 ---
 
@@ -111,88 +114,167 @@ That single idea regenerates everything we want:
 ## 5. Phased implementation
 
 Staged so each phase ships value and the early, safe phases don't wait on the ambitious ones.
-**Every phase that touches the Phillips curve or the long-run anchor must re-run the
-1000-seed spiral sweep (§6) before merge.**
+**Every phase that touches the Phillips curve, the long anchor, OR the IS `shortReal` leg must
+re-run the ≥1000-seed spiral sweep (§6) before merge** (the `shortReal` clause is a
+sanity-check amendment — see §6.1).
 
-- **Phase 0 — interim, display-only (cheap, ships now).** Compute a near-term expectation
-  *only* for the displayed real rate (and optionally the IS `shortReal`), leaving the
-  Phillips/FX/long anchor (`inflationExpected`) untouched. Lets the orange line breathe
-  during shocks immediately, with zero spiral risk. Pure stopgap for Phase 1.
+- **~~Phase 0 — interim, display-only.~~ CUT.** The original draft offered a display-only
+  stopgap "(and optionally the IS `shortReal`)". The sanity-check killed the parenthetical:
+  touching `shortReal` is *not* display-only and *not* zero-risk (it's the 0.4-weight short
+  leg of the IS real rate, a primary spiral channel). Rather than ship a throwaway display
+  series that would shift under the player when Phase 1 landed, we went straight to a
+  tightly-scoped Phase 1.
 
-- **Phase 1 — two horizons.** Introduce `inflationExpectedShort` (~1y) and rename the
-  existing series `inflationExpectedLong` (the anchor). Short converges from recent realized
-  inflation toward the long anchor over ~1–2y, with convergence *speed rising in credibility*
-  (credible ⇒ faster return, never instant). Route consumers:
-  - displayed real rate, IS `shortReal` → **short**
-  - Phillips (`step.ts:392`), IS `longReal`, FX, long-bond pricing, peers → **long** (unchanged behavior — spiral-safe)
-  - New knobs: `expectationsShortHorizonYears`, `expectationsShortPassthrough`, `expectationsConvergenceCredibilityGain`.
+- **Phase 1 — two horizons. ✅ SHIPPED 2026-05-31.** Added `inflationExpectedShort` (~1y) and
+  **kept** `inflationExpected` as the unchanged long anchor (minimal churn: every long
+  consumer keeps reading the same field, byte-identical). The short series is a
+  partial-adjustment **stock** toward a target = `long anchor + passthrough·(realized −
+  anchor) + gapSensitivity·outputGap` (a forward-looking, gap-implied path — this absorbed
+  Phase 2's one genuine improvement; see below), with an **asymmetric credibility-scaled
+  deflation floor**: below the anchor it may sit at most `credibility ·
+  expectationsShortDeflationBreathe` under it, so the breathing collapses to ~0 as credibility
+  craters (the spiral regime) but is free above the anchor (overheating). Routing:
+  - displayed real rate (`Dashboard.tsx`, `TopBar.tsx`), IS `shortReal` (`step.ts`) → **short**
+  - Phillips, IS `longReal`, FX/UIP (peers via `HomeContext`), equity, long-bond pricing → **long** (byte-identical)
+  - Knobs: `expectationsShortPassthrough` 0.6, `expectationsShortGapSensitivity` 0.10,
+    `expectationsShortAdjustSpeed` 0.5 (per-quarter, via `partialAlphaWeekly`),
+    `expectationsShortDeflationBreathe` 0.015. `SCHEMA_VERSION` 16→17 (no field migration —
+    old saves rejected by the version gate; the only default is the `init.ts` seed). See §9.
 
-- **Phase 2 — forward/backward microfoundation.** Replace both ad-hoc blends (consumers
-  #1 and #2) with one rule: `expected = cred·forwardLooking + (1−cred)·adaptive`, where
-  `forwardLooking` is the model-consistent path to target and `adaptive` extrapolates recent
-  inflation. Phase 1's two horizons become two evaluations of the *same* rule at different
-  horizons. Recalibrate; re-sweep.
+- **~~Phase 2 — forward/backward microfoundation.~~ FOLDED into Phase 1.** Its only real
+  content over Phase 1 was making the near-term path *gap-implied* (so it can dip below the
+  anchor in a demand shock) rather than a flat decay-to-anchor — that's the gap-sensitivity
+  term now in the Phase-1 short series. The standalone re-microfounding of the **long** anchor
+  (`cred·forwardLooking + (1−cred)·adaptive`) was dropped: it would recalibrate + re-sweep the
+  most spiral-sensitive coefficient for marginal gain, and **at credibility 0 raw `cred`
+  removes the anchor floor** (the spiral cap). If ever revisited, the effective weight on the
+  spiral-critical anchor MUST stay `floor + (1−floor)·cred`, never raw `cred`.
 
-- **Phase 3 — two-sided credibility.** Split into `credInflation` / `credCommitment`
-  (`types.ts`, law of motion, all consumers, reappointment, peers, save/load migration).
-  Guidance and below-neutral holds build `credCommitment` and lift near-term expected
-  inflation (forward-guidance option B); hawkish holds build `credInflation`. Biggest change;
-  most recalibration.
+- **Phase 3 — two-sided credibility (planned, RE-SCOPED).** Split into `credInflation` /
+  `credCommitment`. **Amendment:** wire the two sides only into *safe* consumers (guidance
+  pricing, reappointment, the sacrifice-ratio `alphaPi`, option-B guidance expectations).
+  The spiral-critical **long-anchor weight** must read a floored composite (e.g.
+  `max(credInflation, credCommitment)`) that never falls below today's `floor + (1−floor)·cred`
+  for *any* chair — else a hawk with low `credCommitment` weakens the deflation-side anchor.
+  Keep a derived `credibility` scalar for UI/reappointment to minimize churn. **Peers stay
+  scalar** (resolved §8 open question — they're a stub slated for rework). Re-sweep with a
+  *hawkish low-`credCommitment`* warmup chair (the new worst case).
 
-- **Phase 4 — reputation + legibility.** Track-record accumulator with asymmetric build/lose
-  and a "defended under pressure" bonus replacing instantaneous `targetCred`; break-even
-  series + credibility-sensitive inflation risk premium in the term premium.
+- **Phase 4 — reputation + legibility (planned, RE-SCOPED).** The law of motion is *already* a
+  partial-adjustment stock with mild build-slow/lose-fast asymmetry (`step.ts` credibility
+  block); Phase 4 should **strengthen** it and replace the *instantaneous* `targetCred` with a
+  path-dependent target (sustained performance + a "defended under pressure" bonus defined on
+  *exogenous* shocks only, so engineered slumps can't farm it) — not rebuild a stock that
+  exists. Legibility: ship the **breakeven** series *coupled with* the credibility-sensitive
+  **inflation risk premium** (a standalone breakeven is just true `inflationExpected` replotted
+  → violates hide-true-state and adds nothing); clamp the IRP leg ≥0 and bound the breakeven to
+  the same [−0.50, 0.50] envelope. Pull the asymmetric accumulator to land *with or before* the
+  first lucrative credibility consumer (Phase FG/IRP), not after.
 
-- **Phase FG — fold in guidance.** Implement `forward-guidance-modeling.md` option A
-  (suppress mean reversion ∝ `credCommitment × remainingFraction`) in
-  `markets.ts:expectedAvgShortRate`. Best done with/after Phase 3 so it draws on the right
-  credibility side. Closes the long-horizon-guidance-is-neutered gap.
+- **Phase FG — fold in guidance (planned, RE-SCOPED into two channels).** Split:
+  - *Rate channel* (option A) — suppress mean reversion ∝ credibility × remaining horizon in
+    `markets.ts:expectedAvgShortRate`. **Independent of the expectations rework**; ship anytime.
+    **Cap/saturate** the suppression so full credibility + full horizon can't drive the 10y
+    reversion weight to ~0 (no long-rate remote control), and add it to the spiral-gated set
+    (it feeds `longReal` → IS).
+  - *Expectations channel* (option B) — credible "low-for-long" lifts near-term expected
+    inflation. **Welded to Phase 3** (`credCommitment`). Prefer shipping A alone first.
+  - **Anti-farming discipline (prerequisite, do NOT defer to playtesting):** a guidance "hit"
+    is judged on the player's own rate at one tick with no cost/cooldown to re-announce — a
+    self-fulfilling credibility ratchet. Credit hits only when the rate actually *moved toward*
+    target, and/or add a per-announcement cost or cooldown. At the ZLB, `credCommitment` +
+    option B can conjure inflation for free ("hold 0" is costless to honor) — accrue
+    `credCommitment` only when the easy stance is genuinely *tested*, and cap option B's lift.
+  - Drop FG-doc option C (lingering path after horizon) — contradicts the announced commitment.
 
 ## 6. Constraints (hard guardrails)
 
 1. **Deflation-spiral stability is non-negotiable.** Per `recessionary-bias-plan.md`, the
-   Phillips-curve anchor is load-bearing: the spiral's real-rate feedback is *near-unstable*,
-   so `expectationsAnchorFloor` (not the cushion) is what caps the runaway. **Do not increase
-   the responsiveness of the *long* anchor / Phillips expectations** without re-running the
-   1000-seed sweep — a 40-seed sweep hides the spiral. All new responsiveness lives in the
-   *near-term* series, which the Phillips curve does not consume.
-2. **No free magic wand.** Two-sided credibility + guidance must stay disciplined by the
-   existing miss/supersession penalties; a credible bank should not be able to costlessly pin
-   long rates or conjure inflation. Watch for exploits in playtesting.
+   spiral's real-rate feedback is *near-unstable*, so `expectationsAnchorFloor` (not the
+   cushion) is what caps the runaway. **Correction to the original draft:** the near-term
+   series does *not* feed the Phillips curve directly, but it feeds IS `shortReal` → output gap
+   → *realized* inflation → which re-enters BOTH the long anchor and the Phillips lag. So it
+   adds gain to the spiral loop one hop downstream — it is **not** decoupled. The guard is the
+   asymmetric **deflation-side floor** on the short series (its below-anchor deviation scales
+   with credibility, vanishing in the spiral regime), and **any change to `shortReal`, the long
+   anchor, or Phillips must re-run the ≥1000-seed sweep** (a 40–120-seed sweep hides the tail).
+   Phase 1 was gated this way: worst-case passive floor −18.2% → −18.6% (no regression).
+2. **No free magic wand.** The existing miss/supersession penalties do **not** bind on a
+   self-honored guidance promise, so they are *not* sufficient discipline on their own — Phase
+   FG must add real anti-farming mechanics (see §5). A credible bank must not costlessly pin
+   long rates or conjure inflation.
 3. **Determinism & DT.** All new state seeded-PRNG-only; per-quarter coefficients scaled to
-   weekly via `time.ts` helpers; no `Math.random()`/`Date.now()`.
+   weekly via `time.ts` helpers (the short series' adjust speed runs through
+   `partialAlphaWeekly`; its passthrough/gap terms act on a *level* target, so no `×DT`);
+   no `Math.random()`/`Date.now()`.
 4. **Hide true state.** New player-facing signals (breakevens) are market-released, never the
-   true expectation. See `[[project_hide_true_state]]`.
-5. **Save/load migration.** Phases 1 and 3 add state fields — provide defaults for old saves.
+   true expectation. See `[[project_hide_true_state]]`. (Phase 1 kept the existing real-rate
+   line's known leak — it now subtracts the true *near-term* expectation; consistent with the
+   leaks already "left for now.")
+5. **Save/load: no field migration.** The persistence layer hard-rejects any `SCHEMA_VERSION`
+   mismatch (per-field default shims were removed as unreachable). For a new MacroState field:
+   bump `SCHEMA_VERSION` and add the born-default in `init.ts`; old saves are discarded by the
+   gate. (Phase 1: 16→17. Phase 3 would be →18.)
 
 ## 7. Verification
 
-- **Spiral sweep** — `recessionary-bias-plan.md`'s 1000-seed passive-policy sweep; assert the
-  deep-recession / runaway-deflation share does **not** regress. Gate for every Phillips/anchor change.
-- **"Real rate breathes" trajectory test** — drive a pandemic-style deflation shock at *high*
-  credibility; assert the displayed near-term real rate moves materially (e.g. ≥ ~0.5–0.75 pp
-  beyond the nominal-rate move) while the long anchor stays near target.
-- **Sacrifice-ratio test** — a fixed disinflation costs *less* output at high `credInflation`
-  than at low (Phase 2+).
-- **Guidance-moves-long-rates test** — a credible below-neutral guidance lowers the 5y/10y
-  nominal yield (Phase FG); today it barely does.
-- **Determinism + save/load** — same seed → identical run; old saves load with sane defaults.
+- **Spiral sweep** ✅ (Phase 1) — `src/sim/spiral-sweep.measure.test.ts` (set `SWEEP_SEEDS=1000`).
+  Passive-hold floor before/after: worst single-q gap −18.2% → −18.6%, deep>5% 208 → 214/1000,
+  deep>10% 31 → 38/1000. No regression. Gate for every `shortReal`/Phillips/anchor change.
+- **"Real rate breathes" + guard** ✅ (Phase 1) — `step.test.ts` "two horizons": short dips
+  materially below the pinned long anchor at high credibility; the dip *collapses* at low
+  credibility (the deflation guard); overheating breathes the other way; calm steady state has
+  no spurious pulse. Headline measurement: ~±0.5–1.0 pp of real-rate breathing through a shock.
+- **Disinflation lever intact** ✅ (Phase 1) — `+6 pp` hold still disinflates (terminal
+  inflation −0.5% → −1.1%, modestly more potent — the correct direction).
+- **Sacrifice-ratio test** (Phase 3+) — a fixed disinflation costs *less* output at high `credInflation`.
+- **Guidance-moves-long-rates test** (Phase FG) — a credible below-neutral guidance lowers the 5y/10y yield.
+- **Determinism + save/load** ✅ — same seed → identical run (full-state equality test covers
+  the new field); `SCHEMA_VERSION` bumped so stale saves are rejected, not mis-read.
 
 ## 8. Open questions / calibration targets
 
-- **Short-run pass-through.** Empirically, ~1y inflation expectations move a large fraction of
-  a realized-inflation shock short-run, vs. near-zero at 5–10y. Target order of magnitude
-  rather than precision; tune `expectationsShortPassthrough` against the breathing test.
-- **Should credibility (and breakevens) be exposed in the UI?** Reputation as a chart is good
-  gameplay *and* realistic, but consider whether it over-reveals the model. Breakevens are the
-  immersion-safe way in.
+- **Short-run pass-through.** Empirically ~1y expectations pass through ~40–70% of a realized
+  shock short-run vs. near-zero at 5–10y. Phase 1 set `expectationsShortPassthrough` 0.6; revisit
+  against play feel and the breathing test if it reads too jumpy or too inert.
+- **Should credibility (and breakevens) be exposed in the UI?** *Still open — the user's call.*
+  Reputation as a chart is good gameplay *and* realistic, but may over-reveal the model.
+  Breakevens (coupled with the IRP) are the immersion-safe way in. Phase 1 added no new chart.
 - **Two-sided defaults & chair traits.** How hawk/dove traits split into `credInflation` vs.
-  `credCommitment` starting values, and whether peers need the split or stay scalar.
-- **How asymmetric** should build-vs-lose be? Start mild; the spiral cap already supplies the
-  scary nonlinearity at the low end.
+  `credCommitment` starting values. **Peers: resolved — stay scalar** (a stub slated for rework).
+- **How asymmetric** should build-vs-lose be? The stock already has mild asymmetry; start from
+  there. The spiral cap already supplies the scary nonlinearity at the low end.
 - **Should financial stress erode credibility directly?** Today credibility moves only with
   inflation deviation (+ guidance/events) — `financialStress` does not feed it. Plausibly a
   banking/market crisis should dent the bank's *perceived control* (and `credCommitment`
   especially). Worth checking during the credibility-numbers deep-dive whether adding a
   stress → credibility-decay term makes crises feel right, without double-counting the stress
   the bank is *resolving*.
+
+## 9. As built — Phase 1 (2026-05-31)
+
+One new state field, one behavioral change, six touched files, plus tests:
+
+- **`inflationExpectedShort`** added to `MacroState` (`types.ts`); `inflationExpected` kept as
+  the unchanged long anchor. Seeded at target in `init.ts`.
+- **`step.ts`** — the *only* behavioral change: `shortReal` nets out `prev.inflationExpectedShort`
+  instead of `prev.inflationExpected`. The short series is computed in the expectations block
+  (after the long anchor) from this tick's `inflation`/`outputGap`/`prev.credibility`, with the
+  asymmetric deflation floor, partial-adjusted via `partialAlphaWeekly`, clamped to [−0.50, 0.50],
+  and returned in the new state.
+- **`config.ts`** — four knobs (passthrough 0.6, gap-sensitivity 0.10, adjust-speed 0.5,
+  deflation-breathe 0.015).
+- **`persistence.ts`** — `SCHEMA_VERSION` 16→17.
+- **`Dashboard.tsx` / `TopBar.tsx`** — the real-rate readout subtracts the near-term series.
+- **Tests** — `step.test.ts` "two horizons" (4 cases); `spiral-sweep.measure.test.ts`
+  (≥1000-seed floor + disinflation probe + breathing measurement).
+
+**Sanity-check amendments folded in:** struck the Phase-0 `shortReal` escape hatch (went
+straight to a gated Phase 1); gap-implied short series (absorbed Phase 2); asymmetric
+credibility-scaled deflation floor (the spiral guard the original "decoupled" claim lacked);
+re-scoped the `shortReal` reroute into the 1000-seed sweep gate; fixed the persistence and
+forward-guidance-formula factual errors in the docs.
+
+**Deliberately deferred** (the bigger reconception, for the credibility-numbers deep-dive):
+two-sided credibility, the reputation accumulator, breakevens + IRP, and the forward-guidance
+rework with its anti-farming discipline. None shipped here.

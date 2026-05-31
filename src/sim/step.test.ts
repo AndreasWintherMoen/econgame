@@ -798,3 +798,94 @@ describe("inflation expectations anchoring (anti-spiral mechanism)", () => {
     );
   });
 });
+
+describe("near-term inflation expectation (two horizons, Phase 1)", () => {
+  const target = DEFAULT_CONFIG.initialInflationTarget;
+
+  // Seed a deflationary shock: realized inflation 4 pp below target across the
+  // aggregate + every sector, both expectations starting AT target so we watch
+  // them diverge. One quarter later the near-term series should have tracked the
+  // cold realized inflation down, while the long anchor (at high credibility)
+  // barely moves — the whole point of the two-horizon split.
+  const coldSeed = (credibility: number): MacroState => {
+    const base = createCalmInitialState(noShockConfig);
+    const cold = target - 0.04;
+    return {
+      ...base,
+      credibility,
+      inflation: cold,
+      inflationExpected: target,
+      inflationExpectedShort: target,
+      sectors: base.sectors.map((s) => ({ ...s, inflation: cold })),
+    };
+  };
+
+  const stepQuarter = (s: MacroState): MacroState => {
+    const rng = mulberry32(1);
+    let cur = s;
+    for (let w = 0; w < WEEKS_PER_QUARTER; w++) {
+      cur = step(cur, decisions(), rng, noShockConfig).state;
+    }
+    return cur;
+  };
+
+  it("breathes at high credibility: short dips below the pinned long anchor", () => {
+    const s = stepQuarter(coldSeed(0.9));
+    // Long anchor stays near target (high credibility pins it).
+    expect(Math.abs(s.inflationExpected - target)).toBeLessThan(0.01);
+    // Near-term expectation tracked cold realized inflation below the anchor...
+    expect(s.inflationExpectedShort).toBeLessThan(s.inflationExpected);
+    // ...materially — at least ~50 bp of real-rate "breathing" (the displayed
+    // real rate = policyRate − short, so this gap IS the breathing amplitude).
+    expect(s.inflationExpected - s.inflationExpectedShort).toBeGreaterThan(0.005);
+  });
+
+  it("the deflation guard scales breathing with credibility (spiral safety)", () => {
+    const hi = stepQuarter(coldSeed(0.9));
+    const lo = stepQuarter(coldSeed(0.2));
+    const hiDip = hi.inflationExpected - hi.inflationExpectedShort;
+    const loDip = lo.inflationExpected - lo.inflationExpectedShort;
+    // In the low-credibility (spiral) regime the credibility-scaled floor
+    // collapses the breathing: the near-term series stays anchored to (or above)
+    // the long anchor, so IS shortReal gains no new downside responsiveness there.
+    expect(loDip).toBeLessThan(hiDip - 0.005);
+  });
+
+  it("overheating breathes the other way (unfloored): short rises above the anchor", () => {
+    const base = createCalmInitialState(noShockConfig);
+    const hot = target + 0.04;
+    const s = stepQuarter({
+      ...base,
+      credibility: 0.9,
+      inflation: hot,
+      inflationExpected: target,
+      inflationExpectedShort: target,
+      sectors: base.sectors.map((sec) => ({ ...sec, inflation: hot })),
+    });
+    // Hot realized → near-term expectation above the anchor → displayed real rate
+    // falls (the real-rate channel of the Taylor principle). No deflation floor on
+    // this side, so it breathes freely.
+    expect(s.inflationExpectedShort).toBeGreaterThan(s.inflationExpected);
+  });
+
+  it("is calm in steady state: short tracks the long anchor at target, no spurious pulse", () => {
+    // Hold the NEUTRAL nominal rate (game-start 2.5% is deliberately mildly easy)
+    // so the economy is genuinely at rest; both expectations should stay at target
+    // and the short series must not drift away from the long anchor.
+    const neutral =
+      DEFAULT_CONFIG.neutralRealRate + DEFAULT_CONFIG.initialInflationTarget;
+    const d = decisions({
+      policyRate: neutral,
+      discountRate: neutral + DEFAULT_CONFIG.defaultDiscountSpread,
+    });
+    const rng = mulberry32(1);
+    let s = createCalmInitialState(noShockConfig);
+    for (let w = 0; w < WEEKS_PER_QUARTER; w++) {
+      s = step(s, d, rng, noShockConfig).state;
+    }
+    expect(Math.abs(s.inflationExpectedShort - target)).toBeLessThan(0.002);
+    expect(Math.abs(s.inflationExpectedShort - s.inflationExpected)).toBeLessThan(
+      0.002,
+    );
+  });
+});

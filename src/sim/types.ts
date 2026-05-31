@@ -49,7 +49,14 @@ export interface MacroState {
   housingLtvCap: number;
   capitalRatioMin: number;
   inflation: number;
+  /** Long-run (5–10y) anchored inflation expectation: credibility-weighted blend
+   * of target and realized, floored by expectationsAnchorFloor. Drives the Phillips
+   * curve, the long real rate, FX/UIP, equity discounting, and peers. */
   inflationExpected: number;
+  /** Near-term (~1y) inflation expectation: tracks the cycle (realized pass-through
+   * + a forward-looking output-gap lead), with a credibility-scaled deflation-side
+   * floor. Feeds ONLY the displayed real policy rate and the IS `shortReal` leg. */
+  inflationExpectedShort: number;
   outputGap: number;
   realGDP: number;
   potentialGDP: number;
