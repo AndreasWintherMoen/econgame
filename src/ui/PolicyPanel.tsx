@@ -858,13 +858,19 @@ function RatePathLocked({ state }: { state: MacroState }) {
   // quarter, including one landing THIS quarter (quartersAhead 0), which is your cue
   // to actually make that move on the policy rate now.
   const publishQ = quarterFromWeek(state.guidance.publishedAtWeek);
+  let running = state.policyRate;
   const promised = state.guidance.adjustments
     .map((a) => {
       const targetQ = publishQ + a.atQuarter;
       return { targetQ, quartersAhead: targetQ - curQ, delta: a.delta };
     })
     .filter((m) => m.quartersAhead >= 0)
-    .sort((x, y) => x.targetQ - y.targetQ);
+    .sort((x, y) => x.targetQ - y.targetQ)
+    // Running policy-rate level the schedule implies once each move has landed.
+    .map((m) => {
+      running += m.delta;
+      return { ...m, level: running };
+    });
   return (
     <div style={{ display: "flex", gap: 16, alignItems: "stretch", minWidth: 0 }}>
       <div style={{ flex: "0 0 240px", minWidth: 0 }}>
@@ -912,8 +918,16 @@ function RatePathLocked({ state }: { state: MacroState }) {
                 <span style={{ minWidth: 64 }}>
                   {quarterLabel(m.targetQ * WEEKS_PER_QUARTER)}
                 </span>
-                <span style={{ color: m.delta >= 0 ? "#7ee787" : "#ff7b72" }}>
+                <span
+                  style={{
+                    minWidth: 54,
+                    color: m.delta >= 0 ? "#7ee787" : "#ff7b72",
+                  }}
+                >
                   {fmtBp(m.delta)}
+                </span>
+                <span style={{ color: "var(--text-dim)" }}>
+                  → {fmtPct(m.level)}
                 </span>
                 {due && (
                   <span style={{ fontSize: 11, color: "var(--text)" }}>
