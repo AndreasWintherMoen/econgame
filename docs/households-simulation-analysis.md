@@ -557,6 +557,38 @@ currently cannot show.
     redistribution simplex doesn't disturb the macro.
   - Deferred: a separate top-tier capital-income cyclicality (the very top's income
     is bonus/market-driven and should swing more in busts) — a noted refinement.
+- **Phase F — VOIDED (2026-06-01).** Drifting the per-tier variable-rate exposure
+  *within a game* is the lowest-value item: the real story is the **cross-country**
+  variation (US ~90% fixed vs Norway ~90% variable), which is structural and barely
+  moves over decades; the outstanding-stock share crawls. The frozen per-tier values
+  already serve as "this country's profile." The only worthwhile version would be a
+  **per-country procedural trait** (different runs feel like the US vs Norway — fast
+  vs slow rate transmission), which is a world-gen feature, not a within-game
+  dynamic — parked as optional polish, not done.
+
+## Deferred — stock-market valuation anchor (flagged 2026-06-01, revisit after playtesting)
+
+Today equity (`stepEquity`, `src/sim/markets.ts`) is a **random walk with drift**:
+`return = drift + equityGapBeta·Δ(output gap) − equityRateBeta·Δ(real long rate) +
+noise`. It reacts to *changes* in the economy and rates (an improving economy and
+falling rates lift it) but has **no fundamental level anchor** — the price can wander
+away from what the economy justifies and never mean-revert. Short-run-realistic
+(real indices ≈ random walks) but missing the long-run valuation anchor.
+
+**Proposed enhancement** (Andreas asked about this 2026-06-01; do after Phase A–E
+playtesting): give equity a **fair value** tied to the economy — earnings ∝ real
+output, discounted by the real rate (low rates ⇒ higher fair value) — and add a
+gentle mean-reversion of the price toward fair value. Benefits:
+1. The equity *level* tracks the economy, not just its changes.
+2. Enables **overvaluation → correction** (bubbles burst) and undervaluation →
+   recovery — a real, readable market dynamic.
+3. Makes the Phase E inequality equity-gap signal **naturally stationary**, so the
+   `shareEquityGapBias` workaround (subtracting the EMA-lag constant) can be deleted.
+
+**Risk/cost:** markets is a working subsystem feeding the inequality channel, the
+TopBar, and event shocks. Do it as a focused change with the spiral sweep + an
+equity-trajectory eyeball, and re-verify the Phase E share dynamics afterward (the
+equity-gap signal changes shape).
 
 ## Appendix A — Calibration targets
 
