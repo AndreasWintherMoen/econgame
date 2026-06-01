@@ -471,6 +471,33 @@ currently cannot show.
     Mian-Sufi "levered losses" demand channel (deleveraging → larger GDP drag);
     that was offered and declined in favour of the conservative fragility-only
     design. So the small GDP effect is intended — do NOT "fix" it as a bug.
+- **Phase C — DONE (2026-06-01). Countercyclical precautionary saving (the
+  paradox of thrift).** `TierState.savingRate` rises above its structural baseline
+  in downturns (one-sided in the negative output gap × tier cyclicality ×
+  `liquidityCap`, tanh-saturating at `precautionarySavingMaxBump`,
+  partial-adjusting ~1.2yr half-life, mean-reverting to baseline as the gap
+  closes). The bottom tiers are liquidity-constrained (`liquidityCap`
+  0.15/0.35/0.7/1.0/1.0) so the precautionary rise — and its drag — concentrates
+  in the middle/upper tiers. Two effects: (1) the rising saving cuts the displayed
+  consumption index (`precautionarySavingConsumptionBeta`); (2) **unlike DTI, this
+  one is meant to move GDP** — a direct, level-based `precautionarySavingGapElasticity`
+  drag (excess saving = demand withdrawn) persistently depresses the output gap.
+  This was necessary because the existing consumption→gap channel is growth-based
+  and only feels the *transition*, so without the level drag the channel was a
+  near-no-op (the DTI lesson). `computeDebtServiceRatio` keeps using the frozen
+  `params.savingsRate` (NOT the dynamic state) — wiring the dynamic rate there
+  would double-count the rate→cash-flow channel. No direct rate→saving term (it
+  arrives via the lagged gap). Per-tier saving published (noisy); surfaced as a
+  summary KPI + a by-tier chart.
+  - **Calibration (swept, then chose with headroom):** gain 1.2 ⇒ ~+2.5pp
+    aggregate saving swing in a moderate recession (cf. IMF +2.3pp in the GFC);
+    gap-elasticity 0.2 ⇒ a −3.5% recession runs ~0.3–0.7pp deeper, and the
+    full-config (events ON) 5th-pct spiral floor moves −9.67% → −10.38% (deepest
+    −14.06% → −14.84%). Swept 0→0.7: behaviour is smooth/monotonic (no cartoon
+    blow-up — the per-tier maxBump saturates the drag), and 0.2 leaves headroom vs
+    the near-unstable spiral while still being a clearly visible amplifier. Easy to
+    dial up (`precautionarySavingGapElasticity`) if more bite is wanted.
+  - Deferred: cyclical MPC lift (Gross-Noto-Wang ~+20–30% MPC in recessions).
 
 ## Appendix A — Calibration targets
 

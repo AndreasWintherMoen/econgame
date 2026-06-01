@@ -116,6 +116,7 @@ export interface SimConfig {
   householdShareNoiseSigma: number;
   householdDtiNoiseSigma: number;
   householdStressNoiseSigma: number;
+  householdSavingNoiseSigma: number;
   /** Measurement noise on each sector's quarterly GDP-growth contribution (a
    * small pp figure; industry-level estimates are noisy and don't perfectly
    * reconcile with headline GDP in reality). */
@@ -335,6 +336,37 @@ export interface SimConfig {
    * Keeps a sustained boom/bust bounded without a hard clamp. */
   householdDtiSoftBand: number;
   householdDtiHardBand: number;
+  // --- Countercyclical precautionary saving (Phase C) -----------------------
+  // In a downturn households save more (precautionary motive — fear of job loss),
+  // which mechanically cuts consumption and, via the existing consumption→gap
+  // channel, deepens the slump — the "paradox of thrift". This is a genuine
+  // contractionary amplifier (unlike the DTI channel), so it's bounded hard:
+  // one-sided (only fires when the gap is negative), credit-constrained at the
+  // bottom (params.liquidityCap), capped per tier, slow-adjusting, and
+  // mean-reverting to baseline as the gap closes (paradox-of-thrift WITH a
+  // symmetric recovery, not a ratchet).
+  /** Desired precautionary saving bump per unit of negative output gap, before
+   * the per-tier cyclicality × liquidityCap scaling. Tuned for a believable
+   * +2–4pp aggregate saving swing in a moderate recession. */
+  precautionarySavingGain: number;
+  /** Hard cap on any single tier's precautionary saving bump (fraction of income). */
+  precautionarySavingMaxBump: number;
+  /** Speed (per quarter, ×DT weekly) the actual saving rate adjusts toward its
+   * desired level — slow, so saving lags the gap and unwinds over 1–2 years. */
+  precautionarySavingAdjustSpeed: number;
+  /** Consumption-growth response per unit rise in the saving rate (≈1: a +1pp
+   * rise in saving is ~−1pp of consumption that period). Drives the displayed
+   * consumption INDEX down when saving rises. */
+  precautionarySavingConsumptionBeta: number;
+  /** Direct output-gap drag per unit of income-share-weighted EXCESS saving
+   * (saving above the structural baseline). This is the paradox-of-thrift
+   * amplifier: while households hold saving elevated, that demand is withdrawn
+   * from the economy and the gap is persistently depressed (a LEVEL effect — the
+   * growth-based consumption→gap channel only feels the transition). Uses the
+   * one-tick-lagged saving (computed from the provisional gap) so there's no
+   * same-tick circularity. The most powerful — and most destabilising — knob
+   * here; swept against the spiral floor. */
+  precautionarySavingGapElasticity: number;
   /** Tier consumption response per UNIT rise in the debt-service ratio (which is
    * a fraction of income — NOT per 100 bp; 1.0 here = response to a full +1.0 DSR). */
   tierConsumptionDebtServiceBeta: number;
@@ -499,6 +531,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   householdShareNoiseSigma: 0.002, // ~0.2 pp on each tier's income share
   householdDtiNoiseSigma: 0.01, // ~0.01× on the DTI ratio
   householdStressNoiseSigma: 0.02, // small — stress is shown as a coarse bucket
+  householdSavingNoiseSigma: 0.002, // ~0.2pp on the saving rate
   sectorContributionNoiseSigma: 0.0005, // ~0.05 pp on a sector's GDP contribution
 
   termPremiumPerYear: 0.0008, // 8 bp per year (⇒ ~80 bp baseline at 10y)
@@ -577,6 +610,18 @@ export const DEFAULT_CONFIG: SimConfig = {
   householdDtiReversion: 0.035, // per quarter ⇒ ~5yr DTI-gap half-life
   householdDtiSoftBand: 0.25, // linear within ±25% of the anchor
   householdDtiHardBand: 0.45, // asymptote at ±45% of the anchor
+  // Precautionary saving — calibrated by sweep (Phase C). gain 1.2 gives a
+  // realistic ~+2.5pp aggregate saving swing in a moderate recession (cf. the
+  // IMF's +2.3pp in the GFC). gap-elasticity 0.2 makes it a clear paradox-of-thrift
+  // amplifier (a −3.5% recession runs ~0.3–0.7pp deeper) while the 5th-pct spiral
+  // floor worsens only ~0.7pp (−9.8% → −10.5% in the 500-seed sweep) — impactful
+  // but with headroom left vs the near-unstable spiral. The per-tier maxBump (via
+  // tanh saturation) caps the drag so it can't run away even in a deep slump.
+  precautionarySavingGain: 1.2,
+  precautionarySavingMaxBump: 0.06, // ≤ +6pp on any one tier
+  precautionarySavingAdjustSpeed: 0.25, // per quarter ⇒ ~1.2yr half-life
+  precautionarySavingConsumptionBeta: 1.0,
+  precautionarySavingGapElasticity: 0.2,
   tierConsumptionDebtServiceBeta: 1.5,
   tierConsumptionIncomeBeta: 0.7,
   tierConsumptionGapElasticity: 0.10,

@@ -158,6 +158,7 @@ export function HouseholdsTab() {
     ),
     shares,
   );
+  const aggSaving = weightedAgg(release?.tierSavingsRate, shares);
   const gini = release?.householdGini ?? null;
   const giniYearAgo = release
     ? releaseYearAgo(run.releases, release.releasedAtWeek)?.householdGini
@@ -196,6 +197,7 @@ export function HouseholdsTab() {
   const incomeSeries = perTier((r) => r.tierIncomeYoY, 100);
   const consumptionSeries = perTier((r) => r.tierConsumptionYoY, 100);
   const dtiSeries = perTier((r) => r.tierDebtToIncome, 1);
+  const savingSeries = perTier((r) => r.tierSavingsRate, 100);
 
   return (
     <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 12 }}>
@@ -232,9 +234,14 @@ export function HouseholdsTab() {
             </span>
             <span style={KPI_SUB}>weighted average</span>
           </div>
-          <div style={{ ...KPI, borderRight: "none" }}>
+          <div style={KPI}>
             <span style={KPI_LABEL}>Debt service</span>
             <span style={KPI_VALUE}>{aggDsr === null ? "—" : pct(aggDsr, 1)}</span>
+            <span style={KPI_SUB}>of income, weighted</span>
+          </div>
+          <div style={{ ...KPI, borderRight: "none" }}>
+            <span style={KPI_LABEL}>Saving rate</span>
+            <span style={KPI_VALUE}>{aggSaving === null ? "—" : pct(aggSaving, 1)}</span>
             <span style={KPI_SUB}>of income, weighted</span>
           </div>
         </div>
@@ -411,6 +418,18 @@ export function HouseholdsTab() {
             height={240}
             yScale
             persistKey="households-consumption"
+            {...axis}
+          />
+        </div>
+        <div style={PANEL}>
+          <LineChart
+            title="Saving rate by tier (rises in downturns)"
+            yName="%"
+            yFormatter={(v) => `${v.toFixed(1)}%`}
+            series={savingSeries}
+            height={240}
+            yScale
+            persistKey="households-saving"
             {...axis}
           />
         </div>

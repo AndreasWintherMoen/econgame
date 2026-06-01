@@ -648,6 +648,48 @@ describe("Phase 3 monetary tools", () => {
     expect(t3OnHiked.stress).toBeGreaterThan(t3OffHiked.stress);
   });
 
+  it("precautionary saving rises in a recession and deepens the gap (paradox of thrift)", () => {
+    // Two arms, identical sustained tightening: ON (default) vs OFF (the
+    // saving→gap drag disabled). The tightening opens a negative gap; saving rises
+    // in both, but only the ON arm feeds that back into a deeper gap.
+    const offConfig: SimConfig = { ...noShockConfig, precautionarySavingGapElasticity: 0 };
+    let on = createCalmInitialState(noShockConfig);
+    let off = createCalmInitialState(offConfig);
+    const rOn = mulberry32(5);
+    const rOff = mulberry32(5);
+    const hike = decisions({ policyRate: NEUTRAL_RATE + 0.045, discountRate: NEUTRAL_RATE + 0.05 });
+    for (let i = 0; i < 16 * WEEKS_PER_QUARTER; i++) {
+      on = step(on, hike, rOn, noShockConfig).state;
+      off = step(off, hike, rOff, offConfig).state;
+    }
+    const t3on = on.tiers.find((t) => t.id === "t3")!;
+    // Precautionary motive fired: middle-tier saving is up off its baseline.
+    expect(t3on.savingRate).toBeGreaterThan(paramsForTier("t3").savingsRate + 0.005);
+    // It's a recession, and the paradox-of-thrift drag makes the ON arm's gap
+    // strictly deeper than the otherwise-identical OFF arm.
+    expect(on.outputGap).toBeLessThan(0);
+    expect(on.outputGap).toBeLessThan(off.outputGap);
+  });
+
+  it("precautionary saving reverts to baseline once the gap closes", () => {
+    // Open a gap with a few years of tightening, then hold at neutral long enough
+    // for the gap to close — saving should mean-revert back toward its baseline.
+    let s = createCalmInitialState(noShockConfig);
+    const rng = mulberry32(5);
+    const hikeRate = NEUTRAL_RATE + 0.04;
+    for (let i = 0; i < 8 * WEEKS_PER_QUARTER; i++) {
+      s = step(s, decisions({ policyRate: hikeRate, discountRate: hikeRate + 0.005 }), rng, noShockConfig).state;
+    }
+    const savingInSlump = s.tiers.find((t) => t.id === "t3")!.savingRate;
+    expect(savingInSlump).toBeGreaterThan(paramsForTier("t3").savingsRate + 0.005);
+    for (let i = 0; i < 30 * WEEKS_PER_QUARTER; i++) {
+      s = step(s, decisions({ policyRate: NEUTRAL_RATE, discountRate: NEUTRAL_RATE + 0.005 }), rng, noShockConfig).state;
+    }
+    // Back near baseline once the economy has recovered (no ratchet).
+    const t3 = s.tiers.find((t) => t.id === "t3")!;
+    expect(Math.abs(t3.savingRate - paramsForTier("t3").savingsRate)).toBeLessThan(0.01);
+  });
+
   it("household DTI holds near its anchor at neutral with no shocks", () => {
     const s = runFor(
       40,

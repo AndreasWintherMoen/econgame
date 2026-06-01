@@ -1,6 +1,6 @@
 import { softClamp } from "./clamp";
 import type { SimConfig } from "./config";
-import { DT } from "./time";
+import { DT, partialAlphaWeekly } from "./time";
 
 export type TierId = "t1" | "t2" | "t3" | "t4" | "t5";
 
@@ -24,6 +24,12 @@ export interface TierParams {
   cyclicality: number;
   /** Initial default rate (annualised fraction of debt going bad). */
   initialDefaultRate: number;
+  /** How freely this tier can raise PRECAUTIONARY saving in a downturn (0..1).
+   * Low for the bottom tiers — they're liquidity-constrained / hand-to-mouth and
+   * can't build a buffer; ~1 for the comfortable top tiers. Scales the
+   * countercyclical saving response so the precautionary drag concentrates in the
+   * middle/upper tiers, matching the data (and limiting the contractionary loop). */
+  liquidityCap: number;
 }
 
 /**
@@ -51,6 +57,7 @@ export const DEFAULT_TIER_PARAMS: readonly TierParams[] = [
     savingsRate: 0.02,
     cyclicality: 1.4,
     initialDefaultRate: 0.05,
+    liquidityCap: 0.15, // hand-to-mouth: almost no room to build a buffer
   },
   {
     id: "t2",
@@ -63,6 +70,7 @@ export const DEFAULT_TIER_PARAMS: readonly TierParams[] = [
     savingsRate: 0.04,
     cyclicality: 1.2,
     initialDefaultRate: 0.03,
+    liquidityCap: 0.35,
   },
   {
     id: "t3",
@@ -75,6 +83,7 @@ export const DEFAULT_TIER_PARAMS: readonly TierParams[] = [
     savingsRate: 0.08,
     cyclicality: 1.0,
     initialDefaultRate: 0.02,
+    liquidityCap: 0.7,
   },
   {
     id: "t4",
@@ -87,6 +96,7 @@ export const DEFAULT_TIER_PARAMS: readonly TierParams[] = [
     savingsRate: 0.15,
     cyclicality: 0.85,
     initialDefaultRate: 0.012,
+    liquidityCap: 1.0,
   },
   {
     id: "t5",
@@ -99,6 +109,7 @@ export const DEFAULT_TIER_PARAMS: readonly TierParams[] = [
     savingsRate: 0.30,
     cyclicality: 0.7,
     initialDefaultRate: 0.005,
+    liquidityCap: 1.0,
   },
 ];
 
@@ -114,6 +125,11 @@ export interface TierState {
   defaultRate: number;
   /** Real consumption index (1.0 at run start). */
   consumptionIndex: number;
+  /** Current saving rate (fraction of income). Rises above the structural
+   * baseline (params.savingsRate) in downturns — precautionary saving — and
+   * mean-reverts back as the gap closes. The rise mechanically subtracts from
+   * consumption (the paradox of thrift). */
+  savingRate: number;
   /** Composite stress index: rising debt service + rising defaults + falling
    * real consumption. 0 ≈ calm, ~0.7+ severe. Feeds the macro financialStress
    * aggregate. */
@@ -237,6 +253,34 @@ export function stepTiers(
     const incomeIndex = Math.max(0.01, tier.incomeIndex * (1 + incomeGrowth));
 
     const dDebtService = debtServiceRatio - tier.debtServiceRatio;
+
+    // --- Countercyclical precautionary saving (paradox of thrift) ------------
+    // A negative output gap raises desired saving (fear of job loss), which cuts
+    // consumption below. One-sided (max(0,−gap)), concentrated in tiers that can
+    // actually build a buffer (liquidityCap — the bottom tiers are
+    // hand-to-mouth), capped per tier, and smooth-saturating (tanh) so the
+    // deepest recessions don't show a kink at the cap. The actual rate
+    // partial-adjusts slowly toward desired and mean-reverts to the structural
+    // baseline as the gap closes — so the contraction has a symmetric recovery,
+    // not a ratchet. (Uses the provisional gap, like the income channel, so no
+    // same-tick circularity with the gap this consumption drag feeds.)
+    const recession = Math.max(0, -context.aggregateOutputGap);
+    const desiredBump =
+      config.precautionarySavingMaxBump *
+      Math.tanh(
+        (config.precautionarySavingGain *
+          recession *
+          params.cyclicality *
+          params.liquidityCap) /
+          config.precautionarySavingMaxBump,
+      );
+    const desiredSavingRate = params.savingsRate + desiredBump;
+    const savingRate =
+      tier.savingRate +
+      partialAlphaWeekly(config.precautionarySavingAdjustSpeed) *
+        (desiredSavingRate - tier.savingRate);
+    const dSaving = savingRate - tier.savingRate;
+
     // Per-tier MPC scales the income→consumption response (high-MPC poor move
     // more out of income than low-MPC rich). Normalised by MEAN_MPC so the
     // income-share-weighted aggregate *cyclical* elasticity stays at
@@ -255,7 +299,8 @@ export function stepTiers(
     const consumptionGrowth =
       context.trendWeeklyGrowth +
       incomeBeta * incomeDeviation -
-      config.tierConsumptionDebtServiceBeta * dDebtService;
+      config.tierConsumptionDebtServiceBeta * dDebtService -
+      config.precautionarySavingConsumptionBeta * dSaving;
     const consumptionIndex = Math.max(
       0.01,
       tier.consumptionIndex * (1 + consumptionGrowth),
@@ -307,6 +352,7 @@ export function stepTiers(
       incomeIndex,
       debtToIncome, // slow, bounded, mean-reverting credit cycle (Phase B)
       debtServiceRatio,
+      savingRate,
       defaultRate,
       consumptionIndex,
       stress,

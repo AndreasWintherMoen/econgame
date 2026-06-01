@@ -37,6 +37,7 @@ function householdFigures(
   | "tierIncomeShares"
   | "tierDebtToIncome"
   | "tierStress"
+  | "tierSavingsRate"
   | "tierIncomeYoY"
   | "tierConsumptionYoY"
 > {
@@ -59,12 +60,16 @@ function householdFigures(
   const tierStress = truth.tiers.map(
     (t) => Math.max(0, t.stress + sampleNormal(rng, 0, config.householdStressNoiseSigma)),
   );
+  const tierSavingsRate = truth.tiers.map(
+    (t) => Math.max(0, t.savingRate + sampleNormal(rng, 0, config.householdSavingNoiseSigma)),
+  );
   const levels = {
     tierDefaultRates,
     householdGini,
     tierIncomeShares,
     tierDebtToIncome,
     tierStress,
+    tierSavingsRate,
   };
   if (!yearAgoTruth) return levels;
 

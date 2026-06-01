@@ -535,7 +535,24 @@ export function step(
     config,
     trendWeekly,
   );
-  const outputGap = softClamp(provisionalGap + tierContribution, 0.20, 0.50);
+  // Paradox of thrift: income-share-weighted EXCESS precautionary saving (above
+  // each tier's structural baseline) is demand withdrawn from the economy, so it
+  // directly and persistently depresses the output gap while elevated. A level
+  // effect — the growth-based tierGapContribution above only feels the transition.
+  // newTiers' saving was computed from the provisional (lagged) gap, so this
+  // closes the loop with a one-tick lag (no same-tick circularity).
+  const excessSaving = newTiers.reduce(
+    (acc, t, i) =>
+      acc + DEFAULT_TIER_PARAMS[i]!.incomeShare * (t.savingRate - DEFAULT_TIER_PARAMS[i]!.savingsRate),
+    0,
+  );
+  const precautionarySavingDrag =
+    -config.precautionarySavingGapElasticity * excessSaving;
+  const outputGap = softClamp(
+    provisionalGap + tierContribution + precautionarySavingDrag,
+    0.20,
+    0.50,
+  );
   const aggInflation = newSectors.reduce((acc, s, i) => {
     const w = DEFAULT_SECTOR_PARAMS[i]!.cpiWeight;
     return acc + w * s.inflation;

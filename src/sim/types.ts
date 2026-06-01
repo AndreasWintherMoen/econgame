@@ -180,6 +180,9 @@ export interface PublishedStats {
   /** Per-tier composite household-stress index (debt-service rise + default rise +
    * consumption fall), noisy released snapshot. Always present. */
   tierStress: number[];
+  /** Per-tier saving rate (fraction of income), noisy released snapshot. Rises
+   * above baseline in downturns (precautionary saving). Always present. */
+  tierSavingsRate: number[];
   /** Per-tier trailing-1y real income / consumption growth. Absent on releases in
    * the first warmup year (no year-ago state to compare against); always present
    * once the run has ≥1y of history (i.e. always at/after game start). */

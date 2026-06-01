@@ -81,6 +81,9 @@ export function createCalmInitialState(
       ),
       defaultRate: t.initialDefaultRate,
       consumptionIndex: 1.0,
+      // Seed at the structural baseline so the first step sees dSaving = 0 at the
+      // calm steady state (gap = 0 ⇒ no precautionary bump ⇒ no spurious pulse).
+      savingRate: t.savingsRate,
       stress: 0,
     })),
     markets: {

@@ -79,10 +79,16 @@ describe("monthly household figures on releases", () => {
       expect(r.tierIncomeShares).toHaveLength(tierCount);
       expect(r.tierDebtToIncome).toHaveLength(tierCount);
       expect(r.tierStress).toHaveLength(tierCount);
+      expect(r.tierSavingsRate).toHaveLength(tierCount);
       // Shares are renormalized after noising, so they still sum to ~1.
       const shareSum = r.tierIncomeShares.reduce((a, v) => a + v, 0);
       expect(shareSum).toBeCloseTo(1, 6);
-      for (const v of [...r.tierIncomeShares, ...r.tierDebtToIncome, ...r.tierStress]) {
+      for (const v of [
+        ...r.tierIncomeShares,
+        ...r.tierDebtToIncome,
+        ...r.tierStress,
+        ...r.tierSavingsRate,
+      ]) {
         expect(Number.isFinite(v)).toBe(true);
       }
     }
