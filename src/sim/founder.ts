@@ -100,7 +100,6 @@ function founderQe(state: MacroState, config: SimConfig): number {
   const QE_TAPER_FLOW = 5; // unwind speed once out of the ZLB (units/quarter)
   const QE_FLOW_SMOOTH = 0.34; // ~⅓ of the way to the desired stance per quarter
   const QE_NEUTRAL_BAND = 2; // don't bother unwinding the last couple of units
-  const QE_MIN_FLOW = 0.5; // snap tiny residual flows to a clean zero
 
   const target = uncappedTaylorTarget(state, config);
   const easingShortfall = Math.max(0, NOMINAL_FLOOR - target);
@@ -114,9 +113,12 @@ function founderQe(state: MacroState, config: SimConfig): number {
   } else {
     desired = 0;
   }
+  // Quantise to whole units: the player's QE control bumps in ±1-unit steps, so
+  // the founder (and the shared brain) should only leave the flow on values the
+  // player could also set. Rounding also snaps a tiny residual flow cleanly to 0.
   const flow =
     state.qeFlowQuarterly + QE_FLOW_SMOOTH * (desired - state.qeFlowQuarterly);
-  return Math.abs(flow) < QE_MIN_FLOW ? 0 : flow;
+  return Math.round(flow);
 }
 
 /** Countercyclical macroprudential stance: housing LTV cap + system capital-ratio
@@ -146,8 +148,11 @@ function founderMacroprudential(
   const CAP_STRESS_RELEASE = 0.02; // floor cut per 1.0 of excess financial stress
   const CAP_MIN = 0.08;
   const CAP_MAX = 0.14;
-  const LTV_STEP = 0.01; // quantise to 1 pp
-  const CAP_STEP = 0.0025; // quantise to 25 bp
+  // Quantise to the PLAYER's control increments, so the founder never leaves a
+  // value the player can't reproduce with their own levers (LTV bumps ±5 pp, the
+  // capital floor ±50 bp). The founder behaves like a player at the controls.
+  const LTV_STEP = 0.05; // 5 pp — matches the player's LTV bump
+  const CAP_STEP = 0.005; // 50 bp — matches the player's capital bump
 
   const housingParams = DEFAULT_SECTOR_PARAMS.find((p) => p.id === "housing");
   const housingSector = state.sectors.find((s) => s.id === "housing");
