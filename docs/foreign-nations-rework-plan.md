@@ -1,0 +1,302 @@
+# Foreign-nations rework — full parity + nation POV
+
+**Status:** planning (no code yet). Author pass: 2026-06-01.
+**Decision locked:** full parity — every foreign peer becomes a *complete* home-equivalent
+economy, driven by an AI that sets the same 7 policy levers the player does; and the UI
+gains a **nation POV** mode (navigate into any country, see the whole app from its point of
+view, read-only).
+
+This doc is the living roadmap. It supersedes the thin-stub peer model described in
+`docs/ARCHITECTURE.md` → "What's a stub" / "Known weak spots" (foreign nations).
+
+---
+
+## 1. Why, and what "done" looks like
+
+Today the 5 peers are a **mean-field stub**: a handful of aggregate equations (one IS gap,
+one Phillips inflation, an anchored expectation, a smoothed Taylor rate, an FX rate, an
+equity index) with **no economy underneath** — no sectors, households, credit, or markets.
+That's why their history charts look fake and why they throw cartoon inflation (15–43%) and
+rates (7–26%): a loose inflation soft-clamp (~30–60%) plus oscillation-prone Taylor momentum
+terms, with no real economy to damp them. The docs already concluded tuning the stub further
+is a dead end ("the ceiling is low by construction").
+
+**The player only ever controls 7 levers** (the Policy tab: policy rate, discount rate,
+reserve ratio, QE/QT flow, forward-guidance rate path, housing LTV cap, capital-ratio min;
+FX intervention is the 8th standing order). Every other tab is read-only. So a believable
+foreign central bank is *tractable*: feed it the same information the player sees and let it
+fine-tune the same levers. We already do a primitive version of this — the 10-year warmup is
+driven by `founderTaylorDecisions`, which emits a full `Decisions` object every quarter and
+steps the full home economy on it.
+
+**Done =**
+- Each of the 6 countries (1 home + 5 peers) is a full economy stepped by **one shared
+  engine**. Peer history charts look as believable as home's.
+- Each peer's central bank is run by an AI reaction function that uses the levers the way
+  real central banks do, with a per-archetype *personality* (the petrostate tolerates more
+  inflation; the financial hub is macroprudentially active; the manufacturing exporter is
+  hawkish).
+- You can click into any nation and see the **entire existing UI** rendered from its POV at
+  `/nations/{id}`, with a back button and all interactive controls disabled. This doubles as
+  the AI debugger: jump into the AI's seat, see what it saw, compare to what you'd have done.
+- The home economy is **behaviorally unchanged** by the refactor (verified against the
+  existing test harnesses).
+
+---
+
+## 2. State map (what we learned from the code)
+
+### 2a. Country-specific vs. world-global
+
+`MacroState` (`src/sim/types.ts:68`) is almost entirely **one country's economy**. The only
+**truly world-global** fields:
+
+| Global field | Where | Note |
+|---|---|---|
+| `week` | types.ts | shared time tick |
+| `commodityShock` | types.ts:120 | global oil/commodity AR(1); every country applies it via its own `commoditySensitivity` |
+| `activeEvents` | types.ts:127 | world event list; each event targets home and/or specific peers |
+| `levelShock` | types.ts | ambiguous "money-market jitter" — provisionally global; resolve during Phase 1 |
+| RNG (`rng`, `noiseRng`) | RunState | one shared stream today |
+| chair/persona, `chairmen` | RunState | the *player* is home's chair; peers get AI "chairs" |
+
+**Everything else is country-specific** and must exist per country: `policyRate`,
+`discountRate`, `reserveRatio`, `cbBalanceSheet`, `qeFlowQuarterly`, `housingLtvCap`,
+`capitalRatioMin`, `inflation`, `inflationExpected`, `inflationExpectedShort`, `outputGap`,
+`realGDP`, `potentialGDP`, `unemployment`, `naturalUnemployment`, `credibility`,
+`inflationTarget`, `guidance` (rate path), `realRateGapBuffer`, `tpShock`, `markets`
+(yield curve + term premium + equity), `sectors[]`, `tiers[]` (households), `fxIndex`,
+`fxFlowQuarterly`, `fxReserves`, `equityEMA`, `financialStress`.
+
+### 2b. How history & saves are stored (the memory constraint)
+
+- `run.history` is appended **every week** (`src/state/store.ts:~226`), holding the **full
+  deep `MacroState`** (all sectors, tiers, yield curve, peers). ~2–3 KB/snapshot, ~1560
+  snapshots per 30-year run → ~4 MB raw / ~8 MB serialized today.
+- Six full economies at weekly resolution ≈ **6×** that.
+- **Decision (2026-06-01): weekly snapshots for all six nations.** The user has ample RAM
+  (128 GB), so the in-memory cost is a non-issue, and the on-disk IndexedDB save (the only real
+  limit — disk, not RAM; modern browsers allow GBs) is only tens of MB even for a 40-year,
+  6-nation run. No decimation; peers get the same chart fidelity as home. Phase 4 is therefore
+  just a "confirm the save size is sane" verification, not a decimation scheme.
+- `persistence.ts` gates on exact `SCHEMA_VERSION` (currently 26) with **no migration** — a
+  shape change bumps it and rejects old saves. Per CLAUDE.md, breaking saves is fine.
+
+### 2c. Coupling points (home ↔ peers), today
+
+- **Commodity shock:** global; each peer applies it via `commoditySensitivity` (peerStep.ts:65).
+- **Trade/FX:** `computeHomeTrade` (peerStep.ts:337) reads all peers' `fxVsHome` + `outputGap`,
+  weighted by `gdpShare × openness`, to produce home's FX index + net-exports gap contribution.
+  **One-tick lagged** (peers stepped, then home reads them). Peers do *not* see home's gap or
+  credibility — only the real-rate differential via UIP.
+- **Events:** each `ActiveEvent` carries `peerTargets`; effects aggregated per-country.
+
+### 2d. RNG
+
+One shared `rng` stream; peers draw in fixed order after home's shocks. **Planned
+improvement:** per-country sub-streams derived from the master seed, so a country's
+randomness is independent of how many countries exist / their order. Breaks determinism vs.
+old saves (fine).
+
+### 2e. UI state-sourcing (the POV constraint)
+
+- App shell `src/ui/App.tsx`; **tab state is local `useState`, not the store**; 9 tabs.
+- **Every tab hard-codes home**: `useGameStore((s) => s.run)` + `currentMacro(run)` /
+  `run.history` / `run.releases`. (TopBar, PolicyPanel, Dashboard, Sectors, Households,
+  Markets, History, Events, Chairman, Foreign all follow this pattern.)
+- **No routing library exists.** Only URL use today is reading a seed from `location.search`.
+- **All interactive controls live in PolicyPanel** (~41 handlers, all `patchPending(...)`),
+  plus the header's "Next Quarter" / skip buttons and SavesPanel.
+- `ForeignTab.tsx` already renders a per-peer detail view (`PeerDetail`) from
+  `run.history[].peers[]` — largely obsoleted by the POV approach (the tab becomes a nations
+  list; the whole app becomes the "detail view").
+
+---
+
+## 3. Target architecture
+
+**Minimal-churn state split (recommended).** Keep home's economy fields at the *top level* of
+`MacroState` (so existing home code & UI keep working), and upgrade peers from stub to the
+same rich shape:
+
+```
+CountryEconomy   // all country-specific fields (policyRate … financialStress, sectors, tiers, markets, fx…)
+MacroState  =  CountryEconomy
+             & { week, commodityShock, levelShock, activeEvents,
+                 peers: CountryEconomy[] }     // home is the top level; peers are full economies
+```
+
+- `CountryEconomy` contains **no** `peers`/`week`/events (those are world-level) → no recursion.
+- A new **`stepCountry(economy, decisions, worldCtx, rng, config, mods) → { economy, events }`**
+  is extracted from today's home pipeline. Home is stepped by destructuring the top-level
+  fields into a `CountryEconomy`, stepping, and spreading back; each peer is stepped directly.
+- A thin **world loop** (`stepWorld`, effectively today's `step`): evolve global shocks + roll
+  events → step every country (home with the player's `Decisions`, peers with their AI's) →
+  resolve trade/FX coupling across countries → assemble the new `MacroState`.
+- A shared **`centralBankPolicy(economy, observedStats, config, personality) → Decisions`** —
+  the generalized, leveled-up founder rule — drives every non-player central bank (and the
+  home warmup).
+- UI gains accessors **`viewedEconomy(run, id)` / `viewedHistory(run, id)` /
+  `viewedReleases(run, id)`** returning a uniform `CountryEconomy`(+history/releases) for home
+  (top-level) or any peer. Every tab reads through these instead of `currentMacro(run)` etc.
+
+Why this shape: it protects the working home sim (the #1 priority) by keeping home's fields
+where they are, turning a terrifying whole-codebase type migration into a contained
+extraction + a peer upgrade.
+
+**Home is just the player-flagged archetype nation.** There are already six archetypes in
+`archetypes.ts` — the five peers plus a `"default"` advanced-services one that home implicitly
+*is*. Principle: **all six nations are built by one uniform generator from their archetype
+(sector composition + dynamics profile); the only thing that makes home special is a "player"
+flag.** At world-generation we build six `CountryEconomy` objects, then place the
+player-flagged one in the home (top-level) slot and the other five in `peers[]`. Generation is
+symmetric; storage keeps home cheap (minimal churn). This delivers the longer-term goal — *home
+is no longer a hand-named special case, and "choose which nation you play as" is just picking
+which archetype gets the player flag at startup* — **without** the riskier "rip every home
+field into a uniform `countries[]` array" refactor. (You're appointed to one central bank and
+run it; nation choice is a startup decision, not a mid-game swap, so top-level home is fine.)
+Concrete near-term tasks this implies: give the `"default"` archetype a fixed name + a dynamics
+profile, and remove the country-name field from the setup screen (the name comes from the
+archetype, like the peers'). The nation-*picker* UI itself is deferred (see Phase 6 / future).
+
+---
+
+## 4. Phased plan
+
+Each phase is independently testable and committable; the home sim is never left broken.
+
+### Phase 0 — Level up the warmup/founder central-bank AI *(standalone win + the AI foundation)*
+The founder (`src/sim/founder.ts`) only actively moves the **policy rate** (discount just
+trails it); reserve/QE/guidance/LTV/capital/FX are pinned at defaults, and it may not read
+signals added since it was written. Turn it into the **shared CB brain**:
+- Audit available signals vs. what it reads; wire in the missing ones (credibility,
+  financial stress, sector credit-growth/leverage, FX deviation, the two-horizon expectations).
+- Add reaction rules for the other levers, each firing only in the regime where real CBs use
+  it: **QE/QT** near the zero bound (or to lean on the term premium), **FX intervention** to
+  defend a currency far from fair value (reserves permitting), **LTV cap + capital-ratio**
+  macroprudential leaning into a credit/leverage boom, and an optional **guidance rate path**
+  consistent with the Taylor projection. Conservative by default — must not destabilize warmup.
+- **Acceptance:** `founder.test.ts` warmup-distribution checks stay centred/sane; ideally the
+  inherited-start distribution *improves* (more runs near zero-gap neutral). Commit.
+
+### Phase 1 — Extract `stepCountry` (engine refactor, home-only, behavior-preserving) *(highest risk)*
+- Introduce `CountryEconomy`; restructure `MacroState` per §3 (home fields stay top-level).
+- Extract `stepCountry` from the home pipeline; route home through it; resolve the `levelShock`
+  global-vs-country ambiguity. Peers may stay on the *old stub* this phase (the goal is purely:
+  prove home is unchanged through the new structure).
+- Add per-country RNG sub-streams (master seed → derived streams).
+- **Acceptance:** home behaves the same — `step.test.ts` relationships hold, the scenario
+  harness trajectories look unchanged, `recessionary-bias.measure.test.ts` floor unchanged
+  within noise. (Bit-identical to *old saves* is **not** required — no backcompat.) SCHEMA bump.
+  This is the scariest phase; do it alone, prove home unchanged, commit.
+
+### Phase 2 — Promote peers to full economies (sim)
+- Build **one uniform nation generator** that turns an archetype into a full `CountryEconomy`
+  — **finally consume the parked `archetypes.ts` sector compositions** (energy-heavy, agrarian,
+  finance-heavy, …) plus the `ARCHETYPE_PROFILES` dynamics knobs. Households, sectors, yield
+  curve, markets, credit, financial stress, CB balance sheet. **Home is regenerated through this
+  same path** as the player-flagged `"default"` archetype (give that archetype a fixed name + a
+  dynamics profile). The player flag is the only asymmetry.
+- Step every peer through `stepCountry`, with `centralBankPolicy` (Phase 0) producing its
+  `Decisions`. Build the `stepWorld` loop.
+- Generalize the coupling: multilateral trade/FX (extend `computeHomeTrade`), keep the global
+  commodity shock + event targeting. Decide whether peers now also feel home's cycle (trade)
+  symmetrically.
+- Each peer needs a procedural **warmup** too (so it joins with ~10y of believable history).
+- **Acceptance:** peer histories look believable (no cartoon inflation/rates); home still sane;
+  spiral floor unchanged; multi-decade sweep shows peers cycling, not exploding or flatlining.
+
+### Phase 3 — Per-country published-stats streams + peer AI on releases
+- Give every country its own noisy/lagged **releases** stream (generalize `publish.ts`).
+- Have each peer CB act on its **own releases** (the same information handicap the player has on
+  home) — the honest parity version, and it keeps the debugger truthful.
+- **Acceptance:** peer behavior stays sane under the information lag; POV renders peer releases.
+
+### Phase 4 — History/memory verification
+- Weekly snapshots for all six nations (decision §2b — no decimation). Measure real save size
+  on a long 6-nation run; confirm IndexedDB write/read and load times are fine. Only revisit
+  decimation if something surprises us.
+- **Acceptance:** a 40-year, 6-nation save writes, loads, and renders all nations' charts; size
+  and load time sane.
+
+### Phase 5 — UI: nation POV + observer mode + routing
+- Add **"viewed country"** state + `/nations/{id}` URL sync (lightweight hash/search-param
+  router; avoid a heavy dep unless we want react-router). Default view = home.
+- Introduce `viewedEconomy/History/Releases` accessors; **route every tab through them** (the
+  bulk of the UI work — mechanical, centralized via the existing `currentMacro`/`run.history`
+  call sites).
+- **Observer mode:** when viewed ≠ home, disable all PolicyPanel controls + header
+  advance/skip + saves; show a **back button** and a clear "observing {Nation}" banner.
+- Repurpose `ForeignTab` into a **nations list** (click a row → navigate into its POV).
+- **Debug overlay:** in a peer POV, surface *why* the AI chose its last move (which rule fired,
+  with the inputs) — turns "the AI did something weird" into a one-click investigation.
+- **Remove the country-name field** from the setup screen; home's name now comes from its
+  archetype (the player-facing half of "home is just an archetype nation").
+- **Acceptance:** can navigate into any nation, see every tab from its POV, nothing mutable;
+  back returns home; home play unaffected; setup screen no longer asks for a country name.
+
+### Phase 6 — Calibration, personalities, polish
+- Per-archetype **policy personalities** (hawkish/dovish, interventionist, macropru-active,
+  inflation-tolerant) + structural calibration so nations feel distinct and realistic. Because
+  home is now just an archetype nation, this calibration is what makes *every* nation — home
+  included — feel like a believable, distinct country.
+- Re-tune the FX/trade coupling now that peers no longer run chronically over-tight (this also
+  clears the long-pending FX/trade item in `recessionary-bias-plan.md` / ARCHITECTURE weak
+  spots, and lets us revisit the `fxAnchor`/PPP band).
+- Multi-decade, multi-seed sweeps across all 6 economies; tighten anything that drifts.
+- **Deferred / future:** a **nation-picker** at startup ("play as the energy exporter") — now
+  cheap, since generation is already uniform and the player flag is the only special-casing.
+  Just a setup-screen control that flags a different archetype as the player's.
+
+**Cross-cutting:** determinism tests for the world loop; SCHEMA bump; perf/memory measurement;
+keep ARCHITECTURE.md updated as each phase lands.
+
+---
+
+## 5. Key risks & mitigations
+
+| Risk | Mitigation |
+|---|---|
+| **Denting the working home sim during the extraction** (Phase 1) | Minimal-churn state split (home stays top-level); isolate Phase 1; gate on the scenario + recessionary-bias + step.test harnesses; no bit-identical requirement, just behavioral sanity. |
+| **Save/memory bloat** | Home-weekly / peers-quarterly snapshots (~1.4×, not 6×); measure on a long run in Phase 4. |
+| **Peer AI looks one-dimensional** (only ever moves the rate, unlike the player's 7 levers) | Phase 0 builds out all-lever reaction rules *before* peers exist, tested on the home warmup. |
+| **Peer economies inheriting the home spiral's near-instability** | Reuse home's anti-spiral machinery (expectations anchor floor, fiscal cushion) per country; sweep peer floors like we did for home. |
+| **Determinism regressions** | Per-country RNG sub-streams; world-loop determinism test (same seed+decisions → identical). |
+| **Performance** | Measured non-issue (~5 ms/quarter for 6 economies); revisit only if Phase 2 proves otherwise. |
+
+---
+
+## 6. Open decisions (with recommended defaults)
+
+1. **State structure** — **DECIDED: minimal-churn split** (home top-level, peers full
+   `CountryEconomy[]`), with *uniform generation* so home is conceptually just the
+   player-flagged archetype nation (§3). This keeps the working home sim low-risk while still
+   delivering the "home is an archetype nation / choose your nation later" goal. The alternative
+   uniform `countries[]` array is rejected: far more churn/risk for no benefit the accessors +
+   uniform generation don't already give us.
+2. **Peer history resolution** — **DECIDED: weekly snapshots for all six** (user has 128 GB RAM;
+   save size is tens of MB — fine). No decimation.
+3. **Peer AI: released vs. true stats** — *Recommended:* its own **released** stats (true
+   parity). Phase 3, so it doesn't block the core.
+4. **Routing** — *Recommended:* lightweight hash/search-param sync, no heavy dependency, unless
+   we later want react-router's nesting.
+5. **Time advance inside a peer POV** — *Recommended:* observer mode is fully read-only; advance
+   time from the home view. (Simplest, clearest.)
+6. **Symmetric trade coupling** — should peers feel home's cycle the way home feels theirs?
+   *Recommended:* yes, once peers are full (multilateral), but start home-centric and add
+   symmetry in Phase 2.
+
+---
+
+## 7. Appendix — primary file references
+
+| Area | Files |
+|---|---|
+| Sim core | `src/sim/step.ts`, `types.ts`, `init.ts`, `config.ts`, `time.ts` |
+| Peers (to rework) | `src/sim/peers.ts`, `peerStep.ts`, `archetypes.ts` (parked sector data) |
+| CB AI seed | `src/sim/founder.ts` (+ `founder.test.ts`) |
+| Subsystems to per-country | `sectors.ts`, `households.ts`, `markets.ts`, `publish.ts` |
+| Events coupling | `src/sim/events.ts` (`aggregatePeerEffects`, `peerTargets`) |
+| Persistence | `src/state/persistence.ts` (SCHEMA_VERSION gate), `src/state/store.ts` (history append) |
+| UI shell + tabs | `src/ui/App.tsx` (+ all `*Tab.tsx`, `TopBar.tsx`, `PolicyPanel.tsx`) |
+| Verification | `step.test.ts`, `scenarios.test.ts`, `recessionary-bias.measure.test.ts`, `founder.test.ts` |
