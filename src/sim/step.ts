@@ -523,6 +523,9 @@ export function step(
       trendWeeklyGrowth: trendWeekly,
       initialPolicyRate: config.initialPolicyRate,
       housingLeverageDeviation,
+      // Housing's net leverage growth this week (≈0 in calm) drives the
+      // household DTI credit cycle — see stepTiers / householdDtiCreditGain.
+      housingCreditNet: housingSector.creditGrowth - trendWeekly,
     },
     config,
   );

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CONFIG, type SimConfig } from "./config";
 import type { ActiveEvent } from "./events";
+import { paramsForTier } from "./households";
 import { createCalmInitialState } from "./init";
 import { mulberry32 } from "./rng";
 import { paramsForSector } from "./sectors";
@@ -589,6 +590,43 @@ describe("Phase 3 monetary tools", () => {
     const topDelta = topHike.debtServiceRatio - topBaseline.debtServiceRatio;
     expect(middleDelta).toBeGreaterThan(0);
     expect(middleDelta).toBeGreaterThan(topDelta);
+  });
+
+  // Neutral nominal rate: holding here leaves the housing credit cycle (and so
+  // the household DTI cycle) at rest, since the real rate sits at r*.
+  const NEUTRAL_RATE =
+    DEFAULT_CONFIG.neutralRealRate + DEFAULT_CONFIG.initialInflationTarget;
+
+  it("household DTI builds under sustained easing and deleverages under tightening", () => {
+    const { a: ease, b: tighten } = runPaired(
+      40,
+      decisions({ policyRate: NEUTRAL_RATE - 0.03, discountRate: NEUTRAL_RATE - 0.03 + 0.005 }),
+      decisions({ policyRate: NEUTRAL_RATE + 0.03, discountRate: NEUTRAL_RATE + 0.03 + 0.005 }),
+      5,
+    );
+    const anchor = 1.6; // t3 initialDebtToIncome
+    const t3Ease = ease.tiers.find((t) => t.id === "t3")!;
+    const t3Tighten = tighten.tiers.find((t) => t.id === "t3")!;
+    // Builds in a low-rate housing boom, deleverages under tightening.
+    expect(t3Ease.debtToIncome).toBeGreaterThan(anchor + 0.05);
+    expect(t3Tighten.debtToIncome).toBeLessThan(anchor - 0.05);
+    // …but stays inside the soft band (no runaway).
+    expect(t3Ease.debtToIncome).toBeLessThan(anchor * 1.5);
+    expect(t3Tighten.debtToIncome).toBeGreaterThan(anchor * 0.5);
+  });
+
+  it("household DTI holds near its anchor at neutral with no shocks", () => {
+    const s = runFor(
+      40,
+      decisions({ policyRate: NEUTRAL_RATE, discountRate: NEUTRAL_RATE + 0.005 }),
+      3,
+    );
+    // Each tier's DTI should sit within a few % of its frozen anchor — the credit
+    // cycle is at rest in steady state (no spurious drift).
+    for (const t of s.tiers) {
+      const anchor = paramsForTier(t.id).initialDebtToIncome;
+      expect(Math.abs(t.debtToIncome - anchor)).toBeLessThan(0.03 * anchor + 0.01);
+    }
   });
 
   it("default rate rises in a recession even with rates held at neutral", () => {

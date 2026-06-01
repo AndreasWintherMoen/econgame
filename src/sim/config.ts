@@ -310,6 +310,31 @@ export interface SimConfig {
    * or cycle shock is also firing. Multiplier on positive default stress is
    * 1 + gain × max(0, housing leverage deviation from baseline). 0 disables it. */
   leverageFragilityGain: number;
+  // --- Household DTI credit cycle (Phase B) ---------------------------------
+  // Per-tier debt-to-income evolves as a SLOW, bounded, mean-reverting stock
+  // coupled to the housing sector's credit cycle, instead of being frozen. The
+  // coupling signal is the housing sector's net leverage growth (creditGrowth −
+  // trendWeekly, ≈0 in calm), so household leverage builds in low-real-rate
+  // housing booms and deleverages in busts — and the player's LTV cap, which
+  // already throttles housing credit, flows through to households. Deliberately
+  // GENTLE: this is a colour-the-distribution channel, not a macro driver, and
+  // is tuned to the LOW end of the realistic range so it can't destabilise the
+  // (near-unstable) deflation spiral. DTI affects the economy ONLY through the
+  // existing internal debt-service path (no separate DTI→default term — that
+  // would double-count the housing-leverage "double trigger").
+  /** Build-up strength: per-week ΔDTI = gain × tier credit-appetite × housing
+   * net credit growth. Appetite = initialDTI / mean-initialDTI (the
+   * housing-leveraged middle tiers lever up most, net-saver top tier least). */
+  householdDtiCreditGain: number;
+  /** Mean-reversion of DTI toward its structural anchor (initialDebtToIncome),
+   * per quarter (×DT weekly). The primary stabiliser; sized for a multi-year
+   * (~5yr) half-life so the credit cycle is slow. */
+  householdDtiReversion: number;
+  /** Soft and hard half-width of the DTI band, as a FRACTION of the anchor: DTI
+   * deviates linearly up to soft×anchor, then softly asymptotes to hard×anchor.
+   * Keeps a sustained boom/bust bounded without a hard clamp. */
+  householdDtiSoftBand: number;
+  householdDtiHardBand: number;
   /** Tier consumption response per UNIT rise in the debt-service ratio (which is
    * a fraction of income — NOT per 100 bp; 1.0 here = response to a full +1.0 DSR). */
   tierConsumptionDebtServiceBeta: number;
@@ -543,6 +568,15 @@ export const DEFAULT_CONFIG: SimConfig = {
   tierDefaultRecessionSensitivity: 1.0,
   tierDefaultMinRatio: 0.2,
   leverageFragilityGain: 0.5,
+  // Household DTI credit cycle — deliberately gentle (low end of the realistic
+  // range). Calibrated so a sustained low-rate housing boom builds household
+  // leverage only ~+0.04–0.05/yr on the ratio (vs the ~+0.06–0.08/yr real-world
+  // figure) and a bust deleverages it, with a multi-year reversion half-life.
+  householdDtiCreditGain: 0.3, // low end: a sustained −300bp boom builds the
+  // middle tier's DTI only ~+0.045/yr (vs the ~+0.06–0.08/yr real-world figure)
+  householdDtiReversion: 0.035, // per quarter ⇒ ~5yr DTI-gap half-life
+  householdDtiSoftBand: 0.25, // linear within ±25% of the anchor
+  householdDtiHardBand: 0.45, // asymptote at ±45% of the anchor
   tierConsumptionDebtServiceBeta: 1.5,
   tierConsumptionIncomeBeta: 0.7,
   tierConsumptionGapElasticity: 0.10,

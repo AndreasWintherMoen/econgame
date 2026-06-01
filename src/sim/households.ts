@@ -1,3 +1,4 @@
+import { softClamp } from "./clamp";
 import type { SimConfig } from "./config";
 import { DT } from "./time";
 
@@ -137,6 +138,11 @@ export interface HouseholdContext {
    * initial). Amplifies the worsening direction of default stress only — see
    * config.leverageFragilityGain. */
   housingLeverageDeviation: number;
+  /** Housing sector's NET credit growth this week (creditGrowth − trendWeekly):
+   * ≈0 in calm, positive in a low-real-rate housing boom, negative in a bust.
+   * Drives the household DTI credit cycle (already carries the LTV-cap lever and
+   * credit-event shocks via the housing sector's own credit growth). */
+  housingCreditNet: number;
 }
 
 export function computeDebtServiceRatio(
@@ -166,6 +172,15 @@ const MEAN_MPC = DEFAULT_TIER_PARAMS.reduce(
   0,
 );
 
+/** Simple mean of the tiers' anchor DTI. Used to turn each tier's structural
+ * leverage into a relative "credit appetite" (initialDTI / mean), so the
+ * housing-leveraged middle tiers lever up most in a boom and the net-saver top
+ * tier least — without coupling appetite to variable-rate exposure (which governs
+ * rate pass-through speed, not borrowing appetite). */
+const MEAN_DTI =
+  DEFAULT_TIER_PARAMS.reduce((a, t) => a + t.initialDebtToIncome, 0) /
+  DEFAULT_TIER_PARAMS.length;
+
 export function stepTiers(
   prev: readonly TierState[],
   context: HouseholdContext,
@@ -173,9 +188,36 @@ export function stepTiers(
 ): TierState[] {
   return prev.map((tier, i) => {
     const params = DEFAULT_TIER_PARAMS[i]!;
+    const anchor = params.initialDebtToIncome;
+
+    // --- DTI credit cycle ----------------------------------------------------
+    // A slow, bounded, mean-reverting leverage stock. Build-up impulse rides the
+    // housing sector's net credit growth (≈0 in calm, + in booms, − in busts),
+    // scaled by the tier's relative borrowing appetite; mean-reversion to the
+    // structural anchor is the primary stabiliser; a soft band keeps a sustained
+    // boom/bust bounded. Evolved BEFORE the debt-service calc so DSR carries the
+    // slow leverage cycle, not just the rate. NOTE: DTI feeds the economy ONLY
+    // through the internal debt-service path below — there is deliberately no
+    // separate DTI→default term (the housing-leverage "double trigger" already
+    // owns leverage-driven default fragility; adding one here would double-count).
+    const creditAppetite = anchor / MEAN_DTI;
+    const creditImpulse =
+      config.householdDtiCreditGain * creditAppetite * context.housingCreditNet;
+    const dtiReversion =
+      config.householdDtiReversion * (anchor - tier.debtToIncome) * DT;
+    const rawDti = tier.debtToIncome + creditImpulse + dtiReversion;
+    const debtToIncome = Math.max(
+      0.01,
+      anchor +
+        softClamp(
+          rawDti - anchor,
+          config.householdDtiSoftBand * anchor,
+          config.householdDtiHardBand * anchor,
+        ),
+    );
 
     const debtServiceRatio = computeDebtServiceRatio(
-      tier.debtToIncome,
+      debtToIncome,
       context.policyRate,
       params.variableRateExposure,
       params.savingsRate,
@@ -263,7 +305,7 @@ export function stepTiers(
     return {
       id: tier.id,
       incomeIndex,
-      debtToIncome: tier.debtToIncome, // slow-evolving; held flat in Phase 7 v1
+      debtToIncome, // slow, bounded, mean-reverting credit cycle (Phase B)
       debtServiceRatio,
       defaultRate,
       consumptionIndex,

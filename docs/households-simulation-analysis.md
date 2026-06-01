@@ -439,15 +439,28 @@ currently cannot show.
   hoisted the calm/elevated/hot thresholds to a shared `stressBucket`. The live
   Gini is correct but moves *subtly* today (the income-cyclicality dispersion is
   small) — Phase E is what makes it visibly breathe.
-- **Consumption-trend bug (3b) — DEFERRED, and it's deeper than first written.**
-  The `<1` consumption-to-income elasticity (`tierConsumptionIncomeBeta = 0.7`,
-  ×`mpc/MEAN_MPC`) is applied to the **trend** growth, so not only do tiers
-  diverge (3b) but **aggregate** real consumption grows at ~0.7× income trend —
-  the consumption/income ratio drifts down over decades. Fixing it means applying
-  the MPC/elasticity to the *cyclical deviation* only (≈1 on trend), which shifts
-  aggregate consumption and thus `tierGapContribution` — so it needs its own
-  re-tuning + sweep. Folded into the Phase B work (which already reopens
-  `households.ts` and requires a sweep), not the observability phase.
+- **Phase B — DONE (2026-06-01).** Two isolated, separately-verified commits:
+  - **B1 (consumption-elasticity fix, 3b):** MPC now scales only the cyclical
+    deviation of income from trend, so consumption tracks income trend ~1:1 (was
+    0.7×, which drifted the consumption/income ratio down over decades and made
+    the bottom tiers' consumption diverge upward). The aggregate *cyclical*
+    response is unchanged, so the recessionary-bias sweep is identical to baseline.
+  - **B2 (DTI credit cycle):** `TierState.debtToIncome` is now a slow, bounded,
+    mean-reverting stock. The build-up impulse rides the housing sector's net
+    credit growth (`creditGrowth − trendWeekly`, ≈0 in calm — no steady-state
+    drift, and the LTV lever flows through); mean-reversion (~5yr half-life) is the
+    primary stabiliser; a soft band (±45% of anchor) bounds it. DTI feeds the
+    economy ONLY via the internal debt-service path (no DTI→default term — the
+    housing-leverage double-trigger already owns that). **Tuned conservatively**
+    per project preference: a sustained −300bp boom builds the middle tier's DTI
+    only ~+0.045/yr (below the +0.06–0.08/yr real-world range). A **1000-seed**
+    ON-vs-OFF sweep is identical (deep>5% 215/1000, spiral floor −9.12% both) —
+    zero macro disturbance. In-app, t3 DTI rode housing leverage (1.19→2.30) over
+    a warmup from 1.51→1.85.
+  - Deferred refinements: the income-dilution term and an explicit
+    bust-faster-than-boom asymmetry (the housing-credit signal already gives both
+    directions); per-tier `creditAppetite` is derived from `initialDTI / mean`
+    rather than a new param.
 
 ## Appendix A — Calibration targets
 
