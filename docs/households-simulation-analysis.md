@@ -590,6 +590,68 @@ TopBar, and event shocks. Do it as a focused change with the spiral sweep + an
 equity-trajectory eyeball, and re-verify the Phase E share dynamics afterward (the
 equity-gap signal changes shape).
 
+## Playtest findings (2026-06-01) — first live run of the completed household layer
+
+Seed 50902075 ("Westoria"). **Verdict: the household mechanism held up well**, even
+under an absurd stress test (three stacked credit-boom events + an oil shock + a
+broken-peer artifact). No NaNs, no blow-ups; behaviour stayed directionally correct
+— leverage built in the boom, debt service rose with rates + leverage (middle tier
+~17%), defaults stayed *latent-low* at full employment (the realistic "calm before
+the storm"), the Gini tracked the stock market, saving stayed flat with no downturn.
+Determinism + invariants held in play. Playtesting surfaced real bugs that the
+synthetic sweeps couldn't — all of them OUTSIDE the household layer.
+
+### Bugs surfaced (NOT fixed — user asked to leave sim code untouched mid-playtest)
+1. **Event duplicates stack and compound — real bug, event system, pre-existing.**
+   `rollEvent` (`events.ts`) picks a template by weight and **never checks
+   `activeEvents`**, so the same event re-triggers while already active. Effects
+   then COMPOUND — `aggregateHomeEffects` does `acc.creditGrowthMultiplier *= …`
+   per active event (and `+=` for additive shocks). The run had TWO identical
+   "Speculative credit frenzy" events live at once → roughly *doubled* the credit
+   boom (housing +53% credit growth, 3.74× leverage). **Fix:** in `rollEvent`, skip
+   a template already active, or INTENSIFY the existing event (bump severity /
+   refresh duration) instead of spawning a clone. Multiple *different* events
+   stacking is fine/intended; the same event cloning itself is not.
+2. **Published default rate not floored at 0 — minor.** `publish.ts` maps
+   `t.defaultRate + noise` with **no `Math.max(0,…)`** (every other published level
+   IS floored). The top tier (true default ~0.08%) can read slightly negative after
+   the ±8 bp measurement noise — visible as the default line dipping below 0.
+   Trivial one-line fix.
+3. **Aggregate default-rate KPI is income-weighted — minor/conceptual.** The
+   Households tab weights the aggregate default by income share (the shared
+   `weightedAgg`). A default rate is conceptually *debt*-weighted ("% of debt going
+   bad"); here it barely changes the number (~0.32% income- vs ~0.34% debt-weighted,
+   since the top quintile is biggest in both), but it's a category-slip worth a
+   small fix. (Debt-service / income / consumption KPIs ARE correctly income-weighted.)
+4. **Income-share column sums to 101% — cosmetic.** Integer rounding (true shares
+   sum to 1). Could show a decimal.
+
+### Confirmed weak spot → THE NEXT PROJECT: foreign-nations peers
+Peers showed **cartoon inflation (15–43%)** with policy rates 7–26% — the deliberate
+thin "mean-field" stub misbehaving (pre-existing, untouched by the household work).
+This contaminates the home FX (peers hyperinflate → home currency appreciates fast,
+index 1.14+) which leaks into home trade/output, so this run's FX/external reads are
+tainted (the domestic story stays clean). **Next: rework the foreign nations into a
+proper simulation** (parity with home) so FX/trade/external shocks become
+trustworthy — the #1 wanted rework in `docs/ARCHITECTURE.md`.
+
+### Parked ideas (consolidated, rough value order)
+- **Foreign-nations rework** — the next project (above).
+- **Event system:** (a) dedup/intensify duplicate events [bug #1 above]; (b)
+  distributional incidence — let events hit tiers differently (austerity & energy
+  shocks regressive; pandemic forced-saving/forbearance), being careful not to
+  double-count the aggregate hit the macro channel already delivers.
+- **Stock-market valuation anchor** — give equity a fundamentals-based fair value +
+  mean-reversion (bubbles/corrections; ties level to the economy). Bonus: makes the
+  Phase E equity-gap signal naturally stationary, letting us delete the
+  `shareEquityGapBias` workaround.
+- **Per-country leverage / variable-rate traits** — minor world-gen flavour (US-fixed
+  vs Norway-variable; high- vs low-leverage baselines). The only worthwhile slice of
+  the voided Phase F.
+- **Minor household fixes:** default-rate floor (#2), debt-weighted aggregate default
+  (#3), income-share rounding (#4); plus the long-noted top-tier capital-income
+  cyclicality and the income-cyclicality being gentle.
+
 ## Appendix A — Calibration targets
 
 | Quantity | Normal | Stress/peak | Cyclical swing | Lag / half-life |
