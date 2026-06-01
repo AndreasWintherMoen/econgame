@@ -461,6 +461,16 @@ currently cannot show.
     bust-faster-than-boom asymmetry (the housing-credit signal already gives both
     directions); per-tier `creditAppetite` is derived from `initialDTI / mean`
     rather than a new param.
+  - **Design decision (2026-06-01): DTI is a household-FRAGILITY channel, not a
+    strong macro driver — by choice.** It moves DTI/DSR/defaults/stress and makes
+    a leveraged economy more fragile when hiked (proven by a connectivity
+    regression test: a levered arm shows higher t3 debt service / defaults /
+    stress under a hike than a frozen-DTI arm). But its output-gap footprint is
+    intentionally small (~0.03pp per seed; defaults diverge ~0.5pp), which is what
+    keeps it from disturbing the working macro sim. We deliberately did NOT add a
+    Mian-Sufi "levered losses" demand channel (deleveraging → larger GDP drag);
+    that was offered and declined in favour of the conservative fragility-only
+    design. So the small GDP effect is intended — do NOT "fix" it as a bug.
 
 ## Appendix A — Calibration targets
 
