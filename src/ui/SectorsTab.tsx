@@ -12,7 +12,7 @@ import {
   type MacroState,
   type PublishedStats,
 } from "../sim/types";
-import { pct, pp, signedPct, stressColor, trailingYoY } from "./format";
+import { pct, pp, signedPct, stressBucket, stressColor, trailingYoY } from "./format";
 import { TimeRangeSelector } from "./TimeRangeSelector";
 
 // Distinct colors for the 10 sector lines, ordered to match
@@ -212,13 +212,7 @@ export function SectorsTab() {
                     <td style={TD}>
                       {dLev === null ? "—" : signedPct(dLev, 1)}
                     </td>
-                    <td style={TD}>
-                      {stress < 0.3
-                        ? "calm"
-                        : stress < 0.7
-                          ? "elevated"
-                          : "hot"}
-                    </td>
+                    <td style={TD}>{stressBucket(stress)}</td>
                   </tr>
                   {expanded && (
                     <tr>

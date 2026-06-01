@@ -428,6 +428,27 @@ currently cannot show.
 
 ---
 
+## Implementation status
+
+- **Phase A — DONE (2026-06-01).** Shipped as *pure observability*, no change to
+  economic behavior. Added always-on published household-distribution levels
+  (income Gini, live per-tier income shares, DTI, stress) on the noisy release
+  stream; rebuilt the tab to read only from releases (closing the DTI/stress
+  true-state leak); added an aggregate summary strip, a tiers × quarters stress
+  heatmap, and trend charts (Gini, shares, default, DTI, income, consumption);
+  hoisted the calm/elevated/hot thresholds to a shared `stressBucket`. The live
+  Gini is correct but moves *subtly* today (the income-cyclicality dispersion is
+  small) — Phase E is what makes it visibly breathe.
+- **Consumption-trend bug (3b) — DEFERRED, and it's deeper than first written.**
+  The `<1` consumption-to-income elasticity (`tierConsumptionIncomeBeta = 0.7`,
+  ×`mpc/MEAN_MPC`) is applied to the **trend** growth, so not only do tiers
+  diverge (3b) but **aggregate** real consumption grows at ~0.7× income trend —
+  the consumption/income ratio drifts down over decades. Fixing it means applying
+  the MPC/elasticity to the *cyclical deviation* only (≈1 on trend), which shifts
+  aggregate consumption and thus `tierGapContribution` — so it needs its own
+  re-tuning + sweep. Folded into the Phase B work (which already reopens
+  `households.ts` and requires a sweep), not the observability phase.
+
 ## Appendix A — Calibration targets
 
 | Quantity | Normal | Stress/peak | Cyclical swing | Lag / half-life |

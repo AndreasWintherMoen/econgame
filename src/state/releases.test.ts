@@ -69,6 +69,25 @@ describe("monthly household figures on releases", () => {
     }
   });
 
+  it("every release carries the household-distribution levels (gini, shares, dti, stress)", () => {
+    const run = runQuarters(13, 3);
+    const tierCount = run.history[0]!.tiers.length;
+    for (const r of run.releases) {
+      expect(Number.isFinite(r.householdGini)).toBe(true);
+      expect(r.householdGini).toBeGreaterThanOrEqual(0);
+      expect(r.householdGini).toBeLessThanOrEqual(1);
+      expect(r.tierIncomeShares).toHaveLength(tierCount);
+      expect(r.tierDebtToIncome).toHaveLength(tierCount);
+      expect(r.tierStress).toHaveLength(tierCount);
+      // Shares are renormalized after noising, so they still sum to ~1.
+      const shareSum = r.tierIncomeShares.reduce((a, v) => a + v, 0);
+      expect(shareSum).toBeCloseTo(1, 6);
+      for (const v of [...r.tierIncomeShares, ...r.tierDebtToIncome, ...r.tierStress]) {
+        expect(Number.isFinite(v)).toBe(true);
+      }
+    }
+  });
+
   it("income/consumption growth appears only once a year of history exists", () => {
     // 6 quarters → releases both before and after week 52.
     const run = runQuarters(13, 6);

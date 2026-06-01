@@ -24,6 +24,20 @@ export function pp(v: number, d = 2): string {
   return `${sign}${Math.abs(v * 100).toFixed(d)} pp`;
 }
 
+/** Shared stress-bucket thresholds. A stress index below ELEVATED reads "calm",
+ * below HOT reads "elevated", otherwise "hot". Hoisted here so the Households,
+ * Sectors, and Markets tabs (and any chart reference lines) all bucket the same
+ * way instead of re-hardcoding 0.3 / 0.7 each. */
+export const STRESS_ELEVATED = 0.3;
+export const STRESS_HOT = 0.7;
+
+/** Map a 0..1+ stress index to its label. */
+export function stressBucket(stress: number): "calm" | "elevated" | "hot" {
+  if (stress < STRESS_ELEVATED) return "calm";
+  if (stress < STRESS_HOT) return "elevated";
+  return "hot";
+}
+
 /** Background tint for a 0..1 stress value: green when calm, red when hot, with
  * opacity ramping with severity. */
 export function stressColor(stress: number): string {

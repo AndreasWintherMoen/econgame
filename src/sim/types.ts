@@ -167,6 +167,19 @@ export interface PublishedStats {
    * with a little noise — household credit/income data isn't continuously
    * observable, so like CPI it's a published statistic, not live market data. */
   tierDefaultRates: number[];
+  /** Income Gini coefficient (quintile-grouped) — a noisy released snapshot of the
+   * household income distribution. A level (no year-ago needed), so present on
+   * every release including the first warmup year. 0 ≈ equal, →1 concentrated. */
+  householdGini: number;
+  /** Per-tier LIVE income share (structural anchor × real-income index, renormalized
+   * to ~1), noisy released snapshot. Moves as tier incomes diverge. Always present. */
+  tierIncomeShares: number[];
+  /** Per-tier debt-to-income (DTI ratio), noisy released snapshot. Always present.
+   * (Currently frozen in the sim; becomes a live credit cycle in a later phase.) */
+  tierDebtToIncome: number[];
+  /** Per-tier composite household-stress index (debt-service rise + default rise +
+   * consumption fall), noisy released snapshot. Always present. */
+  tierStress: number[];
   /** Per-tier trailing-1y real income / consumption growth. Absent on releases in
    * the first warmup year (no year-ago state to compare against); always present
    * once the run has ≥1y of history (i.e. always at/after game start). */

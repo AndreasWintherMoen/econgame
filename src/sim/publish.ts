@@ -1,4 +1,5 @@
 import { DEFAULT_CONFIG, type SimConfig } from "./config";
+import { giniFromShares, liveIncomeShares } from "./households";
 import { sampleNormal } from "./normal";
 import type { RNG } from "./rng";
 import { DEFAULT_SECTOR_PARAMS } from "./sectors";
@@ -13,21 +14,59 @@ function sectorGDP(state: MacroState, i: number): number {
   return w * state.potentialGDP * (1 + (state.sectors[i]?.outputGap ?? 0));
 }
 
-/** Per-tier household figures published each month, measured with a little
- * noise. Default rate is a noisy snapshot of the annualized rate; income and
- * consumption are noisy trailing-1y growth, computed against `yearAgoTruth` (the
- * macro state 52 weeks earlier). When `yearAgoTruth` is undefined — only in the
- * first warmup year — the growth figures are omitted (no year-ago to compare). */
+/** Per-tier household figures published each month, measured with a little noise.
+ *
+ * Two kinds of figure. LEVELS (default rate, income Gini, income shares, DTI,
+ * stress) need no year-ago reference, so they ride EVERY release — including the
+ * first warmup year. GROWTH figures (real income / consumption trailing-1y) are
+ * computed against `yearAgoTruth` (the macro state 52 weeks earlier) and are
+ * omitted when it's undefined (only in the first warmup year).
+ *
+ * The Gini and live income shares are derived from the tier income indices the sim
+ * already evolves — a noisy observation of the true distribution, never the live
+ * truth (immersion). Shares are renormalized after noising so they still sum to 1. */
 function householdFigures(
   truth: MacroState,
   yearAgoTruth: MacroState | undefined,
   rng: RNG,
   config: SimConfig,
-): Pick<PublishedStats, "tierDefaultRates" | "tierIncomeYoY" | "tierConsumptionYoY"> {
+): Pick<
+  PublishedStats,
+  | "tierDefaultRates"
+  | "householdGini"
+  | "tierIncomeShares"
+  | "tierDebtToIncome"
+  | "tierStress"
+  | "tierIncomeYoY"
+  | "tierConsumptionYoY"
+> {
   const tierDefaultRates = truth.tiers.map(
     (t) => t.defaultRate + sampleNormal(rng, 0, config.householdDefaultNoiseSigma),
   );
-  if (!yearAgoTruth) return { tierDefaultRates };
+  const shares = liveIncomeShares(truth.tiers);
+  const householdGini =
+    giniFromShares(shares) + sampleNormal(rng, 0, config.householdGiniNoiseSigma);
+  const noisedShares = shares.map(
+    (s) => Math.max(0, s + sampleNormal(rng, 0, config.householdShareNoiseSigma)),
+  );
+  const shareTotal = noisedShares.reduce((a, v) => a + v, 0);
+  const tierIncomeShares =
+    shareTotal > 0 ? noisedShares.map((s) => s / shareTotal) : shares;
+  const tierDebtToIncome = truth.tiers.map(
+    (t) =>
+      Math.max(0, t.debtToIncome + sampleNormal(rng, 0, config.householdDtiNoiseSigma)),
+  );
+  const tierStress = truth.tiers.map(
+    (t) => Math.max(0, t.stress + sampleNormal(rng, 0, config.householdStressNoiseSigma)),
+  );
+  const levels = {
+    tierDefaultRates,
+    householdGini,
+    tierIncomeShares,
+    tierDebtToIncome,
+    tierStress,
+  };
+  if (!yearAgoTruth) return levels;
 
   const yoy = (now: number, past: number | undefined): number => {
     const growth = past && past > 0 ? now / past - 1 : 0;
@@ -39,7 +78,7 @@ function householdFigures(
   const tierConsumptionYoY = truth.tiers.map((t, i) =>
     yoy(t.consumptionIndex, yearAgoTruth.tiers[i]?.consumptionIndex),
   );
-  return { tierDefaultRates, tierIncomeYoY, tierConsumptionYoY };
+  return { ...levels, tierIncomeYoY, tierConsumptionYoY };
 }
 
 /** Build an interim ("monthly") release for the week of `truth`: CPI and

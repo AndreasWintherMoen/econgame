@@ -109,6 +109,13 @@ export interface SimConfig {
    * Growth: additive on the trailing-1y income/consumption growth. */
   householdDefaultNoiseSigma: number;
   householdGrowthNoiseSigma: number;
+  /** Measurement noise on the released household-distribution figures: the income
+   * Gini, per-tier income shares (renormalized after noising), per-tier DTI, and
+   * per-tier stress index. All small — these are cleaner administrative series. */
+  householdGiniNoiseSigma: number;
+  householdShareNoiseSigma: number;
+  householdDtiNoiseSigma: number;
+  householdStressNoiseSigma: number;
   /** Measurement noise on each sector's quarterly GDP-growth contribution (a
    * small pp figure; industry-level estimates are noisy and don't perfectly
    * reconcile with headline GDP in reality). */
@@ -463,6 +470,10 @@ export const DEFAULT_CONFIG: SimConfig = {
   unemploymentNoiseSigma: 0.001,
   householdDefaultNoiseSigma: 0.0008, // ~8 bp on the annualized default rate
   householdGrowthNoiseSigma: 0.0012, // ~0.12 pp on trailing-1y growth
+  householdGiniNoiseSigma: 0.002, // ~0.002 on a ~0.45 Gini
+  householdShareNoiseSigma: 0.002, // ~0.2 pp on each tier's income share
+  householdDtiNoiseSigma: 0.01, // ~0.01× on the DTI ratio
+  householdStressNoiseSigma: 0.02, // small — stress is shown as a coarse bucket
   sectorContributionNoiseSigma: 0.0005, // ~0.05 pp on a sector's GDP contribution
 
   termPremiumPerYear: 0.0008, // 8 bp per year (⇒ ~80 bp baseline at 10y)

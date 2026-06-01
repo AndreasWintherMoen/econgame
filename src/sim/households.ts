@@ -280,6 +280,46 @@ export function tierGapContribution(
   return config.tierConsumptionGapElasticity * (weighted - trendWeeklyGrowth);
 }
 
+/** Per-tier LIVE income share: the structural anchor weight (`params.incomeShare`)
+ * scaled by the tier's real income index, renormalized to sum to 1. This is the
+ * income distribution the player actually observes — it breathes as tiers' real
+ * incomes diverge over the cycle (e.g. the high-cyclicality bottom tier loses
+ * share in a slump). A pure readout derived from already-simulated state; it has
+ * NO feedback into the economy (the macro channels still weight by the static
+ * anchor `incomeShare`). Published — never read live by the UI. */
+export function liveIncomeShares(tiers: readonly TierState[]): number[] {
+  const levels = tiers.map(
+    (t, i) => (DEFAULT_TIER_PARAMS[i]?.incomeShare ?? 0) * t.incomeIndex,
+  );
+  const total = levels.reduce((a, v) => a + Math.max(0, v), 0);
+  return total > 0 ? levels.map((v) => Math.max(0, v) / total) : levels.map(() => 0);
+}
+
+/** Income Gini coefficient from per-tier income shares (or unnormalized income
+ * levels — the function renormalizes), via the standard grouped-quintile Lorenz
+ * formula. Each tier is an equal-population 20% group, so this is the
+ * quintile-grouped Gini: it slightly understates the full-distribution Gini (all
+ * grouping does), landing ~0.45 for the US-shaped baseline vs ~0.48 ungrouped.
+ * 0 = perfect equality, →1 as income concentrates. A pure readout — no feedback. */
+export function giniFromShares(incomeLevels: readonly number[]): number {
+  const total = incomeLevels.reduce((a, v) => a + Math.max(0, v), 0);
+  if (total <= 0) return 0;
+  const shares = incomeLevels
+    .map((v) => Math.max(0, v) / total)
+    .sort((a, b) => a - b);
+  const n = shares.length;
+  // Gini = 1 − (1/n) Σᵢ (Cᵢ₋₁ + Cᵢ), where C is the cumulative income share and
+  // each group carries population weight 1/n (trapezoidal Lorenz area).
+  let cum = 0;
+  let lorenz = 0;
+  for (const s of shares) {
+    const prevCum = cum;
+    cum += s;
+    lorenz += prevCum + cum;
+  }
+  return Math.max(0, Math.min(1, 1 - lorenz / n));
+}
+
 /**
  * Sanity check: quintile income shares should sum to 1.
  */
