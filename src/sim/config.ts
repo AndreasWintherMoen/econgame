@@ -136,7 +136,7 @@ export interface SimConfig {
   // and toward neutral only for the bond-life past it — so guidance moves long
   // rates and horizon genuinely matters. Spiral safety lives in the easing-side
   // cap + slump-gate, validated by the ≥1000-seed sweep (NOT the credibility
-  // stock, which decouples from the spiral regime). See forward-guidance-redesign.md. ---
+  // stock, which decouples from the spiral regime). See docs/ARCHITECTURE.md. ---
   /** How much of the published path the market prices in (0..1). <1 = markets only
    * partially believe a forecast; the tightening direction uses this fully, the
    * easing direction is additionally capped + slump-gated below. */

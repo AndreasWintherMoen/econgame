@@ -653,7 +653,7 @@ export function step(
   // 9. (Removed) The old horizon hit/miss evaluation of the single-announcement
   //    guidance is gone with the redesign. Credibility consequences of guidance now
   //    come from the surprise→stress / forecast-error mechanic (MVP Stage 3), not a
-  //    one-tick target check. See docs/forward-guidance-redesign.md.
+  //    one-tick target check. See docs/ARCHITECTURE.md (Forward-guidance bullet).
 
   // 10. Other macro updates — potential GDP grows weekly at the dt-scaled rate.
   const potentialGDP = prev.potentialGDP * (1 + trendWeekly);

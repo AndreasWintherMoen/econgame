@@ -2,9 +2,9 @@
 
 **Status: Fix 1, Fix 2, and the warmup re-check are DONE (2026-05-31). The minor
 bias-coupled items and the FX/trade re-tune are still pending.** Deferred originally from the
-2026-05-31 audit (`docs/audit-2026-05.md`, Part 1). Read this before touching the IS / stress /
-expectations machinery, the neutral-rate definition, or the warmup. Analogous in spirit to
-`docs/forward-guidance-modeling.md`.
+2026-05-31 general mechanics audit (Part 1; the standalone `audit-2026-05.md` has since been
+removed — its findings now live in `docs/ARCHITECTURE.md` → "Known weak spots"). Read this before
+touching the IS / stress / expectations machinery, the neutral-rate definition, or the warmup.
 
 **What landed (see `src/sim/recessionary-bias.measure.test.ts` for the before/after harness):**
 - **Fix 1** (`step.ts`): the IS curve nets the steady-state term-premium baseline out of the long
@@ -188,4 +188,5 @@ Targets after the work (scenario harness + a short headless dump):
 3. Re-validate the warmup distribution; retune the founder rule only if still skewed.
 4. Fold in the minor bias-coupled items; re-measure.
 5. (Optional, separate) the FX/trade re-tune.
-6. Update `docs/audit-2026-05.md` and ARCHITECTURE's known-weak-spots to reflect the result.
+6. Update ARCHITECTURE's known-weak-spots to reflect the result (the standalone
+   `audit-2026-05.md` has been removed).

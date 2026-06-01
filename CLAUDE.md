@@ -132,8 +132,10 @@ calibration philosophy, invariants, and known weak spots — see **`docs/ARCHITE
 
 - **`docs/ARCHITECTURE.md`** — the simulation model as actually built. Start here for sim work.
 - **`POLICY.md`** — player-facing guide to the policy levers (plain-English, qualitative).
-- **`docs/forward-guidance-modeling.md`** — analysis of a known, still-unfixed modeling gap
-  in forward guidance.
+- **`docs/credibility-and-expectations-plan.md`** — Phase 1 shipped; the broader credibility
+  reconception (two-sided credibility, reputation stock, legible breakevens) is still planned.
+- **`docs/recessionary-bias-plan.md`** — recessionary-bias realism refinements; the core fixes
+  shipped, the FX/trade re-tune and minor bias-coupled items are still pending.
 
 Known weak spot worth flagging up front: **the foreign nations (peers) are a deliberate
 stub** — a thin mean-field model, not a real economy — and their historical data looks

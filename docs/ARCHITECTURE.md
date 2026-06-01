@@ -146,8 +146,10 @@ These have real internal dynamics worth trusting and building on:
 - **Markets** (`src/sim/markets.ts`) — yield curve (short ≈ policy rate, plus a small
   neutral-reversion pull and the level shock; long = expected avg future short rate + term
   premium), term premium responding to QE (its compression is soft-saturated), equity
-  index (gap-beta + rate-beta + risk premium + noise). Forward guidance shifts the expected
-  short-rate path weighted by credibility (see the gap doc below).
+  index (gap-beta + rate-beta + risk premium + noise). Forward guidance makes the expected
+  short-rate path mean-revert toward the player's published rate path within its horizon
+  (curve-follows-path), reverting toward neutral only past it — see the forward-guidance bullet
+  under "Known weak spots & intended reworks".
 - **World events** (`src/sim/events.ts`) — 16 templated event types (bank failure, oil
   shock, pandemic, bubble pop, peer war, peer coup, fiscal stimulus, productivity boom,
   sovereign crisis, natural disaster, trade dispute, credit boom, currency crisis, crop
@@ -312,10 +314,11 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
   the published path spikes financial stress + a credibility nick, scored against a path-vs-inertial
   baseline with an anti-farming floor (`step.ts`). The path is revisable only at a **forced annual
   assessment**. UI: a path editor with a live published-vs-market-vs-predicted curve. Spiral-safe via an
-  easing-side cap + output-gap slump-gate (1000-seed sweep, floor unchanged at −18.56%). The full design
-  + as-built note are in **`docs/forward-guidance-redesign.md`** (read §0). **Deferred** (designed, not
-  built): commitments, the ZLB expectations lift, the extraordinary lever, two-sided credibility, and
-  the press-conference Q&A + local-LLM layer. The old `forward-guidance-modeling.md` is superseded.
+  easing-side cap + output-gap slump-gate (1000-seed sweep, floor unchanged at −18.56%). (The
+  standalone design + as-built docs have since been removed; this bullet is the surviving summary.)
+  **Deferred** (designed, not built): commitments, the ZLB expectations lift, the extraordinary lever,
+  two-sided credibility, and the press-conference Q&A + local-LLM layer. The two-sided-credibility and
+  ZLB-expectations pieces are tracked in `docs/credibility-and-expectations-plan.md` (Phase 3 / option B).
 - **Credibility & expectations rework — Phase 1 done, rest planned.** The real policy rate
   used to be near-rigid because a single `inflationExpected` was both the long anchor and the
   expectation netted out for the real rate. **Phase 1 (2026-05-31)** split it: a near-term
@@ -327,9 +330,10 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
   forward-guidance rework with anti-farming discipline. Hard guardrail throughout: the deflation-
   spiral stability in `recessionary-bias-plan.md`.
 - **General mechanics audit (done 2026-05).** A full bug/realism/maintainability audit was
-  run — see `docs/audit-2026-05.md`. Most correctness bugs, contained realism gaps, and
-  maintainability items were fixed; the recessionary-bias cluster (above) and a few
-  calibration-coupled FX/trade items were deferred to focused follow-ups.
+  run (the standalone `audit-2026-05.md` write-up has since been removed). Most correctness bugs,
+  contained realism gaps, and maintainability items were fixed; the recessionary-bias cluster
+  (above) and a few calibration-coupled FX/trade items were deferred to focused follow-ups — see
+  `docs/recessionary-bias-plan.md`.
 
 ---
 

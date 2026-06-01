@@ -243,7 +243,7 @@ describe("Phase 3 monetary tools", () => {
 
   // (Removed) The old forward-guidance hit/miss credibility tests are gone with the
   // redesign — guidance is now a rate path scored by surprise, not a one-tick target
-  // check (see docs/forward-guidance-redesign.md; surprise→stress lands in MVP Stage 3).
+  // check (see docs/ARCHITECTURE.md, Forward-guidance bullet; surprise→stress in MVP Stage 3).
 
   it("yield curve fluctuates week-to-week under constant decisions", () => {
     let s = createCalmInitialState();

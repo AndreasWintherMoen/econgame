@@ -26,7 +26,7 @@ export function isAdjustmentComplete(a: RatePathAdjustment): boolean {
  * control. Revised only at the annual (Q1) assessment; locked in between. The implied
  * path is a STEP function: the current rate, jumping by each adjustment at its quarter
  * and holding between. The yield curve mean-reverts toward this within its horizon,
- * not toward neutral (forward-guidance-redesign.md §4.1). Empty `adjustments` = "hold". */
+ * not toward neutral (curve-follows-path; see docs/ARCHITECTURE.md). Empty `adjustments` = "hold". */
 export interface RatePath {
   /** Week the schedule was last published/revised (adjustments are relative to it). */
   publishedAtWeek: number;

@@ -1,14 +1,18 @@
 # Credibility & Expectations — Reconception & Plan
 
 > **Status:** **Phase 1 SHIPPED 2026-05-31** (two horizons — the near-term real rate now
-> breathes; see §5/§9). Phases 2–4 + FG remain planned, re-scoped below per an adversarial
-> sanity-check that found the original draft under-guarded the spiral and mis-stated two
-> facts (see §6/§9). Written 2026-05. The trigger was a play-session observation (below); the
+> breathes; see §5/§9), and Phase 2 folded into it. The **forward-guidance rate-path MVP has
+> since SHIPPED too**, so Phase FG's *rate channel* (option A, "curve-follows-path") is now built
+> — see `docs/ARCHITECTURE.md` → "Forward-guidance — redesigned, MVP built". **Still planned:**
+> Phase 3 (two-sided credibility), Phase 4 (reputation accumulator + breakevens/IRP), and FG's
+> *expectations channel* (option B, welded to Phase 3). The plan is re-scoped below per an
+> adversarial sanity-check that found the original draft under-guarded the spiral and mis-stated
+> two facts (see §6/§9). Written 2026-05. The trigger was a play-session observation (below); the
 > scope grew into a rethink of what *credibility* is in this sim. Line/symbol refs are current
 > as of writing — verify against `src/sim/step.ts`, `markets.ts`, and `config.ts` before
 > relying on them. Read `docs/recessionary-bias-plan.md` first: the deflation-spiral stability
-> constraint is a **hard guardrail** on everything here. This doc also subsumes
-> `docs/forward-guidance-modeling.md` — that gap is the same root cause.
+> constraint is a **hard guardrail** on everything here. This doc also subsumes the old
+> forward-guidance modeling-gap analysis (since removed) — that gap was the same root cause.
 
 ---
 
@@ -62,10 +66,11 @@ Two structural simplifications, one root:
 - **Credibility is a blend weight, nothing more.** It's a single dial controlling "how much
   do people believe the 2% number." Real credibility is richer: it's two-sided, it's a
   reputation *stock* not an instantaneous reading, it's asymmetric (hard to build, easy to
-  lose), and it should be *legible* in market prices. The forward-guidance gap
-  (`forward-guidance-modeling.md`) is the same dial failing on the deflation side: credible
-  *words* can't move expectations because the only expectations channel is mechanical
-  mean-reversion to neutral.
+  lose), and it should be *legible* in market prices. The forward-guidance gap is the same dial
+  failing on the deflation side: credible *words* can't move expectations because the only
+  expectations channel is mechanical mean-reversion to neutral. (The *rate* side of this has
+  since been addressed by the shipped curve-follows-path engine; the *expectations* side —
+  option B below — is still open.)
 
 ## 4. What credibility *should* be (the reconception)
 
@@ -107,9 +112,9 @@ That single idea regenerates everything we want:
 6. **Forward guidance is credibility's voice.** Guidance shouldn't be a bolt-on object with
    hit/miss deltas; it's the channel by which the bank *spends* `credCommitment` to bend the
    forward-looking expectation path away from mechanical mean-reversion. This unifies
-   `forward-guidance-modeling.md` option A (suppress reversion ∝ credibility × remaining
-   horizon) and option B (credible "low-for-long" lifts near-term expected inflation) into
-   one mechanism instead of two ad-hoc patches.
+   the rate channel (option A — suppress reversion ∝ remaining horizon, now shipped as
+   "curve-follows-path") and option B (credible "low-for-long" lifts near-term expected
+   inflation) into one mechanism instead of two ad-hoc patches.
 
 ## 5. Phased implementation
 
@@ -171,26 +176,28 @@ sanity-check amendment — see §6.1).
   the same [−0.50, 0.50] envelope. Pull the asymmetric accumulator to land *with or before* the
   first lucrative credibility consumer (Phase FG/IRP), not after.
 
-- **Phase FG — fold in guidance (now DESIGNED in full — see `docs/forward-guidance-redesign.md`).**
+- **Phase FG — fold in guidance (the redesign has since been BUILT — MVP shipped 2026-05-31).**
   The forward-guidance rework grew into its own complete redesign (surprise-management frame, rate
-  path / commitments / extraordinary, annual press conference). The two channels below are realized
-  there: option A as "curve-follows-path", option B as the ZLB commitment expectations channel
-  (gated on tested `credCommitment`). This plan stays the home of the two-sided credibility *stock*;
-  the redesign owns how guidance *spends* it. The summary below is retained as the credibility-side view:
-  - *Rate channel* (option A) — suppress mean reversion ∝ credibility × remaining horizon in
-    `markets.ts:expectedAvgShortRate`. **Independent of the expectations rework**; ship anytime.
-    **Cap/saturate** the suppression so full credibility + full horizon can't drive the 10y
-    reversion weight to ~0 (no long-rate remote control), and add it to the spiral-gated set
-    (it feeds `longReal` → IS).
+  path / commitments / extraordinary, annual press conference) and its **MVP has shipped**: the
+  standing **rate path**, the curve-follows-path engine, surprise→stress, the anti-farming floor, and
+  the forced annual assessment are all built (see `docs/ARCHITECTURE.md` → "Forward-guidance —
+  redesigned, MVP built"; the standalone redesign doc has since been removed). The two channels below
+  map onto it: option A as "curve-follows-path" (**shipped**), option B as the ZLB commitment
+  expectations channel (**still deferred** — gated on tested `credCommitment`, i.e. Phase 3). This plan
+  stays the home of the two-sided credibility *stock*; guidance is how it gets *spent*. The summary
+  below is retained as the credibility-side view:
+  - *Rate channel* (option A) — ✅ **SHIPPED.** Suppress mean reversion ∝ remaining horizon toward the
+    player's published path (`markets.ts`, curve-follows-path). It shipped with an easing-side cap +
+    output-gap slump-gate (the spiral guard — full horizon can't drive the long-rate reversion weight
+    to ~0), and is in the spiral-gated set (it feeds `longReal` → IS).
   - *Expectations channel* (option B) — credible "low-for-long" lifts near-term expected
-    inflation. **Welded to Phase 3** (`credCommitment`). Prefer shipping A alone first.
-  - **Anti-farming discipline (prerequisite, do NOT defer to playtesting):** a guidance "hit"
-    is judged on the player's own rate at one tick with no cost/cooldown to re-announce — a
-    self-fulfilling credibility ratchet. Credit hits only when the rate actually *moved toward*
-    target, and/or add a per-announcement cost or cooldown. At the ZLB, `credCommitment` +
-    option B can conjure inflation for free ("hold 0" is costless to honor) — accrue
-    `credCommitment` only when the easy stance is genuinely *tested*, and cap option B's lift.
-  - Drop FG-doc option C (lingering path after horizon) — contradicts the announced commitment.
+    inflation. **Still deferred — welded to Phase 3** (`credCommitment`).
+  - **Anti-farming discipline (was a prerequisite — partly SHIPPED):** the MVP scores path deviations
+    against a path-vs-inertial baseline with an anti-farming floor, rather than crediting a costless
+    self-honored promise. The ZLB concern remains open and rides with option B / Phase 3: at the ZLB,
+    `credCommitment` + option B could conjure inflation for free ("hold 0" is costless to honor) —
+    accrue `credCommitment` only when the easy stance is genuinely *tested*, and cap option B's lift.
+  - Dropped option C (lingering path after horizon) — contradicts the announced commitment.
 
 ## 6. Constraints (hard guardrails)
 
@@ -219,10 +226,10 @@ sanity-check amendment — see §6.1).
 5. **Save/load: no field migration.** The persistence layer hard-rejects any `SCHEMA_VERSION`
    mismatch (per-field default shims were removed as unreachable). For a new MacroState field:
    bump `SCHEMA_VERSION` and add the born-default in `init.ts`; old saves are discarded by the
-   gate. (Phase 1 shipped: 16→17.) **Version-ladder coordination:** the forward-guidance redesign
-   (`docs/forward-guidance-redesign.md`) also adds state and shares the `credInflation`/`credCommitment`
-   fields, so the post-17 numbers must be allocated jointly across both docs (whichever lands first
-   takes 18, the next 19, …) — don't let both plans independently claim "→18".
+   gate. (Phase 1 shipped: 16→17.) **Version-ladder note:** the forward-guidance rate-path MVP has
+   since shipped and consumed the bumps through `SCHEMA_VERSION` **22** (current). The remaining
+   credibility work (Phase 3's `credInflation`/`credCommitment`, Phase 4's accumulator + breakevens)
+   takes the next numbers from there — verify the live value in `persistence.ts` before bumping.
 
 ## 7. Verification
 
