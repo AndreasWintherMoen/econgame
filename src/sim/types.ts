@@ -183,6 +183,9 @@ export interface PublishedStats {
   /** Per-tier saving rate (fraction of income), noisy released snapshot. Rises
    * above baseline in downturns (precautionary saving). Always present. */
   tierSavingsRate: number[];
+  /** Per-tier debt-service ratio (fraction of income), noisy released snapshot —
+   * the realistic ~5–15% figure that also drives stress/defaults. Always present. */
+  tierDebtServiceRatio: number[];
   /** Per-tier trailing-1y real income / consumption growth. Absent on releases in
    * the first warmup year (no year-ago state to compare against); always present
    * once the run has ≥1y of history (i.e. always at/after game start). */

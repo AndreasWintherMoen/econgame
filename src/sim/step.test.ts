@@ -690,6 +690,51 @@ describe("Phase 3 monetary tools", () => {
     expect(Math.abs(t3.savingRate - paramsForTier("t3").savingsRate)).toBeLessThan(0.01);
   });
 
+  it("debt-service ratio is realistic, rises on hikes for the middle tier, flat for the net-saver top tier", () => {
+    const calm = runFor(
+      20,
+      decisions({ policyRate: NEUTRAL_RATE, discountRate: NEUTRAL_RATE + 0.005 }),
+      3,
+    );
+    const t3calm = calm.tiers.find((t) => t.id === "t3")!;
+    // Middle tier sits in the realistic ~8–15% BIS band, not the old ~1% proxy.
+    expect(t3calm.debtServiceRatio).toBeGreaterThan(0.08);
+    expect(t3calm.debtServiceRatio).toBeLessThan(0.18);
+
+    // Short horizon: the rate pass-through dominates before deleveraging kicks in.
+    // (Over a MUCH longer hike, DTI deleverages and — because the realistic DSR is
+    // leverage-dominated via amortization — debt service can fall back below
+    // baseline, the GFC "debt shrank faster than rates rose" pattern. That's
+    // intended; here we test the near-term pass-through.)
+    const { a: hold, b: hike } = runPaired(
+      3,
+      decisions({ policyRate: NEUTRAL_RATE, discountRate: NEUTRAL_RATE + 0.005 }),
+      decisions({ policyRate: NEUTRAL_RATE + 0.03, discountRate: NEUTRAL_RATE + 0.035 }),
+      4,
+    );
+    const t3 = (s: typeof hold) => s.tiers.find((t) => t.id === "t3")!.debtServiceRatio;
+    const t5 = (s: typeof hold) => s.tiers.find((t) => t.id === "t5")!.debtServiceRatio;
+    // A hike raises the leveraged middle tier's debt service in the near term…
+    expect(t3(hike)).toBeGreaterThan(t3(hold) + 0.003);
+    // …but the net-saver top tier's is ~flat-to-down (savings income offsets it),
+    // so it never becomes a new source of hike stress.
+    expect(t5(hike)).toBeLessThanOrEqual(t5(hold) + 0.003);
+  });
+
+  it("effective debt rate lags a policy hike (fixed-rate lock-in)", () => {
+    let s = createCalmInitialState(noShockConfig);
+    const rng = mulberry32(7);
+    const hikeRate = NEUTRAL_RATE + 0.04;
+    for (let i = 0; i < WEEKS_PER_QUARTER; i++) {
+      s = step(s, decisions({ policyRate: hikeRate, discountRate: hikeRate + 0.005 }), rng, noShockConfig).state;
+    }
+    // After one quarter the middle tier's effective debt rate has started moving
+    // toward the policy rate but is nowhere near fully repriced — the lock-in lag.
+    const t3 = s.tiers.find((t) => t.id === "t3")!;
+    expect(t3.effectiveRate).toBeGreaterThan(DEFAULT_CONFIG.initialPolicyRate + 0.005);
+    expect(t3.effectiveRate).toBeLessThan(hikeRate - 0.005);
+  });
+
   it("household DTI holds near its anchor at neutral with no shocks", () => {
     const s = runFor(
       40,

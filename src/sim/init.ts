@@ -70,15 +70,18 @@ export function createCalmInitialState(
       id: t.id,
       incomeIndex: 1.0,
       debtToIncome: t.initialDebtToIncome,
-      // Seed with the SAME formula stepTiers uses, so the first weekly step
-      // sees dDebtService = 0 at the calm steady state (no spurious pulse).
+      // Seed with the SAME formula stepTiers uses, both rates at the initial policy
+      // rate, so the first weekly step sees dDebtService = 0 at the calm steady
+      // state (no spurious pulse).
       debtServiceRatio: computeDebtServiceRatio(
         t.initialDebtToIncome,
         config.initialPolicyRate,
-        t.variableRateExposure,
+        config.initialPolicyRate,
         t.savingsRate,
         config,
       ),
+      // Effective debt rate starts at the initial policy rate (calm steady state).
+      effectiveRate: config.initialPolicyRate,
       defaultRate: t.initialDefaultRate,
       consumptionIndex: 1.0,
       // Seed at the structural baseline so the first step sees dSaving = 0 at the

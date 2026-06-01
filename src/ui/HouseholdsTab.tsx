@@ -4,9 +4,9 @@ import {
   useTimeSeriesAxis,
 } from "../charts/useTimeSeriesAxis";
 import { quarterLabel, useGameStore } from "../state/store";
-import { DEFAULT_TIER_PARAMS, type TierParams } from "../sim/households";
+import { DEFAULT_TIER_PARAMS } from "../sim/households";
 import { WEEKS_PER_YEAR } from "../sim/time";
-import { currentMacro, latestRelease, type PublishedStats } from "../sim/types";
+import { latestRelease, type PublishedStats } from "../sim/types";
 import { pct, signedPct, stressBucket, stressColor } from "./format";
 import { TimeRangeSelector } from "./TimeRangeSelector";
 
@@ -22,30 +22,6 @@ const TIER_COLORS = ["#ff7eb6", "#ffb84d", "#7ee787", "#4ea1ff", "#bc8cff"];
 // does not touch the stress index the simulation actually uses. */
 const HOUSEHOLD_STRESS_FULL_SCALE = 2.5;
 const stressDisplay = (s: number) => s / HOUSEHOLD_STRESS_FULL_SCALE;
-
-/** Spread between policy rate and effective consumer/mortgage rate, used only
- * for the displayed DSR. The simulation's internal `debtServiceRatio` is a
- * deliberately reduced proxy used for delta-based stress and consumption
- * calculations; the displayed value is recomputed here so the player sees a
- * number comparable to real-world DSR (~5–15% for typical households). A later
- * phase unifies the two — for now this is still a cosmetic recompute, but it now
- * reads the PUBLISHED DTI so it tracks the released figures, not the live truth. */
-const DISPLAY_MORTGAGE_SPREAD = 0.02; // 200 bp
-
-/** Realistic-looking DSR for the UI. Blends current and initial policy rates
- * by variable-rate exposure (fixed-rate debt is "locked in" at origination),
- * adds the mortgage spread, then expresses as a fraction of annual income. */
-function displayDebtServiceRatio(
-  params: TierParams,
-  dti: number,
-  policyRate: number,
-  initialPolicyRate: number,
-): number {
-  const effectiveRate =
-    params.variableRateExposure * policyRate +
-    (1 - params.variableRateExposure) * initialPolicyRate;
-  return dti * (effectiveRate + DISPLAY_MORTGAGE_SPREAD);
-}
 
 /** Income-share-weighted aggregate of a per-tier released array, weighting by the
  * released live income shares (so the headline tracks the observed distribution).
@@ -132,14 +108,9 @@ export function HouseholdsTab() {
   const run = useGameStore((s) => s.run);
   const axis = useTimeSeriesAxis();
   if (!run) return null;
-  const cur = currentMacro(run);
-  // The policy rate is the bank's own lever (fully observable, not a noisy
-  // release) — fine to read live for the displayed debt-service recompute.
-  const policyRate = cur.policyRate;
-  const initialPolicyRate = run.history[0]!.policyRate;
-  // Everything else on this tab is a PUBLISHED statistic: household credit and
-  // income data isn't continuously observable, so — like CPI — the player reads
-  // periodic, slightly-noisy releases, never the live true state.
+  // Everything on this tab is a PUBLISHED statistic: household credit and income
+  // data isn't continuously observable, so — like CPI — the player reads periodic,
+  // slightly-noisy releases, never the live true state.
   const release = latestRelease(run);
   const shares = release?.tierIncomeShares;
 
@@ -147,17 +118,7 @@ export function HouseholdsTab() {
   const aggIncomeYoY = weightedAgg(release?.tierIncomeYoY, shares);
   const aggConsumptionYoY = weightedAgg(release?.tierConsumptionYoY, shares);
   const aggDefault = weightedAgg(release?.tierDefaultRates, shares);
-  const aggDsr = weightedAgg(
-    release?.tierDebtToIncome?.map((dti, i) =>
-      displayDebtServiceRatio(
-        DEFAULT_TIER_PARAMS[i]!,
-        dti,
-        policyRate,
-        initialPolicyRate,
-      ),
-    ),
-    shares,
-  );
+  const aggDsr = weightedAgg(release?.tierDebtServiceRatio, shares);
   const aggSaving = weightedAgg(release?.tierSavingsRate, shares);
   const gini = release?.householdGini ?? null;
   const giniYearAgo = release
@@ -197,6 +158,7 @@ export function HouseholdsTab() {
   const incomeSeries = perTier((r) => r.tierIncomeYoY, 100);
   const consumptionSeries = perTier((r) => r.tierConsumptionYoY, 100);
   const dtiSeries = perTier((r) => r.tierDebtToIncome, 1);
+  const dsrSeries = perTier((r) => r.tierDebtServiceRatio, 100);
   const savingSeries = perTier((r) => r.tierSavingsRate, 100);
 
   return (
@@ -280,6 +242,7 @@ export function HouseholdsTab() {
               // Release arrays are in tier order, so index i aligns with this tier.
               const share = release?.tierIncomeShares?.[i];
               const dti = release?.tierDebtToIncome?.[i];
+              const dsr = release?.tierDebtServiceRatio?.[i];
               const releasedDefault = release?.tierDefaultRates?.[i];
               const realIncomeChange = release?.tierIncomeYoY?.[i] ?? null;
               const realConsumptionChange = release?.tierConsumptionYoY?.[i] ?? null;
@@ -292,19 +255,7 @@ export function HouseholdsTab() {
                   </td>
                   <td style={TD}>{(params.variableRateExposure * 100).toFixed(0)}%</td>
                   <td style={TD}>{dti === undefined ? "—" : `${dti.toFixed(2)}×`}</td>
-                  <td style={TD}>
-                    {dti === undefined
-                      ? "—"
-                      : pct(
-                          displayDebtServiceRatio(
-                            params,
-                            dti,
-                            policyRate,
-                            initialPolicyRate,
-                          ),
-                          1,
-                        )}
-                  </td>
+                  <td style={TD}>{dsr === undefined ? "—" : pct(dsr, 1)}</td>
                   <td style={TD}>
                     {releasedDefault === undefined ? "—" : pct(releasedDefault, 2)}
                   </td>
@@ -392,6 +343,18 @@ export function HouseholdsTab() {
             height={240}
             yScale
             persistKey="households-dti"
+            {...axis}
+          />
+        </div>
+        <div style={PANEL}>
+          <LineChart
+            title="Debt service / income by tier"
+            yName="%"
+            yFormatter={(v) => `${v.toFixed(1)}%`}
+            series={dsrSeries}
+            height={240}
+            yScale
+            persistKey="households-dsr"
             {...axis}
           />
         </div>

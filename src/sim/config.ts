@@ -117,6 +117,7 @@ export interface SimConfig {
   householdDtiNoiseSigma: number;
   householdStressNoiseSigma: number;
   householdSavingNoiseSigma: number;
+  householdDsrNoiseSigma: number;
   /** Measurement noise on each sector's quarterly GDP-growth contribution (a
    * small pp figure; industry-level estimates are noisy and don't perfectly
    * reconcile with headline GDP in reality). */
@@ -287,13 +288,34 @@ export interface SimConfig {
    * continuation. 3 ⇒ peer needs ~3× more signal to reverse direction. */
   peerReversalThresholdMultiplier: number;
 
-  /** Pass-through from policy rate to tier debt service per unit of variable-rate exposure. */
-  tierDebtServiceSensitivity: number;
-  /** Interest *income* a tier earns on its savings, per unit savingsRate per unit
-   * policy rate (quarterly). Nets against gross debt service, so high-savings
-   * tiers (the top quintile) are cushioned by — or even net benefit from — higher
-   * rates, while high-variable-debt middle tiers are hurt. 0 disables the channel. */
-  tierSavingsIncomeSensitivity: number;
+  // --- Debt-service ratio (DSR), unified realistic version (Phase D) ---------
+  // A single DSR that is BOTH what the player sees (~5–15% of income, like the
+  // real BIS series) AND what drives stress/defaults/consumption — replacing the
+  // old "deliberately reduced proxy" that was ~10× smaller and never shown.
+  //   DSR = dti·amortizationRate                          (principal — a rate-independent floor)
+  //       + dti·(effectiveRate + spread)·interestScaler   (interest on the slow-repricing debt stock)
+  //       − savingsRate·policyRate·savingsIncomeScaler    (interest income — deposits float fast)
+  // The principal floor means leverage costs something even at the ZLB (realistic,
+  // and gives the DTI cycle real bite); the slow effectiveRate stock (see
+  // dsrReprice*) gives the fixed-rate "lock-in" lag.
+  /** Principal repayment as a fraction of the debt stock per year (≈ 1/avg
+   * remaining maturity). The bulk of the DSR level; rate-independent. */
+  dsrAmortizationRate: number;
+  /** Spread of the household borrowing rate over the policy rate (≈ 200 bp). */
+  dsrMortgageSpread: number;
+  /** Scales the rate-sensitive interest term — i.e. how much a change in the
+   * effective debt rate moves DSR. Small: amortization + partial pass-through
+   * damp it (real DSR moves ~0.4–0.6 pp per 100 bp). */
+  dsrInterestScaler: number;
+  /** Interest income a tier earns on savings, per unit savingsRate per unit policy
+   * rate. Sized so the net-saver top tier's DSR doesn't rise on hikes. */
+  dsrSavingsIncomeScaler: number;
+  /** Per-quarter repricing of a tier's effective debt rate toward the policy rate
+   * for a FULLY fixed-rate book (the floor) plus the part that scales with the
+   * tier's variable-rate exposure. High variable-exposure ⇒ fast pass-through;
+   * fixed ⇒ a multi-year lock-in lag. */
+  dsrRepriceFloor: number;
+  dsrRepriceVarSlope: number;
   /** Default-rate response per pp of debt service ratio above the steady-state level. */
   tierDefaultStress: number;
   /** Default-rate response per pp of negative output gap (recession channel),
@@ -532,6 +554,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   householdDtiNoiseSigma: 0.01, // ~0.01× on the DTI ratio
   householdStressNoiseSigma: 0.02, // small — stress is shown as a coarse bucket
   householdSavingNoiseSigma: 0.002, // ~0.2pp on the saving rate
+  householdDsrNoiseSigma: 0.003, // ~0.3pp on the debt-service ratio
   sectorContributionNoiseSigma: 0.0005, // ~0.05 pp on a sector's GDP contribution
 
   termPremiumPerYear: 0.0008, // 8 bp per year (⇒ ~80 bp baseline at 10y)
@@ -595,9 +618,13 @@ export const DEFAULT_CONFIG: SimConfig = {
   peerTaylorOutputMomentumCoefYoY: 0.25,
   peerReversalThresholdMultiplier: 3.0,
 
-  tierDebtServiceSensitivity: 0.6,
-  tierSavingsIncomeSensitivity: 1.0,
-  tierDefaultStress: 0.4,
+  dsrAmortizationRate: 0.06, // ~17yr avg maturity ⇒ the bulk of a ~12% DSR
+  dsrMortgageSpread: 0.02, // 200 bp over policy
+  dsrInterestScaler: 0.4, // ⇒ ~0.4–0.6 pp DSR per 100 bp, after amortization damping
+  dsrSavingsIncomeScaler: 1.0, // net-saver top tier ≈ flat DSR on hikes
+  dsrRepriceFloor: 0.08, // fixed book reprices ~8%/qtr (~2yr half-life)
+  dsrRepriceVarSlope: 0.6, // + up to 0.6/qtr more for a fully-variable book
+  tierDefaultStress: 0.05, // Phase D: rescaled for the ~10x-larger realistic DSR
   tierDefaultRecessionSensitivity: 1.0,
   tierDefaultMinRatio: 0.2,
   leverageFragilityGain: 0.5,
@@ -622,7 +649,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   precautionarySavingAdjustSpeed: 0.25, // per quarter ⇒ ~1.2yr half-life
   precautionarySavingConsumptionBeta: 1.0,
   precautionarySavingGapElasticity: 0.2,
-  tierConsumptionDebtServiceBeta: 1.5,
+  tierConsumptionDebtServiceBeta: 0.15, // Phase D: rescaled for the realistic DSR
   tierConsumptionIncomeBeta: 0.7,
   tierConsumptionGapElasticity: 0.10,
 
@@ -654,7 +681,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   sectorStressLeverageWeight: 3,
   sectorStressCreditWeight: 4,
   sectorStressCreditThreshold: 0.05,
-  tierStressDebtServiceWeight: 80,
+  tierStressDebtServiceWeight: 15, // Phase D: rescaled for the realistic DSR
   tierStressDefaultWeight: 40,
   tierStressConsumptionWeight: 5,
 };

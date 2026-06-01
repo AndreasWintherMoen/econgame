@@ -119,8 +119,13 @@ export interface TierState {
   incomeIndex: number;
   /** Current debt as a fraction of annual income. */
   debtToIncome: number;
-  /** Quarterly debt-service-to-income ratio. */
+  /** Debt-service-to-income ratio (fraction of annual income): principal +
+   * interest − savings income. The realistic ~5–15% figure shown to the player
+   * AND the driver of stress/defaults/consumption. */
   debtServiceRatio: number;
+  /** Average effective interest rate on the tier's debt stock — a slow-repricing
+   * stock that lags the policy rate (the fixed-rate "lock-in"). */
+  effectiveRate: number;
   /** Annualised default rate. */
   defaultRate: number;
   /** Real consumption index (1.0 at run start). */
@@ -161,22 +166,26 @@ export interface HouseholdContext {
   housingCreditNet: number;
 }
 
+/** Realistic household debt-service ratio (fraction of income): principal
+ * repayment (a rate-independent floor) + interest on the slow-repricing effective
+ * debt rate, net of interest income earned on savings (deposits float with the
+ * policy rate). Lands in the real-world ~5–15% band. `debtRate` is the tier's
+ * slow effective debt rate (the lock-in lag); `depositRate` is the current policy
+ * rate (savings reprice fast). The amortization floor keeps even net savers
+ * positive, so this never needs flooring at 0. */
 export function computeDebtServiceRatio(
   dti: number,
-  policyRate: number,
-  variableRateExposure: number,
+  debtRate: number,
+  depositRate: number,
   savingsRate: number,
   config: SimConfig,
 ): number {
-  // Quarterly debt service (interest-only proxy) on the variable-rate slice,
-  // NET of interest income earned on savings. High-savings tiers are cushioned
-  // by — or net benefit from — higher rates; high-variable-debt tiers are hurt.
-  // Can go negative for net savers, which is the intended saver tailwind.
-  const grossDebtService =
-    dti * policyRate * variableRateExposure * config.tierDebtServiceSensitivity * 0.25;
+  const amortization = dti * config.dsrAmortizationRate;
+  const interest =
+    dti * (debtRate + config.dsrMortgageSpread) * config.dsrInterestScaler;
   const savingsIncome =
-    savingsRate * policyRate * config.tierSavingsIncomeSensitivity * 0.25;
-  return grossDebtService - savingsIncome;
+    savingsRate * depositRate * config.dsrSavingsIncomeScaler;
+  return amortization + interest - savingsIncome;
 }
 
 /** Income-share-weighted mean MPC across tiers. Used to scale per-tier MPC into
@@ -232,17 +241,28 @@ export function stepTiers(
         ),
     );
 
+    // Effective debt rate: a slow-repricing stock. A fully-variable book tracks
+    // the policy rate fast; a fixed book lags by years — the "lock-in" the player
+    // feels when a hike only gradually feeds through to debt service.
+    const repriceQ =
+      config.dsrRepriceFloor + params.variableRateExposure * config.dsrRepriceVarSlope;
+    const effectiveRate =
+      tier.effectiveRate +
+      partialAlphaWeekly(repriceQ) * (context.policyRate - tier.effectiveRate);
+
     const debtServiceRatio = computeDebtServiceRatio(
       debtToIncome,
+      effectiveRate,
       context.policyRate,
-      params.variableRateExposure,
       params.savingsRate,
       config,
     );
+    // Baseline reference for the stress/default deltas: the calm steady state
+    // (anchor DTI, both rates at the initial policy rate).
     const initialDebtServiceRatio = computeDebtServiceRatio(
       params.initialDebtToIncome,
       context.initialPolicyRate,
-      params.variableRateExposure,
+      context.initialPolicyRate,
       params.savingsRate,
       config,
     );
@@ -352,6 +372,7 @@ export function stepTiers(
       incomeIndex,
       debtToIncome, // slow, bounded, mean-reverting credit cycle (Phase B)
       debtServiceRatio,
+      effectiveRate,
       savingRate,
       defaultRate,
       consumptionIndex,

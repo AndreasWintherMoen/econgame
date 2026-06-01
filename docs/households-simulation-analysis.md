@@ -498,6 +498,34 @@ currently cannot show.
     the near-unstable spiral while still being a clearly visible amplifier. Easy to
     dial up (`precautionarySavingGapElasticity`) if more bite is wanted.
   - Deferred: cyclical MPC lift (Gross-Noto-Wang ~+20–30% MPC in recessions).
+- **Phase D — DONE (2026-06-01). DSR unification.** The internal `debtServiceRatio`
+  was a "deliberately reduced proxy" (~1% for the median tier) that drove
+  stress/defaults/consumption, while the tab showed a *different*, cosmetic
+  UI recompute (~10%). Now there is ONE realistic DSR that is both shown and used:
+  `DSR = dti·dsrAmortizationRate` (principal — a rate-independent floor) `+
+  dti·(effectiveRate + spread)·dsrInterestScaler` (interest) `−
+  savingsRate·policyRate·dsrSavingsIncomeScaler` (savings income; deposits float
+  fast). New `TierState.effectiveRate` is a slow-repricing stock (per-tier reprice
+  speed scales with variable-rate exposure) — the fixed-rate "lock-in" lag. Levels
+  land in the real-world band (t1 ~3% / t3 ~12% / t5 ~5%), t5's DSR *falls* on a
+  hike (net saver — not a new stress source), and the effective rate lags policy.
+  The cosmetic `displayDebtServiceRatio` recompute is deleted; the published
+  `tierDebtServiceRatio` is shown in the snapshot, the aggregate KPI, and a new
+  by-tier chart.
+  - **Two consequences, both intended/realistic:** (1) the amortization floor
+    means leverage costs something even at the ZLB, so the Phase-B DTI cycle now
+    has *real teeth* on stress/defaults (the new DSR is ~25× more DTI-sensitive
+    than the old proxy) — partly addressing the "DTI barely matters" point.
+    (2) Because DSR is leverage-dominated, a *sustained* hike can pull DSR back
+    *below* baseline as households deleverage (debt shrinks faster than the rate
+    rises) — the GFC pattern; the near-term pass-through still raises it.
+  - **Recalibration:** the three DSR-consuming coefficients were rescaled for the
+    ~10× larger DSR — `tierStressDebtServiceWeight` 80→15, `tierDefaultStress`
+    0.4→0.05, `tierConsumptionDebtServiceBeta` 1.5→0.15 — chosen to keep
+    stress/default/consumption magnitudes sane (no single factor preserves both the
+    rate and DTI channels, since the amortization floor changes their balance). The
+    events-ON spiral sweep is essentially unchanged (passive deep 19/80, 5th-pct
+    floor −10.39% vs the Phase-C −10.38%).
 
 ## Appendix A — Calibration targets
 
