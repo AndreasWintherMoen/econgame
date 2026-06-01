@@ -42,8 +42,10 @@ function householdFigures(
   | "tierIncomeYoY"
   | "tierConsumptionYoY"
 > {
-  const tierDefaultRates = truth.tiers.map(
-    (t) => t.defaultRate + sampleNormal(rng, 0, config.householdDefaultNoiseSigma),
+  // Floor at 0 like every other published level: the top tier's true default is
+  // ~0.08%, so the ±8 bp measurement noise could otherwise print a negative rate.
+  const tierDefaultRates = truth.tiers.map((t) =>
+    Math.max(0, t.defaultRate + sampleNormal(rng, 0, config.householdDefaultNoiseSigma)),
   );
   const shares = truth.tiers.map((t) => t.incomeShare);
   const householdGini =

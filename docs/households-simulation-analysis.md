@@ -601,30 +601,35 @@ the storm"), the Gini tracked the stock market, saving stayed flat with no downt
 Determinism + invariants held in play. Playtesting surfaced real bugs that the
 synthetic sweeps couldn't — all of them OUTSIDE the household layer.
 
-### Bugs surfaced (NOT fixed — user asked to leave sim code untouched mid-playtest)
-1. **Event duplicates stack and compound — real bug, event system, pre-existing.**
-   `rollEvent` (`events.ts`) picks a template by weight and **never checks
-   `activeEvents`**, so the same event re-triggers while already active. Effects
-   then COMPOUND — `aggregateHomeEffects` does `acc.creditGrowthMultiplier *= …`
+### Bugs surfaced — #1–3 FIXED 2026-06-01; #4 left (cosmetic, by choice)
+1. **[FIXED 2026-06-01] Event duplicates stack and compound — event system, pre-existing.**
+   `rollEvent` (`events.ts`) picked a template by weight and **never checked
+   `activeEvents`**, so the same event re-triggered while already active. Effects
+   then COMPOUNDED — `aggregateHomeEffects` does `acc.creditGrowthMultiplier *= …`
    per active event (and `+=` for additive shocks). The run had TWO identical
    "Speculative credit frenzy" events live at once → roughly *doubled* the credit
-   boom (housing +53% credit growth, 3.74× leverage). **Fix:** in `rollEvent`, skip
-   a template already active, or INTENSIFY the existing event (bump severity /
-   refresh duration) instead of spawning a clone. Multiple *different* events
-   stacking is fine/intended; the same event cloning itself is not.
-2. **Published default rate not floored at 0 — minor.** `publish.ts` maps
+   boom (housing +53% credit growth, 3.74× leverage). **Fix shipped:** `rollEvent`
+   now takes `activeEvents` and filters the template pool to those NOT currently
+   running before the weighted pick (re-rolls within the available pool, so the
+   intended event rate is preserved; returns null only if literally every template
+   is active). Different events stacking is still fine; the same template cloning
+   itself is gone. Once an instance is culled, the template is eligible again, so
+   *sequential* repeats remain fine. Regression tests added to `events.test.ts`;
+   1500-seed sweep confirms the deflation-spiral floor is unchanged-to-slightly-
+   shallower (removing the amplifier can only reduce tail depth).
+2. **[FIXED 2026-06-01] Published default rate not floored at 0.** `publish.ts` mapped
    `t.defaultRate + noise` with **no `Math.max(0,…)`** (every other published level
-   IS floored). The top tier (true default ~0.08%) can read slightly negative after
-   the ±8 bp measurement noise — visible as the default line dipping below 0.
-   Trivial one-line fix.
-3. **Aggregate default-rate KPI is income-weighted — minor/conceptual.** The
-   Households tab weights the aggregate default by income share (the shared
+   IS floored). The top tier (true default ~0.08%) could read slightly negative after
+   the ±8 bp measurement noise. **Fix shipped:** floored at 0 like the other levels.
+3. **[FIXED 2026-06-01] Aggregate default-rate KPI was income-weighted.** The
+   Households tab weighted the aggregate default by income share (the shared
    `weightedAgg`). A default rate is conceptually *debt*-weighted ("% of debt going
-   bad"); here it barely changes the number (~0.32% income- vs ~0.34% debt-weighted,
-   since the top quintile is biggest in both), but it's a category-slip worth a
-   small fix. (Debt-service / income / consumption KPIs ARE correctly income-weighted.)
-4. **Income-share column sums to 101% — cosmetic.** Integer rounding (true shares
-   sum to 1). Could show a decimal.
+   bad"). **Fix shipped:** the default KPI now weights by debt (DTI × income share);
+   sublabel updated to "debt-weighted avg". Barely changes the number (top quintile
+   is biggest in both), but it's the conceptually-correct category. (Debt-service /
+   income / consumption KPIs remain correctly income-weighted.)
+4. **Income-share column sums to 101% — cosmetic, LEFT BY CHOICE.** Integer rounding
+   (true shares sum to 1). Andreas doesn't mind the rounding artifact; not worth a fix.
 
 ### Confirmed weak spot → THE NEXT PROJECT: foreign-nations peers
 Peers showed **cartoon inflation (15–43%)** with policy rates 7–26% — the deliberate
@@ -637,10 +642,12 @@ trustworthy — the #1 wanted rework in `docs/ARCHITECTURE.md`.
 
 ### Parked ideas (consolidated, rough value order)
 - **Foreign-nations rework** — the next project (above).
-- **Event system:** (a) dedup/intensify duplicate events [bug #1 above]; (b)
-  distributional incidence — let events hit tiers differently (austerity & energy
-  shocks regressive; pandemic forced-saving/forbearance), being careful not to
-  double-count the aggregate hit the macro channel already delivers.
+- **Event system:** dedup of duplicate events DONE (bug #1, 2026-06-01). Still
+  parked: distributional incidence — let events hit tiers differently (austerity &
+  energy shocks regressive; pandemic forced-saving/forbearance), being careful not
+  to double-count the aggregate hit the macro channel already delivers. (A possible
+  future enhancement to the dedup: instead of suppressing a repeat, *intensify* the
+  running event — bump severity / refresh duration — for a "second wave" feel.)
 - **Stock-market valuation anchor** — give equity a fundamentals-based fair value +
   mean-reversion (bubbles/corrections; ties level to the economy). Bonus: makes the
   Phase E equity-gap signal naturally stationary, letting us delete the
@@ -648,9 +655,9 @@ trustworthy — the #1 wanted rework in `docs/ARCHITECTURE.md`.
 - **Per-country leverage / variable-rate traits** — minor world-gen flavour (US-fixed
   vs Norway-variable; high- vs low-leverage baselines). The only worthwhile slice of
   the voided Phase F.
-- **Minor household fixes:** default-rate floor (#2), debt-weighted aggregate default
-  (#3), income-share rounding (#4); plus the long-noted top-tier capital-income
-  cyclicality and the income-cyclicality being gentle.
+- **Minor household fixes:** default-rate floor (#2) DONE, debt-weighted aggregate
+  default (#3) DONE, income-share rounding (#4) left by choice; still open — the
+  long-noted top-tier capital-income cyclicality and the income-cyclicality being gentle.
 
 ## Appendix A — Calibration targets
 

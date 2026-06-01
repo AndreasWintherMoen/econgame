@@ -117,7 +117,16 @@ export function HouseholdsTab() {
   // Aggregate (income-share-weighted) summary figures from the latest release.
   const aggIncomeYoY = weightedAgg(release?.tierIncomeYoY, shares);
   const aggConsumptionYoY = weightedAgg(release?.tierConsumptionYoY, shares);
-  const aggDefault = weightedAgg(release?.tierDefaultRates, shares);
+  // A default rate is conceptually DEBT-weighted ("% of debt going bad"), not
+  // income-weighted. Debt per tier ≈ DTI × income, and income ≈ income share, so
+  // the debt weight is DTI × income share. (Income/consumption/DSR/saving KPIs are
+  // correctly income-weighted above/below.) Falls back to income shares if DTI is
+  // somehow absent.
+  const debtWeights =
+    release?.tierDebtToIncome && shares
+      ? release.tierDebtToIncome.map((dti, i) => dti * (shares[i] ?? 0))
+      : shares;
+  const aggDefault = weightedAgg(release?.tierDefaultRates, debtWeights);
   const aggDsr = weightedAgg(release?.tierDebtServiceRatio, shares);
   const aggSaving = weightedAgg(release?.tierSavingsRate, shares);
   const gini = release?.householdGini ?? null;
@@ -194,7 +203,7 @@ export function HouseholdsTab() {
             <span style={KPI_VALUE}>
               {aggDefault === null ? "—" : pct(aggDefault)}
             </span>
-            <span style={KPI_SUB}>weighted average</span>
+            <span style={KPI_SUB}>debt-weighted avg</span>
           </div>
           <div style={KPI}>
             <span style={KPI_LABEL}>Debt service</span>

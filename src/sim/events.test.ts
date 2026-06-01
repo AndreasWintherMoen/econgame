@@ -7,7 +7,9 @@ import {
   aggregateHomeEffects,
   cullExpired,
   isActive,
+  rollEvent,
 } from "./events";
+import { mulberry32 } from "./rng";
 import type { SectorId } from "./sectors";
 import { WEEKS_PER_QUARTER } from "./time";
 
@@ -154,5 +156,47 @@ describe("events — home effect aggregation", () => {
     const delta = found.spec.trigger!.credibilityDelta!;
     const ev2 = mkEvent({ templateId: found.templateId, tier: found.tier, severity: 2 });
     expect(aggregateHomeEffects([], ev2).credibilityDelta).toBeCloseTo(delta * 2, 6);
+  });
+});
+
+describe("events — rollEvent dedup (no concurrent clones)", () => {
+  // Regression for the playtest bug where two identical events ran at once and
+  // COMPOUNDED their effects (e.g. two credit frenzies doubling the boom).
+  it("never spawns a template that is already active", () => {
+    const active: ActiveEvent[] = [
+      mkEvent({ templateId: EVENT_TEMPLATES[0]!.id, tier: EVENT_TEMPLATES[0]!.tiers[0]!.tier }),
+    ];
+    // Trigger multiplier huge so an event fires almost every roll; sweep many
+    // seeds to exercise the whole weighted catalog.
+    let fired = 0;
+    for (let seed = 1; seed <= 4000; seed++) {
+      const ev = rollEvent(mulberry32(seed), [], 100, 1000, active);
+      if (ev) {
+        fired++;
+        expect(ev.templateId).not.toBe(EVENT_TEMPLATES[0]!.id);
+      }
+    }
+    expect(fired).toBeGreaterThan(0); // sanity: the gate actually let events through
+  });
+
+  it("returns null when every template is already active (nothing left to pick)", () => {
+    const allActive = EVENT_TEMPLATES.map((t) =>
+      mkEvent({ templateId: t.id, tier: t.tiers[0]!.tier }),
+    );
+    for (let seed = 1; seed <= 200; seed++) {
+      // triggerMultiplier large → the probability gate always opens; the dedup
+      // filter is the only thing that can suppress the event.
+      expect(rollEvent(mulberry32(seed), [], 100, 1000, allActive)).toBeNull();
+    }
+  });
+
+  it("a template becomes eligible again once its instance expires (sequential repeats OK)", () => {
+    // With an empty active list, any template (including the one used above) can fire.
+    const ids = new Set<string>();
+    for (let seed = 1; seed <= 4000; seed++) {
+      const ev = rollEvent(mulberry32(seed), [], 100, 1000, []);
+      if (ev) ids.add(ev.templateId);
+    }
+    expect(ids.has(EVENT_TEMPLATES[0]!.id)).toBe(true);
   });
 });

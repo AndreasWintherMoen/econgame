@@ -1245,12 +1245,26 @@ export function rollEvent(
   peers: readonly PeerCountry[],
   currentWeek: number,
   triggerMultiplier = 1,
+  activeEvents: readonly ActiveEvent[] = [],
 ): ActiveEvent | null {
   if (rng.next() >= EVENT_PER_WEEK_PROB * triggerMultiplier) return null;
 
+  // Don't spawn a second instance of a template that's already running. Two
+  // identical events live at once COMPOUND their effects (aggregateHomeEffects
+  // multiplies `creditGrowthMultiplier` and sums the additive shocks per active
+  // event) — e.g. two concurrent credit frenzies roughly double the boom, which
+  // reads as cartoonish. Different events stacking is intended; the same template
+  // cloning itself is not. We re-roll within the *available* pool rather than
+  // skipping the fire, so the intended event rate is preserved. Once an instance
+  // expires (it's culled from activeEvents) the template is eligible again, so
+  // sequential repeats of the same event remain fine.
+  const activeTemplateIds = new Set(activeEvents.map((e) => e.templateId));
+  const available = EVENT_TEMPLATES.filter((t) => !activeTemplateIds.has(t.id));
+  if (available.length === 0) return null;
+
   const template = pickWeighted(
     rng,
-    EVENT_TEMPLATES,
+    available,
     (t) => t.baseWeight,
   );
   if (!template) return null;

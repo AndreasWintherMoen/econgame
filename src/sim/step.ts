@@ -202,6 +202,7 @@ export function step(
     prev.peers,
     newWeek,
     config.eventTriggerMultiplier,
+    survivingEvents,
   );
   const activeEvents: readonly ActiveEvent[] = newEvent
     ? [...survivingEvents, newEvent]
