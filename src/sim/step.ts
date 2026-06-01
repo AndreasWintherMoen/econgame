@@ -13,7 +13,12 @@ import { computeMarkets, longTermNominalRate } from "./markets";
 import { sampleNormal } from "./normal";
 import type { PeerCountry } from "./peers";
 import { computeHomeTrade, stepPeer } from "./peerStep";
-import type { RNG } from "./rng";
+import {
+  hashStringToU32,
+  nextU32,
+  type RNG,
+  subStream,
+} from "./rng";
 import { DEFAULT_SECTOR_PARAMS, type SectorParams } from "./sectors";
 import {
   DT,
@@ -44,6 +49,13 @@ export interface StepResult {
  * rate. 120 = 10y, the benchmark long bond. Named so the rate read and the
  * steady-state term-premium netting below stay in lock-step. */
 const IS_LONG_TENOR_MONTHS = 120;
+
+/** Sub-stream salts. The world-event roll and home's economy each get a stable,
+ * named salt; peers salt by their country id (hashStringToU32). Distinct strings
+ * ⇒ distinct, effectively collision-free salts, so every per-country stream is
+ * independent of the others' draws and of how many nations exist (Phase 1b). */
+const WORLD_SALT = hashStringToU32("world");
+const HOME_SALT = hashStringToU32("home");
 
 function fmtPct(v: number, d = 2): string {
   return `${(v * 100).toFixed(d)}%`;
@@ -737,11 +749,24 @@ export function step(
   // guidance announcement are emitted only on this first tick.
   const firstTickOfQuarter = isQuarterStart(prev.week);
 
-  // 3. Events: cull expired, roll new, aggregate effects for this tick. (RNG draw:
-  //    rollEvent. Kept first to preserve the single-stream draw order.)
+  // Per-tick RNG sub-streams (Phase 1b). Draw ONE entropy value from the master
+  // stream this tick, then derive a salted, independent sub-stream per scope:
+  // the world-event roll, home's economy, and one per peer (salted by id). The
+  // master therefore advances by exactly one draw per tick regardless of how
+  // much any sub-stream consumes — so a country's randomness no longer shifts
+  // when an event fires, when a peer draws more/fewer numbers, or when the
+  // number/order of nations changes. (Breaks bit-identity vs. the single-stream
+  // 1a runs; behavioral equivalence is the bar — see the plan's Phase 1b.)
+  const tickEntropy = nextU32(rng);
+  const worldRng = subStream(tickEntropy, WORLD_SALT);
+  const homeRng = subStream(tickEntropy, HOME_SALT);
+
+  // 3. Events: cull expired, roll new, aggregate effects for this tick. Rolls on
+  //    the world stream, so the event channel is independent of every economy's
+  //    shock draws.
   const survivingEvents = cullExpired(prev.activeEvents, newWeek);
   const newEvent = rollEvent(
-    rng,
+    worldRng,
     prev.peers,
     newWeek,
     config.eventTriggerMultiplier,
@@ -761,19 +786,19 @@ export function step(
   const evHome = aggregateHomeEffects(survivingEvents, newEvent);
 
   // 4. Background shocks. AR(1) processes use weekly-scaled persistence and
-  //    innovation; pure noise scales as σ × √dt. (RNG draws, in fixed order:
-  //    demand, supply, term-premium, level, commodity.) Drawn here in the world
-  //    loop in 1a so the shared stream keeps its exact draw order ahead of the
-  //    peer draws below — home then consumes these via the country context.
+  //    innovation; pure noise scales as σ × √dt. HOME-idiosyncratic shocks
+  //    (aggregate demand/supply, term premium) draw from home's stream; the two
+  //    WORLD-GLOBAL shocks (level, commodity) draw from the world stream, so they
+  //    are independent of any single country's idiosyncratic draws.
   const commonDemandShock =
-    sampleNormal(rng, 0, noiseSigmaWeekly(config.demandShockSigma)) +
+    sampleNormal(homeRng, 0, noiseSigmaWeekly(config.demandShockSigma)) +
     evHome.demandShock;
   const commonSupplyShock =
-    sampleNormal(rng, 0, noiseSigmaWeekly(config.supplyShockSigma)) +
+    sampleNormal(homeRng, 0, noiseSigmaWeekly(config.supplyShockSigma)) +
     evHome.supplyShock;
 
   const tpInnovation = sampleNormal(
-    rng,
+    homeRng,
     0,
     arSigmaWeekly(config.tpShockSigma, config.tpShockPersistence),
   );
@@ -783,7 +808,7 @@ export function step(
     evHome.termPremiumDelta;
 
   const levelInnovation = sampleNormal(
-    rng,
+    worldRng,
     0,
     arSigmaWeekly(config.levelShockSigma, config.levelShockPersistence),
   );
@@ -792,7 +817,7 @@ export function step(
     levelInnovation;
 
   const commodityInnovation = sampleNormal(
-    rng,
+    worldRng,
     0,
     arSigmaWeekly(
       config.commodityShockSigma,
@@ -804,7 +829,9 @@ export function step(
     commodityInnovation +
     evHome.commodityShock;
 
-  // 3b. Peer evolution. (RNG draws: each peer's demand/supply/fx/equity, in order.)
+  // 3b. Peer evolution. Each peer steps on its OWN sub-stream (salted by its id),
+  //     so a peer's randomness is independent of home, of the other peers, and of
+  //     how many peers exist / their order.
   const peers = prev.peers.map((p) =>
     stepPeer(
       p,
@@ -814,7 +841,7 @@ export function step(
         commodityShock,
         firstTickOfQuarter,
       },
-      rng,
+      subStream(tickEntropy, hashStringToU32(p.id)),
       config,
       {
         activeEvents: survivingEvents,
@@ -871,8 +898,9 @@ export function step(
   const fxIndex = trade.fxIndex * evHome.homeFxIndexMultiplier;
 
   // Step home's economy through the shared country engine with the resolved
-  // world context. (RNG draws inside: sectors, then markets — exactly the old
-  // order, since peers were drawn just above.)
+  // world context. It draws its sector + market RNG from home's stream — the same
+  // stream the home background shocks above came from — so all of home's
+  // randomness flows from one independent sub-stream.
   const ctx: CountryStepContext = {
     newWeek,
     firstTickOfQuarter,
@@ -893,7 +921,7 @@ export function step(
     prev,
     decisions,
     ctx,
-    rng,
+    homeRng,
     config,
     mods,
   );

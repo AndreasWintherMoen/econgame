@@ -9,6 +9,13 @@ import type {
   RunState,
 } from "../sim/types";
 
+// Bumped to 27: per-country RNG sub-streams (foreign-nations rework Phase 1b).
+// The economy stream now draws ONE entropy value per tick and derives salted,
+// independent sub-streams (world events, home, each peer) from it — so a run's
+// trajectory for a given seed differs from the old single-stream engine. The
+// serialized SHAPE is unchanged (rng is still one number), but old saves would
+// CONTINUE under the new RNG semantics, so they're rejected to keep a run's
+// noise regime consistent end-to-end. (No migration; breaking saves is fine.)
 // Bumped to 19: rate-path UX redesign — RatePath is now an adjustments SCHEDULE
 // ({publishedAtWeek, adjustments:[{atQuarter, delta}], revisionCount}) instead of
 // {anchorRate, points}. The curve follows a STEP function of current rate + future
@@ -50,7 +57,7 @@ import type {
 // dead SectorState.employmentShare removed, dead aggregate config knobs dropped).
 // Saves are not migrated across schema versions — an incompatible save is
 // rejected and the app falls back to setup (see boot()).
-const SCHEMA_VERSION = 26;
+const SCHEMA_VERSION = 27;
 const KEY_PREFIX = "slot:";
 export const AUTOSAVE_ID = "autosave";
 

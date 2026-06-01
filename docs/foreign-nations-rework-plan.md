@@ -212,8 +212,30 @@ fingerprint comparison (ran the actual HEAD code): identical SHA across **neutra
 mods × 14 decision scenarios × 10 seeds × 80 quarters**, capturing the full state (peers, sectors,
 tiers, markets) + the event stream + event ordering on co-firing ticks. 143 tests green; typecheck
 clean. A 4-lens adversarial audit (RNG-order, field-mapping, mods-threading, edge-paths) returned
-PASS with no defects. **Sub-step 1b (per-country RNG sub-streams) is next** — it intentionally
-changes trajectories, so the bar drops from bit-identical to behavioral equivalence.
+PASS with no defects.
+
+**Sub-step 1b — DONE 2026-06-01.** Switched the economy RNG from one shared stream to per-country
+sub-streams. Each tick `step` draws ONE entropy value from the master stream and derives
+independent, salted sub-streams (`mix32` splitmix-style avalanche + FNV-1a id hash, in `rng.ts`):
+a world-event stream, the two world-global shocks (level + commodity) on that same world stream,
+home's stream (salted "home"), and one per peer (salted by its id). The master advances exactly one
+draw per tick regardless of how much any sub-stream consumes — so a country's randomness is now
+independent of event rolls, of peer draws, and of nation count/order. `step`'s signature is
+unchanged (still takes the master `rng`); store/founder/tests are untouched. This intentionally
+changes per-seed trajectories (bit-identity is gone), so the bar is behavioral, and it's met: 144
+tests green — determinism, every relationship test, save/load determinism, the warmup distribution,
+plus a NEW test proving home is byte-identical when the peer set is reversed / reduced / emptied
+(events + trade coupling off) — the independence guarantee Phase 2 relies on. Spiral floor (deepest
+−11.2% vs −11.8% baseline) and warmup distribution (mean gap −0.55% vs ~−0.7%, 37% positive) sit
+within seed noise; a 30-year trajectory and the live app (10y warmup populates, no NaN, old save
+gracefully rejected) are both sane. SCHEMA bumped 26→27 (shape unchanged, but the RNG regime
+changed, so old saves are rejected to keep a run's noise consistent end-to-end). Two knife-edge
+boundary assertions (a near-zero healthcare gap's sign; a ~46 bp breathing peak vs a 50 bp floor)
+were re-tuned to test the mechanism rather than one exact noise draw.
+
+**Phase 1 COMPLETE.** Next: Phase 2 — promote peers to full economies via the uniform nation
+generator (consume `archetypes.ts`), step each through `stepCountry` with `centralBankPolicy`, and
+build the `stepWorld` loop.
 
 - Introduce `CountryEconomy`; restructure `MacroState` per §3 (home fields stay top-level).
 - Extract `stepCountry` from the home pipeline; route home through it; resolve the `levelShock`

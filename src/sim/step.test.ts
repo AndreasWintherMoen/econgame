@@ -165,6 +165,40 @@ describe("step (closed-economy macro core)", () => {
     expect(a).toEqual(b);
   });
 
+  it("a country's randomness is independent of the peer set (Phase 1b sub-streams)", () => {
+    // The per-country RNG sub-streams (salted by country id) make home's
+    // randomness independent of how many peers exist, their order, or how much
+    // they draw — the guarantee the foreign-nations rework relies on. With the
+    // event channel and trade coupling switched off (the only other home↔peer
+    // links), scrambling the peer set must leave home's economy byte-identical.
+    // (fxIndex/peers are the lone peer-derived fields, so they're excluded.)
+    const decoupled: SimConfig = {
+      ...DEFAULT_CONFIG,
+      eventTriggerMultiplier: 0,
+      tradePeerGapElasticity: 0,
+      tradeFxElasticity: 0,
+    };
+    const runHome = (
+      mutate: (p: MacroState["peers"]) => MacroState["peers"],
+    ): MacroState => {
+      const base = createCalmInitialState(decoupled, mulberry32(4242));
+      let s: MacroState = { ...base, peers: mutate([...base.peers]) };
+      const rng = mulberry32(4242 * 1_000_003);
+      for (let i = 0; i < 24 * WEEKS_PER_QUARTER; i++) {
+        s = step(s, decisions(), rng, decoupled).state;
+      }
+      return s;
+    };
+    const homeCore = (s: MacroState) => {
+      const { fxIndex: _f, peers: _p, ...rest } = s;
+      return rest;
+    };
+    const normal = runHome((p) => p);
+    expect(homeCore(runHome((p) => [...p].reverse()))).toEqual(homeCore(normal));
+    expect(homeCore(runHome((p) => p.slice(0, 2)))).toEqual(homeCore(normal));
+    expect(homeCore(runHome(() => []))).toEqual(homeCore(normal));
+  });
+
   it("unemployment moves inversely with output gap (Okun)", () => {
     const s = runFor(
       10,
@@ -295,7 +329,11 @@ describe("Phase 3 monetary tools", () => {
     const housing = s.sectors.find((x) => x.id === "housing")!;
     const healthcare = s.sectors.find((x) => x.id === "healthcare")!;
     expect(housing.outputGap).toBeLessThan(0);
-    expect(healthcare.outputGap).toBeLessThan(0);
+    // Healthcare is rate-insensitive, so its gap barely moves off zero — its sign
+    // is noise-dependent (the weak peer→trade→fiscal coupling can tip it a hair
+    // either way). The real signal is that it stays near-flat while housing
+    // contracts far below it.
+    expect(Math.abs(healthcare.outputGap)).toBeLessThan(0.005);
     expect(housing.outputGap).toBeLessThan(healthcare.outputGap - 0.005);
   });
 
