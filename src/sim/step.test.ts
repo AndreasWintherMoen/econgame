@@ -615,6 +615,39 @@ describe("Phase 3 monetary tools", () => {
     expect(t3Tighten.debtToIncome).toBeGreaterThan(anchor * 0.5);
   });
 
+  it("a DTI-levered economy is more fragile when hiked (the channel feeds the macro)", () => {
+    // Two arms identical except the DTI credit cycle: ON (default) vs OFF
+    // (gain 0 ⇒ DTI frozen at anchor). With no shocks, ANY divergence is the DTI
+    // channel. Easing first builds leverage in the ON arm; the subsequent hike
+    // then bites harder there — higher debt service ⇒ higher defaults/stress.
+    const offConfig: SimConfig = { ...noShockConfig, householdDtiCreditGain: 0 };
+    let on = createCalmInitialState(noShockConfig);
+    let off = createCalmInitialState(offConfig);
+    const rOn = mulberry32(11);
+    const rOff = mulberry32(11);
+    const easeRate = NEUTRAL_RATE - 0.015; // above ZLB so leverage builds with cost
+    const hikeRate = NEUTRAL_RATE + 0.03;
+    for (let i = 0; i < 24 * WEEKS_PER_QUARTER; i++) {
+      on = step(on, decisions({ policyRate: easeRate, discountRate: easeRate + 0.005 }), rOn, noShockConfig).state;
+      off = step(off, decisions({ policyRate: easeRate, discountRate: easeRate + 0.005 }), rOff, offConfig).state;
+    }
+    const t3OnLevered = on.tiers.find((t) => t.id === "t3")!;
+    const t3OffFlat = off.tiers.find((t) => t.id === "t3")!;
+    // The ON arm actually built leverage above the OFF (frozen) arm.
+    expect(t3OnLevered.debtToIncome).toBeGreaterThan(t3OffFlat.debtToIncome + 0.1);
+    // Now hike both for a few years and let the leverage bite.
+    for (let i = 0; i < 8 * WEEKS_PER_QUARTER; i++) {
+      on = step(on, decisions({ policyRate: hikeRate, discountRate: hikeRate + 0.005 }), rOn, noShockConfig).state;
+      off = step(off, decisions({ policyRate: hikeRate, discountRate: hikeRate + 0.005 }), rOff, offConfig).state;
+    }
+    const t3OnHiked = on.tiers.find((t) => t.id === "t3")!;
+    const t3OffHiked = off.tiers.find((t) => t.id === "t3")!;
+    // Higher leverage entering the hike ⇒ higher debt service, defaults, stress.
+    expect(t3OnHiked.debtServiceRatio).toBeGreaterThan(t3OffHiked.debtServiceRatio);
+    expect(t3OnHiked.defaultRate).toBeGreaterThan(t3OffHiked.defaultRate);
+    expect(t3OnHiked.stress).toBeGreaterThan(t3OffHiked.stress);
+  });
+
   it("household DTI holds near its anchor at neutral with no shocks", () => {
     const s = runFor(
       40,
