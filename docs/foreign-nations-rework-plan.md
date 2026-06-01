@@ -197,6 +197,24 @@ signals added since it was written. Turn it into the **shared CB brain**:
   inherited-start distribution *improves* (more runs near zero-gap neutral). Commit.
 
 ### Phase 1 — Extract `stepCountry` (engine refactor, home-only, behavior-preserving) *(highest risk)*
+
+**Sub-step 1a — DONE 2026-06-01.** Split `types.ts` into `CountryEconomy` + `MacroState extends
+CountryEconomy & {week, commodityShock, levelShock, activeEvents, peers}` (an intersection with the
+identical field set → transparent to every call site; `step`'s signature is unchanged). Extracted
+`stepCountry(prev, decisions, ctx, rng, config, mods) → {economy, events}` from the monolith: the
+world loop (`step`) now owns the world-level bits (cull/roll events, the five background-shock
+draws, the peer-stub loop, the FX/trade coupling) and hands a `CountryStepContext` to `stepCountry`,
+which runs the per-country pipeline (decisions/guidance/surprise, real rate, sectors, tiers,
+aggregates, expectations, credibility, markets). `levelShock` resolved as **world-global**; `tpShock`
+stays **country-specific**. Peers remain the `PeerCountry` stub (Phase 2). The single RNG stream and
+its exact draw order are preserved, so home is **bit-identical** — proven by a true old-vs-new
+fingerprint comparison (ran the actual HEAD code): identical SHA across **neutral + non-neutral
+mods × 14 decision scenarios × 10 seeds × 80 quarters**, capturing the full state (peers, sectors,
+tiers, markets) + the event stream + event ordering on co-firing ticks. 143 tests green; typecheck
+clean. A 4-lens adversarial audit (RNG-order, field-mapping, mods-threading, edge-paths) returned
+PASS with no defects. **Sub-step 1b (per-country RNG sub-streams) is next** — it intentionally
+changes trajectories, so the bar drops from bit-identical to behavioral equivalence.
+
 - Introduce `CountryEconomy`; restructure `MacroState` per §3 (home fields stay top-level).
 - Extract `stepCountry` from the home pipeline; route home through it; resolve the `levelShock`
   global-vs-country ambiguity. Peers may stay on the *old stub* this phase (the goal is purely:

@@ -2,6 +2,7 @@ import { softClamp, softFloor } from "./clamp";
 import { DEFAULT_CONFIG, type SimConfig } from "./config";
 import {
   type ActiveEvent,
+  type AggregatedHomeEffects,
   aggregateHomeEffects,
   cullExpired,
   rollEvent,
@@ -10,6 +11,7 @@ import {
 import { DEFAULT_TIER_PARAMS, stepTiers, tierGapContribution } from "./households";
 import { computeMarkets, longTermNominalRate } from "./markets";
 import { sampleNormal } from "./normal";
+import type { PeerCountry } from "./peers";
 import { computeHomeTrade, stepPeer } from "./peerStep";
 import type { RNG } from "./rng";
 import { DEFAULT_SECTOR_PARAMS, type SectorParams } from "./sectors";
@@ -25,6 +27,7 @@ import {
 } from "./time";
 import { NEUTRAL_MODIFIERS, type ChairModifiers } from "./traits";
 import type {
+  CountryEconomy,
   Decisions,
   RatePath,
   MacroState,
@@ -73,19 +76,64 @@ function macroprudentialModifier(
   return capAdj * scaledLtv * mods.creditGrowthMultiplier;
 }
 
-export function step(
+/** World-level context handed to `stepCountry`: everything one country needs that
+ * lives outside it (the world clock, this tick's already-resolved global shocks,
+ * the cross-country trade/FX coupling, and the aggregated event effects). In
+ * sub-step 1a the background-shock *draws* happen in the world loop and arrive
+ * pre-computed here, so the single RNG stream keeps its exact draw order and home
+ * stays bit-identical; sub-step 1b moves those draws into per-country sub-streams. */
+export interface CountryStepContext {
+  /** New week index (= prev.week + 1). */
+  newWeek: number;
+  /** True on the first weekly tick of a quarter (decision/guidance cadence). */
+  firstTickOfQuarter: boolean;
+  /** Aggregated home event effects for this tick. */
+  evHome: AggregatedHomeEffects;
+  /** Common (aggregate) demand/supply shocks for this tick, event-adjusted and
+   * already weekly-scaled (drawn in the world loop in 1a). */
+  commonDemandShock: number;
+  commonSupplyShock: number;
+  /** New AR(1) term-premium shock (a country field; also feeds the yield curve). */
+  tpShock: number;
+  /** New AR(1) money-market level shock (world-global; feeds the yield curve). */
+  levelShock: number;
+  /** New global commodity shock. Not consumed by the country pipeline; carried so
+   * the markets-input state is well-formed. */
+  commodityShock: number;
+  /** Net-export contribution to the output gap from the trade/FX coupling. */
+  netExportsContribution: number;
+  /** Trade-weighted FX index for this country (post-intervention, post-event). */
+  fxIndex: number;
+  /** New FX-reserve stock after this tick's intervention. */
+  fxReserves: number;
+  /** New sticky FX-intervention stance (= decisions.fxIntervention). */
+  fxFlowQuarterly: number;
+  /** New world event list + peer states — for the markets-input state shape. */
+  activeEvents: readonly ActiveEvent[];
+  peers: readonly PeerCountry[];
+}
+
+export interface CountryStepResult {
+  economy: CountryEconomy;
+  events: QuarterEvent[];
+}
+
+/** Advance ONE country's economy by a week, given its decisions and the resolved
+ * world context. Pure and deterministic. Draws sector + market RNG from `rng` (in
+ * 1a this is the single shared stream, positioned right after the world loop's
+ * peer draws). Returns the new `CountryEconomy` plus the country's own log events
+ * (rate/guidance decision announcements); world-level events (a fresh shock, FX
+ * stance) are logged by the caller. */
+export function stepCountry(
   prev: MacroState,
   decisions: Decisions,
+  ctx: CountryStepContext,
   rng: RNG,
   config: SimConfig = DEFAULT_CONFIG,
   mods: ChairModifiers = NEUTRAL_MODIFIERS,
-): StepResult {
+): CountryStepResult {
   const events: QuarterEvent[] = [];
-  const newWeek = prev.week + 1;
-  // We're starting a new quarter when the previous tick sat exactly on a
-  // quarter boundary (weeks 0, 13, 26, ...). Decision-change events and the
-  // guidance announcement are emitted only on this first tick.
-  const firstTickOfQuarter = isQuarterStart(prev.week);
+  const { newWeek, firstTickOfQuarter, evHome, commonDemandShock, commonSupplyShock } = ctx;
 
   // 1. Apply decisions. Rates are constant within a quarter, so the
   //    decision-change events fire automatically only on the first tick when
@@ -195,133 +243,6 @@ export function step(
     credibility = Math.max(0, credibility - config.surpriseCredScale * surprise);
   }
 
-  // 3. Events: cull expired, roll new, aggregate effects for this tick
-  const survivingEvents = cullExpired(prev.activeEvents, newWeek);
-  const newEvent = rollEvent(
-    rng,
-    prev.peers,
-    newWeek,
-    config.eventTriggerMultiplier,
-    survivingEvents,
-  );
-  const activeEvents: readonly ActiveEvent[] = newEvent
-    ? [...survivingEvents, newEvent]
-    : survivingEvents;
-  if (newEvent) {
-    const tmpl = templateById(newEvent.templateId);
-    events.push({
-      week: newWeek,
-      kind: "shock",
-      text: `${tmpl?.name ?? "Event"}: ${newEvent.flavorText}`,
-    });
-  }
-  const evHome = aggregateHomeEffects(survivingEvents, newEvent);
-
-  // 4. Background shocks. AR(1) processes use weekly-scaled persistence and
-  //    innovation; pure noise scales as σ × √dt.
-  const commonDemandShock =
-    sampleNormal(rng, 0, noiseSigmaWeekly(config.demandShockSigma)) +
-    evHome.demandShock;
-  const commonSupplyShock =
-    sampleNormal(rng, 0, noiseSigmaWeekly(config.supplyShockSigma)) +
-    evHome.supplyShock;
-
-  const tpInnovation = sampleNormal(
-    rng,
-    0,
-    arSigmaWeekly(config.tpShockSigma, config.tpShockPersistence),
-  );
-  const tpShock =
-    arPersistWeekly(config.tpShockPersistence) * prev.tpShock +
-    tpInnovation +
-    evHome.termPremiumDelta;
-
-  const levelInnovation = sampleNormal(
-    rng,
-    0,
-    arSigmaWeekly(config.levelShockSigma, config.levelShockPersistence),
-  );
-  const levelShock =
-    arPersistWeekly(config.levelShockPersistence) * prev.levelShock +
-    levelInnovation;
-
-  const commodityInnovation = sampleNormal(
-    rng,
-    0,
-    arSigmaWeekly(
-      config.commodityShockSigma,
-      config.commodityShockPersistence,
-    ),
-  );
-  const commodityShock =
-    arPersistWeekly(config.commodityShockPersistence) * prev.commodityShock +
-    commodityInnovation +
-    evHome.commodityShock;
-
-  // 3b. Peer evolution
-  const peers = prev.peers.map((p) =>
-    stepPeer(
-      p,
-      {
-        policyRate: prev.policyRate,
-        inflationExpected: prev.inflationExpected,
-        commodityShock,
-        firstTickOfQuarter,
-      },
-      rng,
-      config,
-      {
-        activeEvents: survivingEvents,
-        newEvent,
-        currentWeek: newWeek,
-      },
-    ),
-  );
-
-  // 3c. FX intervention + trade-weighted FX index. The intervention is a STANDING
-  //     order (units/quarter), held until the player changes it — same stickiness
-  //     as QE/QT. Each week we move 1/13 of the quarterly amount. Unlike QE, the FX
-  //     *pressure* is flow-driven (it lasts only while you're actively intervening),
-  //     and the reserves stock is the ammunition CONSTRAINT, not the lever: buying
-  //     home (negative) spends reserves and is throttled when they run dry — at
-  //     which point the support evaporates (currency-crisis dynamic). Selling home
-  //     (positive) accumulates reserves without limit (home currency is printed).
-  const requestedWeekly = decisions.fxIntervention * DT; // signed units this week
-  // A defense that buys home can spend at most the reserves on hand.
-  const effectiveWeekly =
-    requestedWeekly < 0
-      ? -Math.min(prev.fxReserves, -requestedWeekly)
-      : requestedWeekly;
-  const fxReserves = Math.max(0, prev.fxReserves + effectiveWeekly);
-  // effectiveWeekly already carries the × DT weekly scaling.
-  const fxInterventionEffect =
-    effectiveWeekly *
-    config.fxInterventionElasticity *
-    mods.fxInterventionMultiplier;
-  // Stance-change event, fired once on the quarter boundary (mirrors QE/QT).
-  if (firstTickOfQuarter && decisions.fxIntervention !== prev.fxFlowQuarterly) {
-    const text =
-      decisions.fxIntervention === 0
-        ? `FX intervention halted (was ${prev.fxFlowQuarterly > 0 ? "selling" : "buying"} home ${Math.abs(prev.fxFlowQuarterly).toFixed(1)}/q)`
-        : `FX intervention: ${decisions.fxIntervention > 0 ? "sell" : "buy"} home ${Math.abs(decisions.fxIntervention).toFixed(1)} units/q`;
-    events.push({ week: newWeek, kind: "decision", text });
-  }
-  // Reserves exhausted mid-defense — the prop vanishes this week.
-  if (requestedWeekly < 0 && fxReserves === 0 && prev.fxReserves > 0) {
-    events.push({
-      week: newWeek,
-      kind: "shock",
-      text: "FX reserves exhausted — currency defense can no longer be sustained",
-    });
-  }
-  const trade = computeHomeTrade(
-    peers,
-    prev.fxIndex,
-    fxInterventionEffect,
-    config,
-  );
-  const fxIndex = trade.fxIndex * evHome.homeFxIndexMultiplier;
-
   // 4. Effective real rate
   const stateForCurve: MacroState = {
     ...prev,
@@ -330,8 +251,8 @@ export function step(
     reserveRatio,
     cbBalanceSheet,
     guidance,
-    tpShock,
-    levelShock,
+    tpShock: ctx.tpShock,
+    levelShock: ctx.levelShock,
   };
   const longNom = longTermNominalRate(stateForCurve, config, IS_LONG_TENOR_MONTHS, mods);
   // Short leg nets out the NEAR-TERM (~1y) expectation, not the long anchor: the
@@ -507,7 +428,7 @@ export function step(
     return acc + w * s.outputGap;
   }, 0);
   const provisionalGap = softClamp(
-    sectoralGap + trade.netExportsContribution,
+    sectoralGap + ctx.netExportsContribution,
     0.20,
     0.50,
   );
@@ -705,7 +626,9 @@ export function step(
     config.unemploymentFloorScale,
   );
 
-  // 11. Markets
+  // 11. Markets. Build a MacroState-shaped view (country fields + this tick's world
+  //     globals from ctx) so the curve/equity pricing reads exactly what the old
+  //     monolithic step fed it. markets + equityEMA are patched in afterwards.
   const newStateForMarkets: MacroState = {
     week: newWeek,
     policyRate,
@@ -727,17 +650,17 @@ export function step(
     inflationTarget: prev.inflationTarget,
     guidance,
     realRateGapBuffer: newBuffer,
-    tpShock,
-    levelShock,
+    tpShock: ctx.tpShock,
+    levelShock: ctx.levelShock,
     sectors: newSectors,
-    peers,
-    fxIndex,
-    fxFlowQuarterly: decisions.fxIntervention,
-    fxReserves,
-    commodityShock,
+    peers: ctx.peers,
+    fxIndex: ctx.fxIndex,
+    fxFlowQuarterly: ctx.fxFlowQuarterly,
+    fxReserves: ctx.fxReserves,
+    commodityShock: ctx.commodityShock,
     tiers: newTiers,
     equityEMA: prev.equityEMA, // placeholder; updated from the new equity below
-    activeEvents,
+    activeEvents: ctx.activeEvents,
     financialStress,
     markets: prev.markets,
   };
@@ -763,8 +686,232 @@ export function step(
     partialAlphaWeekly(config.equityEmaAdjustSpeed) *
       (markets.equityIndex - prev.equityEMA);
 
-  return {
-    state: { ...newStateForMarkets, markets, equityEMA },
-    events,
+  const economy: CountryEconomy = {
+    policyRate,
+    discountRate,
+    reserveRatio,
+    cbBalanceSheet,
+    qeFlowQuarterly: decisions.qeQuarterly,
+    housingLtvCap: decisions.housingLtvCap,
+    capitalRatioMin: decisions.capitalRatioMin,
+    inflation,
+    inflationExpected,
+    inflationExpectedShort,
+    outputGap,
+    realGDP,
+    potentialGDP,
+    unemployment,
+    naturalUnemployment: prev.naturalUnemployment,
+    credibility,
+    inflationTarget: prev.inflationTarget,
+    guidance,
+    realRateGapBuffer: newBuffer,
+    tpShock: ctx.tpShock,
+    markets,
+    sectors: newSectors,
+    fxIndex: ctx.fxIndex,
+    fxFlowQuarterly: ctx.fxFlowQuarterly,
+    fxReserves: ctx.fxReserves,
+    tiers: newTiers,
+    equityEMA,
+    financialStress,
   };
+
+  return { economy, events };
+}
+
+export function step(
+  prev: MacroState,
+  decisions: Decisions,
+  rng: RNG,
+  config: SimConfig = DEFAULT_CONFIG,
+  mods: ChairModifiers = NEUTRAL_MODIFIERS,
+): StepResult {
+  // World-level log events (a fresh shock, FX-stance changes). The country's own
+  // decision/guidance announcements come from stepCountry and are prepended below,
+  // preserving the original emit order: [decisions, guidance, shock, fx-stance].
+  const worldEvents: QuarterEvent[] = [];
+  const newWeek = prev.week + 1;
+  // We're starting a new quarter when the previous tick sat exactly on a
+  // quarter boundary (weeks 0, 13, 26, ...). Decision-change events and the
+  // guidance announcement are emitted only on this first tick.
+  const firstTickOfQuarter = isQuarterStart(prev.week);
+
+  // 3. Events: cull expired, roll new, aggregate effects for this tick. (RNG draw:
+  //    rollEvent. Kept first to preserve the single-stream draw order.)
+  const survivingEvents = cullExpired(prev.activeEvents, newWeek);
+  const newEvent = rollEvent(
+    rng,
+    prev.peers,
+    newWeek,
+    config.eventTriggerMultiplier,
+    survivingEvents,
+  );
+  const activeEvents: readonly ActiveEvent[] = newEvent
+    ? [...survivingEvents, newEvent]
+    : survivingEvents;
+  if (newEvent) {
+    const tmpl = templateById(newEvent.templateId);
+    worldEvents.push({
+      week: newWeek,
+      kind: "shock",
+      text: `${tmpl?.name ?? "Event"}: ${newEvent.flavorText}`,
+    });
+  }
+  const evHome = aggregateHomeEffects(survivingEvents, newEvent);
+
+  // 4. Background shocks. AR(1) processes use weekly-scaled persistence and
+  //    innovation; pure noise scales as σ × √dt. (RNG draws, in fixed order:
+  //    demand, supply, term-premium, level, commodity.) Drawn here in the world
+  //    loop in 1a so the shared stream keeps its exact draw order ahead of the
+  //    peer draws below — home then consumes these via the country context.
+  const commonDemandShock =
+    sampleNormal(rng, 0, noiseSigmaWeekly(config.demandShockSigma)) +
+    evHome.demandShock;
+  const commonSupplyShock =
+    sampleNormal(rng, 0, noiseSigmaWeekly(config.supplyShockSigma)) +
+    evHome.supplyShock;
+
+  const tpInnovation = sampleNormal(
+    rng,
+    0,
+    arSigmaWeekly(config.tpShockSigma, config.tpShockPersistence),
+  );
+  const tpShock =
+    arPersistWeekly(config.tpShockPersistence) * prev.tpShock +
+    tpInnovation +
+    evHome.termPremiumDelta;
+
+  const levelInnovation = sampleNormal(
+    rng,
+    0,
+    arSigmaWeekly(config.levelShockSigma, config.levelShockPersistence),
+  );
+  const levelShock =
+    arPersistWeekly(config.levelShockPersistence) * prev.levelShock +
+    levelInnovation;
+
+  const commodityInnovation = sampleNormal(
+    rng,
+    0,
+    arSigmaWeekly(
+      config.commodityShockSigma,
+      config.commodityShockPersistence,
+    ),
+  );
+  const commodityShock =
+    arPersistWeekly(config.commodityShockPersistence) * prev.commodityShock +
+    commodityInnovation +
+    evHome.commodityShock;
+
+  // 3b. Peer evolution. (RNG draws: each peer's demand/supply/fx/equity, in order.)
+  const peers = prev.peers.map((p) =>
+    stepPeer(
+      p,
+      {
+        policyRate: prev.policyRate,
+        inflationExpected: prev.inflationExpected,
+        commodityShock,
+        firstTickOfQuarter,
+      },
+      rng,
+      config,
+      {
+        activeEvents: survivingEvents,
+        newEvent,
+        currentWeek: newWeek,
+      },
+    ),
+  );
+
+  // 3c. FX intervention + trade-weighted FX index. The intervention is a STANDING
+  //     order (units/quarter), held until the player changes it — same stickiness
+  //     as QE/QT. Each week we move 1/13 of the quarterly amount. Unlike QE, the FX
+  //     *pressure* is flow-driven (it lasts only while you're actively intervening),
+  //     and the reserves stock is the ammunition CONSTRAINT, not the lever: buying
+  //     home (negative) spends reserves and is throttled when they run dry — at
+  //     which point the support evaporates (currency-crisis dynamic). Selling home
+  //     (positive) accumulates reserves without limit (home currency is printed).
+  //     No RNG draws here, so its position relative to stepCountry is irrelevant to
+  //     determinism — it's the cross-country coupling, resolved in the world loop.
+  const requestedWeekly = decisions.fxIntervention * DT; // signed units this week
+  // A defense that buys home can spend at most the reserves on hand.
+  const effectiveWeekly =
+    requestedWeekly < 0
+      ? -Math.min(prev.fxReserves, -requestedWeekly)
+      : requestedWeekly;
+  const fxReserves = Math.max(0, prev.fxReserves + effectiveWeekly);
+  // effectiveWeekly already carries the × DT weekly scaling.
+  const fxInterventionEffect =
+    effectiveWeekly *
+    config.fxInterventionElasticity *
+    mods.fxInterventionMultiplier;
+  // Stance-change event, fired once on the quarter boundary (mirrors QE/QT).
+  if (firstTickOfQuarter && decisions.fxIntervention !== prev.fxFlowQuarterly) {
+    const text =
+      decisions.fxIntervention === 0
+        ? `FX intervention halted (was ${prev.fxFlowQuarterly > 0 ? "selling" : "buying"} home ${Math.abs(prev.fxFlowQuarterly).toFixed(1)}/q)`
+        : `FX intervention: ${decisions.fxIntervention > 0 ? "sell" : "buy"} home ${Math.abs(decisions.fxIntervention).toFixed(1)} units/q`;
+    worldEvents.push({ week: newWeek, kind: "decision", text });
+  }
+  // Reserves exhausted mid-defense — the prop vanishes this week.
+  if (requestedWeekly < 0 && fxReserves === 0 && prev.fxReserves > 0) {
+    worldEvents.push({
+      week: newWeek,
+      kind: "shock",
+      text: "FX reserves exhausted — currency defense can no longer be sustained",
+    });
+  }
+  const trade = computeHomeTrade(
+    peers,
+    prev.fxIndex,
+    fxInterventionEffect,
+    config,
+  );
+  const fxIndex = trade.fxIndex * evHome.homeFxIndexMultiplier;
+
+  // Step home's economy through the shared country engine with the resolved
+  // world context. (RNG draws inside: sectors, then markets — exactly the old
+  // order, since peers were drawn just above.)
+  const ctx: CountryStepContext = {
+    newWeek,
+    firstTickOfQuarter,
+    evHome,
+    commonDemandShock,
+    commonSupplyShock,
+    tpShock,
+    levelShock,
+    commodityShock,
+    netExportsContribution: trade.netExportsContribution,
+    fxIndex,
+    fxReserves,
+    fxFlowQuarterly: decisions.fxIntervention,
+    activeEvents,
+    peers,
+  };
+  const { economy, events: countryEvents } = stepCountry(
+    prev,
+    decisions,
+    ctx,
+    rng,
+    config,
+    mods,
+  );
+
+  // Assemble the world state: home's new economy at the top level plus the five
+  // world-global fields.
+  const state: MacroState = {
+    ...economy,
+    week: newWeek,
+    commodityShock,
+    levelShock,
+    activeEvents,
+    peers,
+  };
+
+  // Emit order matches the old monolithic step: country decision/guidance events
+  // first, then the world shock + FX-stance events.
+  const events = [...countryEvents, ...worldEvents];
+
+  return { state, events };
 }

@@ -65,9 +65,14 @@ export interface SectorState {
   stress: number;
 }
 
-export interface MacroState {
-  /** Weeks since week 0. There are 13 weeks per quarter. */
-  week: number;
+/** One country's COMPLETE economy — every field that exists per-nation. Home sits
+ * at the top level of `MacroState`; each foreign peer will become one of these in
+ * the foreign-nations rework (Phase 2). The five world-global fields (`week`,
+ * `commodityShock`, `levelShock`, `activeEvents`, `peers`) live only on
+ * `MacroState`, never here, so a `CountryEconomy` carries no world state and there
+ * is no recursion (peers don't contain peers). `stepCountry` is the engine that
+ * advances one of these. */
+export interface CountryEconomy {
   policyRate: number;
   discountRate: number;
   reserveRatio: number;
@@ -96,13 +101,11 @@ export interface MacroState {
   /** Standing published rate path — never null once in control. */
   guidance: RatePath;
   realRateGapBuffer: readonly number[];
-  /** AR(1) slope shock — scales with tenor; anchors the short end. */
+  /** AR(1) slope shock — scales with tenor; anchors the short end. Country-specific
+   * (each nation's term-premium has its own shock). */
   tpShock: number;
-  /** AR(1) level shock — parallel shift of every tenor (money-market jitter). */
-  levelShock: number;
   markets: MarketsState;
   sectors: readonly SectorState[];
-  peers: readonly PeerCountry[];
   /** Trade-weighted FX index for home (1.0 = baseline; >1 means home stronger). */
   fxIndex: number;
   /** Sticky FX-intervention stance: signed flow (units/quarter) applied to the FX
@@ -117,20 +120,34 @@ export interface MacroState {
    * dynamic). Unlike the QE balance sheet, the FX *effect* is flow-driven, not a
    * function of this level — reserves are the constraint, not the lever. */
   fxReserves: number;
-  /** Global commodity-price shock (AR(1)). Drives peer supply via commoditySensitivity. */
-  commodityShock: number;
   /** Five income tiers (quintiles) representing heterogeneous households. */
   tiers: readonly TierState[];
   /** Slow EMA of the equity index — the trend the equity boom/bust signal (for
    * the income-share asset tilt) is measured against. */
   equityEMA: number;
-  /** Currently-running world events (their effects apply each tick). */
-  activeEvents: readonly ActiveEvent[];
   /** Aggregate financial-stress index. Decays each week; spikes on big reserve,
    * discount-spread, or policy-rate moves (the policy-rate pulse is discounted
    * when telegraphed via an active forward guidance) and on weighted
    * sector/household stress. Feeds back into effectiveRealRate as a credit spread. */
   financialStress: number;
+}
+
+/** The full world state: home's economy at the top level (one `CountryEconomy`),
+ * plus the five world-global fields. Because this is `CountryEconomy & {globals}`,
+ * every existing field is still present at the top level — home code and the UI
+ * keep reading `state.policyRate`, `state.outputGap`, … unchanged. */
+export interface MacroState extends CountryEconomy {
+  /** Weeks since week 0. There are 13 weeks per quarter. World-global (one clock). */
+  week: number;
+  /** Global commodity-price shock (AR(1)). Drives peer supply via commoditySensitivity. */
+  commodityShock: number;
+  /** AR(1) level shock — parallel shift of every tenor (money-market jitter).
+   * World-global (provisionally): only home prices a yield curve today, so there is
+   * one level shock; per-country curves arrive with full peers (Phase 2/3). */
+  levelShock: number;
+  peers: readonly PeerCountry[];
+  /** Currently-running world events (their effects apply each tick). */
+  activeEvents: readonly ActiveEvent[];
 }
 
 export interface Decisions {
