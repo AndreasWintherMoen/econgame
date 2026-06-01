@@ -515,6 +515,16 @@ export function step(
   const housingLeverageDeviation =
     (housingSector.leverage - housingParams.initialLeverage) /
     housingParams.initialLeverage;
+  // Stationary equity boom/bust signal for the income-share asset tilt: the
+  // deviation of equity from its slow trend EMA, de-biased (an EMA lags a trending
+  // series by a constant, so that constant is subtracted) and clamped. One-tick
+  // lagged (prev markets) — equity is repriced downstream of stepTiers.
+  const equityGapRaw =
+    prev.equityEMA > 0 ? prev.markets.equityIndex / prev.equityEMA - 1 : 0;
+  const equityGap = Math.max(
+    -config.shareEquityGapCap,
+    Math.min(config.shareEquityGapCap, equityGapRaw - config.shareEquityGapBias),
+  );
   const newTiers = stepTiers(
     prev.tiers,
     {
@@ -526,6 +536,7 @@ export function step(
       // Housing's net leverage growth this week (≈0 in calm) drives the
       // household DTI credit cycle — see stepTiers / householdDtiCreditGain.
       housingCreditNet: housingSector.creditGrowth - trendWeekly,
+      equityGap,
     },
     config,
   );
@@ -724,6 +735,7 @@ export function step(
     fxReserves,
     commodityShock,
     tiers: newTiers,
+    equityEMA: prev.equityEMA, // placeholder; updated from the new equity below
     activeEvents,
     financialStress,
     markets: prev.markets,
@@ -743,9 +755,15 @@ export function step(
       marketsBase.equityIndex * evHome.equityShockMultiplier,
     ),
   };
+  // Slow EMA of the (new) equity index — the trend the income-share asset tilt
+  // measures booms/busts against. Updated here, after equity is finalised.
+  const equityEMA =
+    prev.equityEMA +
+    partialAlphaWeekly(config.equityEmaAdjustSpeed) *
+      (markets.equityIndex - prev.equityEMA);
 
   return {
-    state: { ...newStateForMarkets, markets },
+    state: { ...newStateForMarkets, markets, equityEMA },
     events,
   };
 }

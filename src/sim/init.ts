@@ -88,7 +88,10 @@ export function createCalmInitialState(
       // calm steady state (gap = 0 ⇒ no precautionary bump ⇒ no spurious pulse).
       savingRate: t.savingsRate,
       stress: 0,
+      // Income share starts at its structural anchor; drifts from there (Phase E).
+      incomeShare: t.incomeShare,
     })),
+    equityEMA: config.initialEquityIndex,
     markets: {
       yieldCurve: [],
       termPremium: 0,

@@ -121,6 +121,9 @@ export interface MacroState {
   commodityShock: number;
   /** Five income tiers (quintiles) representing heterogeneous households. */
   tiers: readonly TierState[];
+  /** Slow EMA of the equity index — the trend the equity boom/bust signal (for
+   * the income-share asset tilt) is measured against. */
+  equityEMA: number;
   /** Currently-running world events (their effects apply each tick). */
   activeEvents: readonly ActiveEvent[];
   /** Aggregate financial-stress index. Decays each week; spikes on big reserve,

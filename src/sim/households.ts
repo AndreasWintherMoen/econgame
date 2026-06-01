@@ -30,6 +30,13 @@ export interface TierParams {
    * countercyclical saving response so the precautionary drag concentrates in the
    * middle/upper tiers, matching the data (and limiting the contractionary loop). */
   liquidityCap: number;
+  /** Exposure to the asset (equity) channel for the income-share tilt. Positive =
+   * gains income SHARE when equities boom (capital income accrues to the
+   * equity-owning top); negative = loses relative share. The top quintile owns the
+   * vast majority of equities, so its exposure is strongly positive; lower tiers
+   * (whose wealth is housing/none) are mildly negative. Drives the K-shaped
+   * inequality response to asset-price moves. */
+  assetExposure: number;
 }
 
 /**
@@ -58,6 +65,7 @@ export const DEFAULT_TIER_PARAMS: readonly TierParams[] = [
     cyclicality: 1.4,
     initialDefaultRate: 0.05,
     liquidityCap: 0.15, // hand-to-mouth: almost no room to build a buffer
+    assetExposure: -0.05, // owns ~no equities
   },
   {
     id: "t2",
@@ -71,6 +79,7 @@ export const DEFAULT_TIER_PARAMS: readonly TierParams[] = [
     cyclicality: 1.2,
     initialDefaultRate: 0.03,
     liquidityCap: 0.35,
+    assetExposure: -0.05,
   },
   {
     id: "t3",
@@ -84,6 +93,7 @@ export const DEFAULT_TIER_PARAMS: readonly TierParams[] = [
     cyclicality: 1.0,
     initialDefaultRate: 0.02,
     liquidityCap: 0.7,
+    assetExposure: -0.05,
   },
   {
     id: "t4",
@@ -97,6 +107,7 @@ export const DEFAULT_TIER_PARAMS: readonly TierParams[] = [
     cyclicality: 0.85,
     initialDefaultRate: 0.012,
     liquidityCap: 1.0,
+    assetExposure: 0.0,
   },
   {
     id: "t5",
@@ -110,6 +121,7 @@ export const DEFAULT_TIER_PARAMS: readonly TierParams[] = [
     cyclicality: 0.7,
     initialDefaultRate: 0.005,
     liquidityCap: 1.0,
+    assetExposure: 0.3,
   },
 ];
 
@@ -139,6 +151,12 @@ export interface TierState {
    * real consumption. 0 ≈ calm, ~0.7+ severe. Feeds the macro financialStress
    * aggregate. */
   stress: number;
+  /** LIVE income share (fraction of aggregate income; the five sum to ~1). Evolves
+   * around the structural anchor (params.incomeShare) as tiers' real incomes
+   * diverge over the cycle AND with the K-shaped asset tilt — so measured income
+   * inequality (the Gini) breathes with the labour market and asset prices. The
+   * distribution the player observes; the macro consumption channel weights by it. */
+  incomeShare: number;
 }
 
 export function paramsForTier(id: TierId): TierParams {
@@ -164,6 +182,10 @@ export interface HouseholdContext {
    * Drives the household DTI credit cycle (already carries the LTV-cap lever and
    * credit-event shocks via the housing sector's own credit growth). */
   housingCreditNet: number;
+  /** Stationary equity boom/bust signal (≈0 in calm, + in an asset boom, − in a
+   * crash) — the bias-corrected deviation of the equity index from its slow trend.
+   * Drives the K-shaped income-share asset tilt. One-tick-lagged (prev markets). */
+  equityGap: number;
 }
 
 /** Realistic household debt-service ratio (fraction of income): principal
@@ -211,7 +233,7 @@ export function stepTiers(
   context: HouseholdContext,
   config: SimConfig,
 ): TierState[] {
-  return prev.map((tier, i) => {
+  const updated = prev.map((tier, i) => {
     const params = DEFAULT_TIER_PARAMS[i]!;
     const anchor = params.initialDebtToIncome;
 
@@ -377,8 +399,43 @@ export function stepTiers(
       defaultRate,
       consumptionIndex,
       stress,
+      incomeShare: tier.incomeShare, // placeholder; recomputed in the share pass below
     };
   });
+
+  // --- Income-share distribution (Phase E): a live, bounded simplex ----------
+  // Each tier's TARGET share = its structural anchor scaled by (a) how far its
+  // real income has diverged from the income-share-weighted mean (a boom lifts the
+  // high-cyclicality bottom's share → inequality narrows; a slump cuts it →
+  // widens) and (b) the K-shaped asset tilt (an equity boom shifts share toward
+  // the equity-owning top). The deviation form (gain < 1) keeps the cyclical
+  // wobble bounded; normalising to sum to 1 makes it a simplex; the actual share
+  // partial-adjusts slowly toward the target and mean-reverts to the anchors in
+  // calm. No runaway — purely redistributive.
+  const normIndex = updated.reduce(
+    (a, t, i) => a + DEFAULT_TIER_PARAMS[i]!.incomeShare * t.incomeIndex,
+    0,
+  );
+  const effIndex = updated.map((t, i) => {
+    const p = DEFAULT_TIER_PARAMS[i]!;
+    const incomeDev = normIndex > 0 ? t.incomeIndex / normIndex - 1 : 0;
+    const tilt = config.shareAssetTilt * p.assetExposure * context.equityGap;
+    return Math.max(
+      1e-6,
+      p.incomeShare * (1 + config.shareDivergenceGain * incomeDev + tilt),
+    );
+  });
+  const effSum = effIndex.reduce((a, v) => a + v, 0);
+  const shareAlpha = partialAlphaWeekly(config.shareAdjustSpeedQuarterly);
+  const rawShares = updated.map((_t, i) => {
+    const target = effSum > 0 ? effIndex[i]! / effSum : prev[i]!.incomeShare;
+    return prev[i]!.incomeShare + shareAlpha * (target - prev[i]!.incomeShare);
+  });
+  const shareSum = rawShares.reduce((a, v) => a + v, 0);
+  return updated.map((t, i) => ({
+    ...t,
+    incomeShare: shareSum > 0 ? rawShares[i]! / shareSum : t.incomeShare,
+  }));
 }
 
 /** Aggregate output-gap contribution from heterogeneous-household consumption.
@@ -391,28 +448,16 @@ export function tierGapContribution(
 ): number {
   let weighted = 0;
   for (let i = 0; i < newTiers.length; i++) {
-    const params = DEFAULT_TIER_PARAMS[i]!;
     const cur = newTiers[i]!;
     const prev = prevTiers[i]!;
     const cGrowth = (cur.consumptionIndex - prev.consumptionIndex) / prev.consumptionIndex;
-    weighted += params.incomeShare * cGrowth;
+    // Weight by the LIVE (prev-tick) income share, not the static anchor: as the
+    // distribution shifts toward the low-MPC top (inequality widens), the
+    // aggregate consumption response softens — a mild, stabilising realism touch.
+    // prev-tick avoids same-tick circularity with the gap this contribution feeds.
+    weighted += prev.incomeShare * cGrowth;
   }
   return config.tierConsumptionGapElasticity * (weighted - trendWeeklyGrowth);
-}
-
-/** Per-tier LIVE income share: the structural anchor weight (`params.incomeShare`)
- * scaled by the tier's real income index, renormalized to sum to 1. This is the
- * income distribution the player actually observes — it breathes as tiers' real
- * incomes diverge over the cycle (e.g. the high-cyclicality bottom tier loses
- * share in a slump). A pure readout derived from already-simulated state; it has
- * NO feedback into the economy (the macro channels still weight by the static
- * anchor `incomeShare`). Published — never read live by the UI. */
-export function liveIncomeShares(tiers: readonly TierState[]): number[] {
-  const levels = tiers.map(
-    (t, i) => (DEFAULT_TIER_PARAMS[i]?.incomeShare ?? 0) * t.incomeIndex,
-  );
-  const total = levels.reduce((a, v) => a + Math.max(0, v), 0);
-  return total > 0 ? levels.map((v) => Math.max(0, v) / total) : levels.map(() => 0);
 }
 
 /** Income Gini coefficient from per-tier income shares (or unnormalized income

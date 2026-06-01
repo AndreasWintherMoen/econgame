@@ -1,5 +1,5 @@
 import { DEFAULT_CONFIG, type SimConfig } from "./config";
-import { giniFromShares, liveIncomeShares } from "./households";
+import { giniFromShares } from "./households";
 import { sampleNormal } from "./normal";
 import type { RNG } from "./rng";
 import { DEFAULT_SECTOR_PARAMS } from "./sectors";
@@ -45,7 +45,7 @@ function householdFigures(
   const tierDefaultRates = truth.tiers.map(
     (t) => t.defaultRate + sampleNormal(rng, 0, config.householdDefaultNoiseSigma),
   );
-  const shares = liveIncomeShares(truth.tiers);
+  const shares = truth.tiers.map((t) => t.incomeShare);
   const householdGini =
     giniFromShares(shares) + sampleNormal(rng, 0, config.householdGiniNoiseSigma);
   const noisedShares = shares.map(

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CONFIG, type SimConfig } from "./config";
 import type { ActiveEvent } from "./events";
-import { paramsForTier } from "./households";
+import { giniFromShares, paramsForTier, stepTiers } from "./households";
 import { createCalmInitialState } from "./init";
 import { mulberry32 } from "./rng";
 import { paramsForSector } from "./sectors";
@@ -733,6 +733,49 @@ describe("Phase 3 monetary tools", () => {
     const t3 = s.tiers.find((t) => t.id === "t3")!;
     expect(t3.effectiveRate).toBeGreaterThan(DEFAULT_CONFIG.initialPolicyRate + 0.005);
     expect(t3.effectiveRate).toBeLessThan(hikeRate - 0.005);
+  });
+
+  it("income shares stay near their anchors (and sum to 1) in calm", () => {
+    const s = runFor(
+      40,
+      decisions({ policyRate: NEUTRAL_RATE, discountRate: NEUTRAL_RATE + 0.005 }),
+      3,
+    );
+    expect(Math.abs(s.tiers.reduce((a, t) => a + t.incomeShare, 0) - 1)).toBeLessThan(1e-9);
+    for (const t of s.tiers) {
+      expect(Math.abs(t.incomeShare - paramsForTier(t.id).incomeShare)).toBeLessThan(0.01);
+    }
+  });
+
+  it("a sustained equity boom shifts income share to the top (asset/inequality channel)", () => {
+    // Drive stepTiers directly with a fixed equity-gap signal (boom vs crash).
+    const base = createCalmInitialState(noShockConfig).tiers;
+    const ctx = (equityGap: number) => ({
+      policyRate: NEUTRAL_RATE,
+      aggregateOutputGap: 0,
+      trendWeeklyGrowth: DEFAULT_CONFIG.potentialGrowthAnnual / 4 / WEEKS_PER_QUARTER,
+      initialPolicyRate: DEFAULT_CONFIG.initialPolicyRate,
+      housingLeverageDeviation: 0,
+      housingCreditNet: 0,
+      equityGap,
+    });
+    let boom = base;
+    let crash = base;
+    for (let i = 0; i < 40 * WEEKS_PER_QUARTER; i++) {
+      boom = stepTiers(boom, ctx(0.3), noShockConfig);
+      crash = stepTiers(crash, ctx(-0.3), noShockConfig);
+    }
+    const top = (ts: readonly { id: string; incomeShare: number }[]) =>
+      ts.find((t) => t.id === "t5")!.incomeShare;
+    const gini = (ts: readonly { incomeShare: number }[]) =>
+      giniFromShares(ts.map((t) => t.incomeShare));
+    // An asset boom shifts income share to the equity-owning top and widens the Gini.
+    expect(top(boom)).toBeGreaterThan(top(crash) + 0.01);
+    expect(gini(boom)).toBeGreaterThan(gini(crash));
+    // Still a valid distribution.
+    for (const ts of [boom, crash]) {
+      expect(Math.abs(ts.reduce((a, t) => a + t.incomeShare, 0) - 1)).toBeLessThan(1e-9);
+    }
   });
 
   it("household DTI holds near its anchor at neutral with no shocks", () => {

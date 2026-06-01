@@ -389,6 +389,30 @@ export interface SimConfig {
    * same-tick circularity. The most powerful — and most destabilising — knob
    * here; swept against the spiral floor. */
   precautionarySavingGapElasticity: number;
+  // --- Evolving income shares + K-shaped asset tilt (Phase E) ----------------
+  // Income shares stop being frozen: each tier's share drifts around its anchor
+  // with (a) how its real income diverges from the mean (the labour-market /
+  // cyclicality channel) and (b) an equity-driven tilt (capital income accrues to
+  // the asset-owning top). So measured income inequality (the Gini) breathes with
+  // the cycle and with asset prices. A bounded simplex — purely redistributive,
+  // no runaway. Read-out + a mild stabilising feedback via the consumption channel.
+  /** Gain (<1) on the relative income-deviation term — keeps the cyclical share
+   * wobble bounded (the real-world wobble is only ~±0.3–0.8pp). */
+  shareDivergenceGain: number;
+  /** Strength of the K-shaped equity tilt: how strongly an asset boom/bust shifts
+   * income share toward/away from the equity-owning top tier. */
+  shareAssetTilt: number;
+  /** Per-quarter speed the actual shares partial-adjust toward target (slow). */
+  shareAdjustSpeedQuarterly: number;
+  /** Clamp on the equity gap fed into the tilt (bounds transient asset swings). */
+  shareEquityGapCap: number;
+  /** Steady-state value of (equityIndex / equityEMA − 1): an EMA chases a
+   * trending series with a constant lag, so this bias is subtracted to centre the
+   * equity gap at ~0 in calm growth (only booms/busts deviate). */
+  shareEquityGapBias: number;
+  /** Per-quarter adjust speed of the slow equity-trend EMA the gap is measured
+   * against (≈2yr half-life). */
+  equityEmaAdjustSpeed: number;
   /** Tier consumption response per UNIT rise in the debt-service ratio (which is
    * a fraction of income — NOT per 100 bp; 1.0 here = response to a full +1.0 DSR). */
   tierConsumptionDebtServiceBeta: number;
@@ -649,6 +673,15 @@ export const DEFAULT_CONFIG: SimConfig = {
   precautionarySavingAdjustSpeed: 0.25, // per quarter ⇒ ~1.2yr half-life
   precautionarySavingConsumptionBeta: 1.0,
   precautionarySavingGapElasticity: 0.2,
+  // Income-share dynamics (Phase E). Conservative starting points; the equity bias
+  // is calibrated to the calm steady-state equity gap, the tilt to a believable
+  // few-pp top-share swing on a big asset move.
+  shareDivergenceGain: 0.6,
+  shareAssetTilt: 0.7, // the asset channel is the dominant, visible one
+  shareAdjustSpeedQuarterly: 0.15, // ~1yr half-life — responsive to asset swings
+  shareEquityGapCap: 0.5,
+  shareEquityGapBias: 0.24, // measured calm steady-state equity gap (probe)
+  equityEmaAdjustSpeed: 0.08, // ~2yr half-life trend EMA
   tierConsumptionDebtServiceBeta: 0.15, // Phase D: rescaled for the realistic DSR
   tierConsumptionIncomeBeta: 0.7,
   tierConsumptionGapElasticity: 0.10,

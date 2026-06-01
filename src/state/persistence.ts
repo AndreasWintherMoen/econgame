@@ -26,6 +26,9 @@ import type {
 // inflationExpectedShort (the near-term ~1y expectation feeding the displayed real
 // rate + IS shortReal). No field migration: old saves are rejected by the gate
 // below and the app falls back to setup; the only default is the init.ts seed.
+// Bumped to 26: TierState gained incomeShare + MacroState gained equityEMA (Phase E,
+// evolving income shares + equity tilt); PublishedStats unchanged in shape. Old
+// saves rejected (no migration).
 // Bumped to 25: TierState gained effectiveRate + unified realistic DSR (Phase D);
 // PublishedStats gained tierDebtServiceRatio. Old saves rejected (no migration).
 // Bumped to 24: TierState gained savingRate (countercyclical precautionary saving,
@@ -47,7 +50,7 @@ import type {
 // dead SectorState.employmentShare removed, dead aggregate config knobs dropped).
 // Saves are not migrated across schema versions — an incompatible save is
 // rejected and the app falls back to setup (see boot()).
-const SCHEMA_VERSION = 25;
+const SCHEMA_VERSION = 26;
 const KEY_PREFIX = "slot:";
 export const AUTOSAVE_ID = "autosave";
 

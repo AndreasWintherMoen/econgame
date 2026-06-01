@@ -526,6 +526,37 @@ currently cannot show.
     rate and DTI channels, since the amortization floor changes their balance). The
     events-ON spiral sweep is essentially unchanged (passive deep 19/80, 5th-pct
     floor −10.39% vs the Phase-C −10.38%).
+- **Phase E — DONE (2026-06-01). Evolving income shares + K-shaped asset tilt.**
+  Income shares stop being frozen: `TierState.incomeShare` is now a live, bounded
+  simplex. Each tier's target = `anchor · (1 + shareDivergenceGain·incomeDeviation
+  + shareAssetTilt·assetExposure·equityGap)`, normalized to sum to 1, partial-
+  adjusted (~1yr). Two channels: (1) **labour-market** — when a tier's real income
+  diverges from the mean its share shifts (a boom lifts the high-cyclicality bottom
+  → inequality narrows; a slump widens it); (2) **K-shaped asset tilt** — an equity
+  boom shifts share to the equity-owning top (capital income), a crash reverses it.
+  They *oppose* in booms (jobs compress, assets widen), as in reality. So the
+  headline **Gini finally breathes** — and now responds to the stock market, making
+  the "QE/asset booms help the rich" channel legible.
+  - **The equity signal must be stationary** (equity is a random walk with drift,
+    no level anchor). Used a slow equity EMA as a trend reference and subtracted the
+    constant EMA-lag bias (`shareEquityGapBias`, calibrated to the measured calm
+    steady-state gap ≈0.24) so the signal is ~0 in calm and only deviates in
+    booms/busts. One-tick-lagged (prev markets) — no same-tick loop.
+  - **Calibration:** tilt 0.7 / divergence-gain 0.6 / ~1yr adjust gives a visible
+    but realistic swing — a big asset move shifts the top share ~±1pp and the Gini
+    ~±0.007; in-app the Gini ranged ~0.444–0.452 over a warmup and correlated ~0.42
+    with the equity gap. (Started gentler at 0.2/0.5/2yr; too subtle and barely
+    tracked equity, so per project preference the asset channel was made the
+    dominant, responsive one — still realistic, income-share swings stay ~±1pp.)
+  - **Feedback + coupling:** `tierGapContribution` now weights by the LIVE
+    (prev-tick) share (a shift to the low-MPC top softens aggregate consumption — a
+    mild, stabilising touch); `MEAN_MPC` and `householdStressAvg` deliberately stay
+    on the anchor (calibration normalizers, not distributional readouts). Published
+    `tierIncomeShares` + `householdGini` now read the state (the old derived helper
+    is gone). Spiral sweep unchanged (passive deep 19/80, floor −10.39%) — a pure
+    redistribution simplex doesn't disturb the macro.
+  - Deferred: a separate top-tier capital-income cyclicality (the very top's income
+    is bonus/market-driven and should swing more in busts) — a noted refinement.
 
 ## Appendix A — Calibration targets
 
