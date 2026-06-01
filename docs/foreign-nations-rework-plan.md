@@ -165,7 +165,24 @@ archetype, like the peers'). The nation-*picker* UI itself is deferred (see Phas
 
 Each phase is independently testable and committable; the home sim is never left broken.
 
-### Phase 0 — Level up the warmup/founder central-bank AI *(standalone win + the AI foundation)*
+### Phase 0 — Level up the warmup/founder central-bank AI *(standalone win + the AI foundation)* — DONE 2026-06-01
+**Done:** restructured `founder.ts` into one reaction rule per lever (the seed of the shared CB
+brain). Added **QE at the ZLB** (expand the balance sheet when the rate is pinned at the floor
+and the Taylor rule still wants to ease; taper back toward neutral on recovery) and a
+**countercyclical macroprudential lean** (tighten housing LTV as housing leverage builds; raise
+the capital buffer in credit booms, release it in high financial stress — keyed off the smooth
+leverage signal, quantised with a deadband at default). FX intervention / reserve ratio /
+guidance deliberately left at defaults (FX is a managed-float *personality* trait for peers;
+guidance left null to avoid self-inflicted surprise-stress). Verified **dormant in calm** (the
+200-seed warmup distribution is unchanged to 2 d.p. — mean gap −0.7%, inflation ≈ target — so no
+destabilization) and **correct in regime** via 6 new unit tests in `founder.test.ts` (QE
+engages/tapers; LTV tightens in a housing boom; capital buffer rises in a broad boom and
+releases under stress; everything dormant in calm). 143 tests pass. *(Note: the warmup mean gap
+is −0.7% / 35% positive, more recessionary-skewed than the docs' stale "−0.3% / 46%" — that's
+the current rate-rule baseline after the households + recessionary-bias work, not introduced
+here; re-centring it is broader-calibration work, out of Phase 0 scope.)*
+
+Original scope notes:
 The founder (`src/sim/founder.ts`) only actively moves the **policy rate** (discount just
 trails it); reserve/QE/guidance/LTV/capital/FX are pinned at defaults, and it may not read
 signals added since it was written. Turn it into the **shared CB brain**:
