@@ -4,10 +4,13 @@
 // player's mean starting gap should sit near 0 with a roughly symmetric spread.
 //
 // This faithfully reproduces the macro trajectory of store.ts → startNewRun:
-// same founder traits, same RNG threading (peers drawn from mulberry32(seed),
-// then the same rng continues for stepping), same founder decisions per quarter.
+// same RNG threading as the real game — the founder RNG draws the chair NAME
+// before its traits (so those draws must be consumed here too, or every seed's
+// warmup diverges from what players actually get), peers are drawn from
+// mulberry32(seed) which then continues for stepping, same founder decisions/q.
 
 import { describe, expect, it } from "vitest";
+import { generateChairName } from "./chairmen";
 import { DEFAULT_CONFIG } from "./config";
 import { founderTaylorDecisions } from "./founder";
 import { createCalmInitialState } from "./init";
@@ -23,8 +26,11 @@ const PRE_QUARTERS = 40; // matches startNewRun
 /** Reproduce the warmup for one seed; return the state the player inherits. */
 function runWarmup(seed: number): MacroState {
   const config = DEFAULT_CONFIG;
-  // Mirror startNewRun's founder setup exactly.
+  // Mirror startNewRun's founder setup exactly: the chair name is generated from
+  // founderRng *before* the traits (store.ts), consuming draws that offset the
+  // trait roll — replicate that call so the warmup matches the real game per-seed.
   const founderRng = mulberry32(seed ^ 0x9e3779b9);
+  generateChairName(founderRng);
   const founderTraits = rollTraits(founderRng, 1);
   const mods = combineModifiers(founderTraits);
   // createInitialRun uses mulberry32(seed) both to generate peers (inside
