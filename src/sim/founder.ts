@@ -39,7 +39,8 @@ import type { Decisions, MacroState } from "./types";
 // keeping the warmup self-contained/testable); when the brain becomes per-peer
 // these lift into a personality config.
 
-const NOMINAL_FLOOR = -0.01; // modest negative-rate willingness (SNB/ECB/BOJ)
+// Lower bound on the policy rate is the shared config.nominalRateFloor (~−1%, the
+// effective lower bound), so the founder and the player cut to the same floor.
 const NOMINAL_CEILING = 0.25;
 
 /** Un-capped Taylor target (neutral nominal rate + inflation & output-gap
@@ -69,7 +70,7 @@ function founderPolicyRate(state: MacroState, config: SimConfig): number {
   const MIN_MOVE = 0.0025; // hold if change < 25 bp (one rate step)
 
   const taylorTarget = Math.max(
-    NOMINAL_FLOOR,
+    config.nominalRateFloor,
     Math.min(NOMINAL_CEILING, uncappedTaylorTarget(state, config)),
   );
   const desired =
@@ -81,7 +82,7 @@ function founderPolicyRate(state: MacroState, config: SimConfig): number {
   let policyRate = state.policyRate;
   if (Math.abs(cappedDesired - state.policyRate) >= MIN_MOVE) {
     policyRate = Math.max(
-      NOMINAL_FLOOR,
+      config.nominalRateFloor,
       Math.round(cappedDesired / RATE_STEP) * RATE_STEP,
     );
   }
@@ -102,7 +103,7 @@ function founderQe(state: MacroState, config: SimConfig): number {
   const QE_NEUTRAL_BAND = 2; // don't bother unwinding the last couple of units
 
   const target = uncappedTaylorTarget(state, config);
-  const easingShortfall = Math.max(0, NOMINAL_FLOOR - target);
+  const easingShortfall = Math.max(0, config.nominalRateFloor - target);
   const excessBalanceSheet = state.cbBalanceSheet - config.cbBalanceSheetNeutral;
 
   let desired: number;

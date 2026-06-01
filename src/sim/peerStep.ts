@@ -125,7 +125,9 @@ export function stepPeer(
   //    rate by more than peerMaxRateMovePerQuarter (no Volcker shocks). Floor
   //    reflects modest negative-rate willingness (SNB/ECB/BOJ), not a hard
   //    zero; ceiling stops the rule from running into hyperinflation territory.
-  const NOMINAL_FLOOR = -0.01;
+  //    Floor is the shared config.nominalRateFloor (~−1%) — same effective lower
+  //    bound the player and the founder use.
+  const NOMINAL_FLOOR = config.nominalRateFloor;
   let policyRate = prev.policyRate;
   if (home.firstTickOfQuarter) {
     // Forward-looking momentum terms: respond to *change* not just level.

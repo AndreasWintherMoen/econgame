@@ -189,6 +189,12 @@ export interface SimConfig {
   initialCredibility: number;
   initialPotentialGDP: number;
   initialPolicyRate: number;
+  /** Effective lower bound on the nominal policy (and discount) rate — the floor
+   * both the player and the AI central banks can cut to. Slightly negative because
+   * banks/households can hold physical cash at 0%, but only down to where cash-
+   * hoarding costs bite (~−0.5% to −1% in practice; cf. SNB −0.75%, ECB/BOJ/
+   * Riksbank negative-rate episodes). Shared so player and AI always share a bound. */
+  nominalRateFloor: number;
   initialDiscountRate: number;
   initialReserveRatio: number;
   initialCbBalanceSheet: number;
@@ -610,6 +616,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   initialCredibility: 0.85,
   initialPotentialGDP: 100.0,
   initialPolicyRate: 0.025,
+  nominalRateFloor: -0.01, // effective lower bound (~−1%), shared by player + AI
   initialDiscountRate: 0.030,
   initialReserveRatio: 0.10,
   initialCbBalanceSheet: 100,

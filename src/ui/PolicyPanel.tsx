@@ -206,9 +206,14 @@ export function PolicyPanel() {
   // visibly-inert card (see the locked styling below).
   const ratePathLocked = quarterFromWeek(cur.week) % QUARTERS_PER_YEAR !== 0;
 
-  const setPolicy = (v: number) => patchPending({ policyRate: clamp(v, 0, 0.25) });
+  // Floor at the shared effective lower bound (config.nominalRateFloor, ~−1%) so
+  // the player can cut into negative territory exactly like the AI central banks
+  // (SNB/ECB/BOJ-style). Discount shares the floor so a neutral discount spread
+  // stays reachable when the policy rate is negative.
+  const setPolicy = (v: number) =>
+    patchPending({ policyRate: clamp(v, DEFAULT_CONFIG.nominalRateFloor, 0.25) });
   const setDiscount = (v: number) =>
-    patchPending({ discountRate: clamp(v, 0, 0.30) });
+    patchPending({ discountRate: clamp(v, DEFAULT_CONFIG.nominalRateFloor, 0.3) });
   const setReserve = (v: number) =>
     patchPending({ reserveRatio: clamp(v, 0, 0.50) });
 
@@ -223,6 +228,7 @@ export function PolicyPanel() {
           bumpBp={(b) => setPolicy(pending.policyRate + b / 10_000)}
           setExact={setPolicy}
           reset={() => setPolicy(cur.policyRate)}
+          min={DEFAULT_CONFIG.nominalRateFloor * 100}
         />
       </div>
 
@@ -235,6 +241,7 @@ export function PolicyPanel() {
           bumpBp={(b) => setDiscount(pending.discountRate + b / 10_000)}
           setExact={setDiscount}
           reset={() => setDiscount(cur.discountRate)}
+          min={DEFAULT_CONFIG.nominalRateFloor * 100}
         />
       </div>
 
