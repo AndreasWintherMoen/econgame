@@ -136,8 +136,14 @@ function founderMacroprudential(
 ): { housingLtvCap: number; capitalRatioMin: number } {
   const LTV_GAIN = 0.4; // LTV cut per 1.0 of housing leverage excess (fraction)
   const LTV_MIN = 0.6;
+  // Deadbands: lean only on a GENUINE boom/bust, not every leverage wiggle. Below
+  // these, the levers sit exactly at default (truly dormant in calm — a real
+  // macroprudential authority doesn't cut the LTV cap because leverage rose 2%).
+  const LTV_DEADBAND = 0.1; // housing leverage must be >10% above baseline
+  const CAP_DEADBAND = 0.08; // aggregate leverage must be >8% above baseline
+  const STRESS_DEADBAND = 0.5; // only release the buffer under real stress
   const CAP_GAIN = 0.13; // capital-floor add per 1.0 of aggregate leverage excess
-  const CAP_STRESS_RELEASE = 0.02; // floor cut per 1.0 of financial stress
+  const CAP_STRESS_RELEASE = 0.02; // floor cut per 1.0 of excess financial stress
   const CAP_MIN = 0.08;
   const CAP_MAX = 0.14;
   const LTV_STEP = 0.01; // quantise to 1 pp
@@ -150,7 +156,8 @@ function founderMacroprudential(
     const housingLevExcess = Math.max(
       0,
       (housingSector.leverage - housingParams.initialLeverage) /
-        housingParams.initialLeverage,
+        housingParams.initialLeverage -
+        LTV_DEADBAND,
     );
     const rawLtv = config.housingLtvReference - LTV_GAIN * housingLevExcess;
     housingLtvCap =
@@ -167,11 +174,11 @@ function founderMacroprudential(
       n += 1;
     }
   }
-  const avgLevExcess = n > 0 ? Math.max(0, levDevSum / n) : 0;
+  const avgLevExcess = n > 0 ? Math.max(0, levDevSum / n - CAP_DEADBAND) : 0;
   const rawCap =
     config.capitalRatioReference +
     CAP_GAIN * avgLevExcess -
-    CAP_STRESS_RELEASE * state.financialStress;
+    CAP_STRESS_RELEASE * Math.max(0, state.financialStress - STRESS_DEADBAND);
   const capitalRatioMin =
     Math.round(Math.max(CAP_MIN, Math.min(CAP_MAX, rawCap)) / CAP_STEP) *
     CAP_STEP;
