@@ -14,7 +14,9 @@ touching the IS / stress / expectations machinery, the neutral-rate definition, 
   (0.45), and a `softClamp` on the stress→spread loop. Worst-case passive spiral: −38% → ~−18%
   gap, with the disinflation lever intact (a +6 pp hike still disinflates + decays credibility).
 - **Warmup** (`founder.ts`, extracted from the store; `founder.test.ts`): mean inherited gap
-  −3.3% → −0.3%, 26% → 46% positive, deflation → on-target inflation, worst −37% → bounded. The
+  −3.3% → −0.3%, 26% → 46% positive, deflation → on-target inflation, worst −37% → bounded
+  (post-fix figures; since drifted to ~−0.7% / ~35% positive as the households work landed,
+  2026-06-01 — still inside the sanity bar). The
   founder was ALSO retuned (smoothing 0.85→0.70, deadband 50→25 bp) because it was otherwise too
   sticky to ever leave the 2.5% start — ~70% of warmups froze the rate flat for the whole decade.
 
@@ -119,7 +121,8 @@ target ~330 bp away to move) that ~70% of warmups left the policy rate **frozen 
 for the entire decade** — never converging to the true ~3% neutral and never reacting to shocks,
 which reads as "the founder did nothing." Loosened to **0.70 smoothing / 25 bp deadband**: the
 rate now walks to neutral and adjusts ~once every 3–4 quarters, gradual but alive, with the gap
-distribution still centred (mean ~−0.3%, ~46% positive, worst bounded). Lesson: check the founder
+distribution still centred (mean ~−0.3%, ~46% positive at the time; ~−0.7% / ~35% as of
+2026-06-01 post-households, still bounded). Lesson: check the founder
 *behaviour* (does the rate actually move and sit at neutral?), not just the outcome distribution.
 
 **Future (not this pass):** difficulty presets (easy/medium/hard) that *deliberately* bias the

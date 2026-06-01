@@ -275,9 +275,12 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
     spiral's real-rate feedback is near-unstable, so the cushion alone can't cap it; the anchor
     floor does the anti-spiral work.
   - **Warmup re-centred + founder un-stuck.** With Fixes 1+2 the founder auto-pilot hands the
-    player a centred start (mean gap ~−0.3%, ~46% positive, inflation ≈ target) instead of the old
+    player a centred start (inflation ≈ target, worst inherited gap bounded) instead of the old
     soft/occasionally-awful one (mean ~−3.3%, 26% positive, avg deflation, worst inherited gap
-    −37%). The founder rule itself was also retuned (smoothing 0.85→0.70, deadband 50→25 bp): the
+    −37%). *(The mean inherited gap was ~−0.3% / ~46% positive right after these fixes; as of
+    2026-06-01 it sits at ~−0.7% / ~35% positive — the households + bias work since then tilted it
+    slightly more recessionary. Still well inside the sanity bar; re-centring it is broader
+    calibration, not yet done.)* The founder rule itself was also retuned (smoothing 0.85→0.70, deadband 50→25 bp): the
     old pair was so sticky it left the rate **frozen at the 2.5% starting value for the whole
     decade in ~70% of runs** — never walking to the true ~3% neutral, never reacting to shocks.
     The looser pair converges to neutral and adjusts ~once every 3–4 quarters. See `founder.ts` /
