@@ -197,11 +197,22 @@ export function stepTiers(
     const dDebtService = debtServiceRatio - tier.debtServiceRatio;
     // Per-tier MPC scales the income→consumption response (high-MPC poor move
     // more out of income than low-MPC rich). Normalised by MEAN_MPC so the
-    // income-share-weighted aggregate elasticity stays at tierConsumptionIncomeBeta.
+    // income-share-weighted aggregate *cyclical* elasticity stays at
+    // tierConsumptionIncomeBeta.
     const incomeBeta =
       config.tierConsumptionIncomeBeta * (params.mpc / MEAN_MPC);
+    // MPC is a marginal propensity out of *transitory* income, so it scales only
+    // the cyclical DEVIATION of income from trend; trend income passes through to
+    // consumption ~1:1. (Applying the <1 elasticity to trend too — as before —
+    // made aggregate consumption grow at ~0.7× income forever, so the
+    // consumption/income ratio drifted down over decades, and made the high-MPC
+    // bottom tiers' consumption diverge upward spuriously. Note the aggregate
+    // *cyclical* response is unchanged — only the trend term is corrected, so the
+    // consumption→output-gap channel keeps its calibrated cyclical magnitude.)
+    const incomeDeviation = incomeGrowth - context.trendWeeklyGrowth;
     const consumptionGrowth =
-      incomeBeta * incomeGrowth -
+      context.trendWeeklyGrowth +
+      incomeBeta * incomeDeviation -
       config.tierConsumptionDebtServiceBeta * dDebtService;
     const consumptionIndex = Math.max(
       0.01,
