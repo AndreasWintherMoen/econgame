@@ -10,6 +10,7 @@ import { QUARTERS_PER_YEAR, WEEKS_PER_QUARTER, quarterFromWeek } from "../sim/ti
 import { quarterLabel, useGameStore } from "../state/store";
 import {
   currentMacro,
+  isAdjustmentComplete,
   type MacroState,
   type RatePathAdjustment,
   type RatePathRevision,
@@ -597,7 +598,8 @@ const SELECT_STYLE: React.CSSProperties = {
 
 function fmtBp(delta: number): string {
   const v = Math.round(delta * 10_000);
-  return `${v >= 0 ? "+" : "−"}${Math.abs(v)} bp`;
+  if (v === 0) return "0 bp";
+  return `${v > 0 ? "+" : "−"}${Math.abs(v)} bp`;
 }
 
 type PathSeries = {
@@ -713,21 +715,32 @@ function RatePathAssessment({
       revisionCount: state.guidance.revisionCount,
     },
   };
-  // Cumulative policy-rate level each future move lands at, continuing from the
-  // post-due-move baseline (rows are kept sorted by quarter).
+  // Cumulative policy-rate level each completed move lands at, continuing from the
+  // post-due-move baseline (rows are kept sorted by quarter). Incomplete rows (no
+  // quarter / 0 bp) get a null level — they show a dash and don't move the running.
   let lvl = baseRate;
-  const levels = adjustments.map((a) => (lvl += a.delta));
+  const levels = adjustments.map((a) => {
+    if (!isAdjustmentComplete(a)) return null;
+    lvl += a.delta;
+    return lvl;
+  });
+  // Quarters already taken — each row's selector hides these (you can't double-book a
+  // quarter), keeping its own pick available.
+  const usedQuarters = new Set(
+    adjustments.map((a) => a.atQuarter).filter((q) => q >= 1),
+  );
+  const hasInvalid = adjustments.some((a) => !isAdjustmentComplete(a));
 
+  // Sort ascending by quarter, but keep not-yet-assigned rows (atQuarter 0) at the
+  // bottom so a freshly-added row stays where it was inserted until you pick a quarter.
   const sortAsc = (xs: RatePathAdjustment[]) =>
-    [...xs].sort((a, b) => a.atQuarter - b.atQuarter);
+    [...xs].sort((a, b) => (a.atQuarter || 1e9) - (b.atQuarter || 1e9));
   const publish = (next: RatePathAdjustment[]) =>
     onPatch({ adjustments: sortAsc(next) });
-  const addAdjustment = () => {
-    const used = new Set(adjustments.map((a) => a.atQuarter));
-    let q = 1;
-    while (used.has(q) && q < PATH_MAX_HORIZON_Q) q++;
-    publish([...adjustments, { atQuarter: q, delta: 0.0025 }]);
-  };
+  // New rows start blank — no quarter, no move — appended at the bottom. You pick the
+  // quarter and amount; only then does it sort into place (and become publishable).
+  const addAdjustment = () =>
+    publish([...adjustments, { atQuarter: 0, delta: 0 }]);
   const update = (i: number, changes: Partial<RatePathAdjustment>) =>
     publish(adjustments.map((a, j) => (j === i ? { ...a, ...changes } : a)));
   const remove = (i: number) =>
@@ -741,11 +754,15 @@ function RatePathAssessment({
           <span
             style={{
               ...CURRENT,
-              color: queued ? "#7ee787" : "#ffd9a0",
+              color: !queued ? "#ffd9a0" : hasInvalid ? "#ff7b72" : "#7ee787",
               fontWeight: 600,
             }}
           >
-            {queued ? "ready to publish" : "annual assessment due"}
+            {!queued
+              ? "annual assessment due"
+              : hasInvalid
+                ? "incomplete"
+                : "ready to publish"}
           </span>
         </div>
         <div style={HINT}>
@@ -819,10 +836,11 @@ function RatePathAssessment({
         ) : (
           adjustments.map((a, i) => (
             <AdjustmentRow
-              key={`${a.atQuarter}-${i}`}
+              key={i}
               adj={a}
               week={state.week}
-              level={levels[i]!}
+              level={levels[i] ?? null}
+              usedQuarters={usedQuarters}
               onChange={(c) => update(i, c)}
               onDelete={() => remove(i)}
             />
@@ -849,24 +867,47 @@ function AdjustmentRow({
   adj,
   week,
   level,
+  usedQuarters,
   onChange,
   onDelete,
 }: {
   adj: RatePathAdjustment;
   week: number;
-  /** Cumulative policy-rate level this move lands at. */
-  level: number;
+  /** Cumulative policy-rate level this move lands at, or null if the row is incomplete. */
+  level: number | null;
+  /** Quarters taken by other rows — excluded from this row's selector. */
+  usedQuarters: Set<number>;
   onChange: (changes: Partial<RatePathAdjustment>) => void;
   onDelete: () => void;
 }) {
+  const invalid = !isAdjustmentComplete(adj);
+  const quarterOptions = Array.from(
+    { length: PATH_MAX_HORIZON_Q },
+    (_, k) => k + 1,
+  ).filter((q) => q === adj.atQuarter || !usedQuarters.has(q));
   return (
-    <div style={{ ...ROW, marginBottom: 6, flexWrap: "nowrap" }}>
+    <div
+      style={{
+        ...ROW,
+        marginBottom: 6,
+        flexWrap: "nowrap",
+        padding: "2px 4px",
+        borderRadius: 4,
+        // Flag incomplete rows (no quarter picked, or 0 bp) so they read as "fix me".
+        ...(invalid
+          ? { background: "rgba(255, 123, 114, 0.10)", outline: "1px solid #ff7b72" }
+          : null),
+      }}
+    >
       <select
         style={SELECT_STYLE}
         value={adj.atQuarter}
         onChange={(e) => onChange({ atQuarter: Number(e.target.value) })}
       >
-        {Array.from({ length: PATH_MAX_HORIZON_Q }, (_, k) => k + 1).map((q) => (
+        <option value={0} disabled>
+          — pick quarter —
+        </option>
+        {quarterOptions.map((q) => (
           <option key={q} value={q}>
             {quarterLabel(week + q * WEEKS_PER_QUARTER)}
           </option>
@@ -884,7 +925,12 @@ function AdjustmentRow({
           width: 56,
           textAlign: "center",
           fontVariantNumeric: "tabular-nums",
-          color: adj.delta >= 0 ? "#7ee787" : "#ff7b72",
+          color:
+            adj.delta === 0
+              ? "var(--text-dim)"
+              : adj.delta > 0
+                ? "#7ee787"
+                : "#ff7b72",
         }}
       >
         {fmtBp(adj.delta)}
@@ -904,7 +950,7 @@ function AdjustmentRow({
           fontVariantNumeric: "tabular-nums",
         }}
       >
-        → {fmtPct(level)}
+        {level === null ? "→ —" : `→ ${fmtPct(level)}`}
       </span>
       <button
         type="button"

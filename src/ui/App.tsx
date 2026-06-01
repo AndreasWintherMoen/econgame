@@ -4,6 +4,7 @@ import {
   WEEKS_PER_QUARTER,
   quarterFromWeek,
 } from "../sim/time";
+import { isAdjustmentComplete } from "../sim/types";
 import { useGameStore } from "../state/store";
 import { ActiveEventsBar } from "./ActiveEventsBar";
 import { ChairmanTab } from "./ChairmanTab";
@@ -74,6 +75,15 @@ const HEADER_BTN_DUE: React.CSSProperties = {
   border: "1px solid #8a5e1f",
 };
 
+// Red variant for when a staged rate-path adjustment is incomplete (no quarter / 0 bp):
+// advancing is blocked until it's fixed or removed.
+const HEADER_BTN_INVALID: React.CSSProperties = {
+  ...HEADER_BTN_PRIMARY,
+  background: "#5a1f1f",
+  color: "#ffb0a8",
+  border: "1px solid #8a3a32",
+};
+
 export function App() {
   const bootStatus = useGameStore((s) => s.bootStatus);
   const boot = useGameStore((s) => s.boot);
@@ -84,22 +94,26 @@ export function App() {
   const animating = useGameStore((s) => s.animating);
   const ticksRemaining = useGameStore((s) => s.ticksRemaining);
   const promptRatePath = useGameStore((s) => s.promptRatePath);
-  // The annual rate-path assessment is due iff it's Q1 and the player hasn't
-  // queued a revision yet (re-affirming a hold also counts — it sets guidance).
-  const ratePathDue = useGameStore(
-    (s) =>
-      s.run !== null &&
-      quarterFromWeek(s.current()!.week) % QUARTERS_PER_YEAR === 0 &&
-      s.pending.guidance === null,
-  );
+  // What (if anything) blocks advancing on the rate path, in Q1 only:
+  //  "due"     — no revision queued yet (must revise or confirm/keep)
+  //  "invalid" — a staged adjustment is incomplete (no quarter / 0 bp)
+  const ratePathBlock = useGameStore((s): "due" | "invalid" | null => {
+    if (s.run === null) return null;
+    const isQ1 = quarterFromWeek(s.current()!.week) % QUARTERS_PER_YEAR === 0;
+    if (!isQ1) return null;
+    const g = s.pending.guidance;
+    if (g === null) return "due";
+    if (g.adjustments.some((a) => !isAdjustmentComplete(a))) return "invalid";
+    return null;
+  });
 
   const [tab, setTab] = useState<TabId>("policy");
   const [savesOpen, setSavesOpen] = useState(false);
 
-  // Intercept Next Quarter while the annual assessment is outstanding: send the
-  // player to the Policy tab and flash the Rate Path instead of advancing.
+  // Intercept Next Quarter while the rate path is unresolved: send the player to the
+  // Policy tab and flash the Rate Path instead of advancing.
   const handleNextQuarter = () => {
-    if (ratePathDue) {
+    if (ratePathBlock) {
       setTab("policy");
       promptRatePath();
       return;
@@ -156,16 +170,28 @@ export function App() {
           ) : (
             <button
               type="button"
-              style={ratePathDue ? HEADER_BTN_DUE : HEADER_BTN_PRIMARY}
+              style={
+                ratePathBlock === "invalid"
+                  ? HEADER_BTN_INVALID
+                  : ratePathBlock === "due"
+                    ? HEADER_BTN_DUE
+                    : HEADER_BTN_PRIMARY
+              }
               onClick={handleNextQuarter}
               disabled={animating}
               title={
-                ratePathDue
+                ratePathBlock === "due"
                   ? "Annual rate-path assessment due — review the Rate Path first"
-                  : undefined
+                  : ratePathBlock === "invalid"
+                    ? "A rate-path adjustment is incomplete — pick a quarter and amount, or remove it"
+                    : undefined
               }
             >
-              {ratePathDue ? "Rate path due →" : "Next Quarter →"}
+              {ratePathBlock === "invalid"
+                ? "Fix rate path →"
+                : ratePathBlock === "due"
+                  ? "Rate path due →"
+                  : "Next Quarter →"}
             </button>
           )}
         </div>

@@ -7,10 +7,18 @@ import type { SectorId } from "./sectors";
 
 /** One scheduled policy-rate move on the published path: "in N quarters, ±X". */
 export interface RatePathAdjustment {
-  /** Quarters ahead of the publish week the move is scheduled for (≥1). */
+  /** Quarters ahead of the publish week the move is scheduled for (≥1). The editor
+   * stages new rows with `0` = "no quarter picked yet"; such rows are incomplete. */
   atQuarter: number;
   /** Signed rate change at that quarter (annualized fraction, e.g. +0.0025 = +25 bp). */
   delta: number;
+}
+
+/** A staged adjustment is publishable only once it has a real quarter (≥1) and a
+ * non-zero move. The editor lets you add incomplete rows (no quarter / 0 bp); these
+ * are flagged and block advancing until filled in or removed. */
+export function isAdjustmentComplete(a: RatePathAdjustment): boolean {
+  return a.atQuarter >= 1 && a.delta !== 0;
 }
 
 /** The bank's STANDING published policy-rate forecast — a SCHEDULE of future moves
@@ -97,6 +105,18 @@ export interface MacroState {
   peers: readonly PeerCountry[];
   /** Trade-weighted FX index for home (1.0 = baseline; >1 means home stronger). */
   fxIndex: number;
+  /** Sticky FX-intervention stance: signed flow (units/quarter) applied to the FX
+   * market each quarter until the player changes it. >0 = sell home / buy foreign
+   * (depreciates home, accumulates reserves), <0 = buy home / sell foreign
+   * (appreciates home, spends reserves), 0 = no intervention. Mirrors qeFlowQuarterly. */
+  fxFlowQuarterly: number;
+  /** Stock of foreign-exchange reserves — the central bank's "ammunition" for FX
+   * intervention. Grows when selling home (unbounded: home currency is printed),
+   * shrinks when buying home, floored at 0. When it hits 0 a depreciation defense
+   * can no longer be sustained and the FX pressure evaporates (currency-crisis
+   * dynamic). Unlike the QE balance sheet, the FX *effect* is flow-driven, not a
+   * function of this level — reserves are the constraint, not the lever. */
+  fxReserves: number;
   /** Global commodity-price shock (AR(1)). Drives peer supply via commoditySensitivity. */
   commodityShock: number;
   /** Five income tiers (quintiles) representing heterogeneous households. */
@@ -138,8 +158,10 @@ export interface PublishedStats {
   releasedAtWeek: number;
   cpi: number;
   unemployment: number;
-  /** Annualized q/q GDP growth. Present only on the quarter-end release — interim
-   * (monthly) releases omit it, since GDP is an intrinsically quarterly figure. */
+  /** Trailing-1y (YoY) real GDP growth — same horizon as sectorGdpContributions,
+   * so the headline figure and its sectoral decomposition line up. Present only on
+   * the quarter-end release; interim (monthly) releases omit it (GDP prints
+   * quarterly). 0 in the first warmup year, before a year-ago state exists. */
   gdpGrowth?: number;
   /** Per-income-tier household figures (tier order, 5 entries), measured monthly
    * with a little noise — household credit/income data isn't continuously
