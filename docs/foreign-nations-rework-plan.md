@@ -207,6 +207,30 @@ signals added since it was written. Turn it into the **shared CB brain**:
   within noise. (Bit-identical to *old saves* is **not** required — no backcompat.) SCHEMA bump.
   This is the scariest phase; do it alone, prove home unchanged, commit.
 
+**Phase 1 execution detail (captured 2026-06-01 with full survey context — follow this):**
+Split the scary refactor into TWO sub-steps with different, complementary safety nets:
+- **1a — pure extraction, keep the EXACT same RNG draw order → verify BIT-IDENTICAL.** Introduce
+  `CountryEconomy` (the country-specific fields from §2a) and make `MacroState = CountryEconomy &
+  { week, commodityShock, levelShock (resolve as global), activeEvents, peers: PeerCountry[] }`.
+  **Peers STAY the stub this phase** — `peers` remains `PeerCountry[]`, not `CountryEconomy[]`
+  (that's Phase 2). Extract `stepCountry(economy, decisions, worldCtx, rng, config, mods)` from the
+  home pipeline; the outer `step`/`stepWorld` keeps the world-level bits (cull/roll events, evolve
+  the commodity shock, step the peer stubs, compute the trade/FX context) and then calls
+  `stepCountry` for home with that context. **Do NOT change RNG threading yet** — keep the single
+  stream and the identical draw order, so the same seed produces a BIT-IDENTICAL run. That gives a
+  perfect test: assert `step` output is unchanged for many seeds. This sub-step is a pure refactor.
+- **1b — per-country RNG sub-streams → verify BEHAVIORAL equivalence.** Only after 1a is proven
+  bit-identical, switch to per-country derived RNG streams (master seed → home stream + per-peer
+  streams). This DOES change trajectories per seed (draw order changes), so the bar drops to
+  behavioral: relationship tests hold, warmup distribution unchanged, spiral floor within noise.
+  Isolating this as its own sub-step means the one change that *can't* be bit-checked is the only
+  thing in flight.
+- **Capture a baseline BEFORE touching anything:** record the spiral floor (`recessionary-bias.
+  measure.test.ts`), `make test` (143 pass), and a few seeds' 30y home trajectories — that's the
+  "before" to compare against. Under ultracode, a workflow can fan this out (N seeds × M metrics,
+  pre/post) plus an adversarial "find where home diverged" pass.
+- Then SCHEMA bump + update call sites (founder/peer/UI/init/persistence) for the new shape; commit.
+
 ### Phase 2 — Promote peers to full economies (sim)
 - Build **one uniform nation generator** that turns an archetype into a full `CountryEconomy`
   — **finally consume the parked `archetypes.ts` sector compositions** (energy-heavy, agrarian,
