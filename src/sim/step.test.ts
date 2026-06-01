@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CONFIG, type SimConfig } from "./config";
+import type { ActiveEvent } from "./events";
 import { createCalmInitialState } from "./init";
 import { mulberry32 } from "./rng";
 import { paramsForSector } from "./sectors";
@@ -318,6 +319,79 @@ describe("Phase 3 monetary tools", () => {
     ).toBeLessThan(0.001);
   });
 
+  it("a banking-crisis event drives finance/housing credit into contraction, sparing unrelated sectors", () => {
+    // Inject a live systemic banking crisis (bankFailure tier 3) into the
+    // active set, then step once. Events are otherwise disabled (noShockConfig),
+    // so the only difference vs baseline is this one event's per-sector credit
+    // shock — a clean read on the new additive channel.
+    const base = createCalmInitialState(noShockConfig);
+    const crisis: ActiveEvent = {
+      templateId: "bankFailure",
+      tier: 3,
+      startWeek: 0,
+      durationWeeks: 1000,
+      flavorText: "",
+      peerTargets: [],
+      hostKind: "home",
+      severity: 1,
+    };
+    const withCrisis: MacroState = { ...base, activeEvents: [crisis] };
+    const d = decisions();
+    const baseNext = step(base, d, mulberry32(7), noShockConfig).state;
+    const crisisNext = step(withCrisis, d, mulberry32(7), noShockConfig).state;
+
+    const cg = (s: MacroState, id: string) =>
+      s.sectors.find((x) => x.id === id)!.creditGrowth;
+
+    // Finance and housing credit collapse vs baseline and — the point of the
+    // additive channel over a mere multiplier — turn outright negative.
+    expect(cg(crisisNext, "finance")).toBeLessThan(cg(baseNext, "finance"));
+    expect(cg(crisisNext, "housing")).toBeLessThan(cg(baseNext, "housing"));
+    expect(cg(crisisNext, "finance")).toBeLessThan(0);
+    expect(cg(crisisNext, "housing")).toBeLessThan(0);
+
+    // Healthcare feels only the broad multiplier, never the per-sector shock,
+    // so finance's hit dwarfs it.
+    const finHit = Math.abs(cg(crisisNext, "finance") - cg(baseNext, "finance"));
+    const heaHit = Math.abs(
+      cg(crisisNext, "healthcare") - cg(baseNext, "healthcare"),
+    );
+    expect(finHit).toBeGreaterThan(heaHit * 3);
+  });
+
+  it("a sector running hot attracts more credit than a slumping one (procyclical credit)", () => {
+    // Same calm state, same RNG, no shocks/events — the only difference is the
+    // sector's own (prev) output gap, which the procyclical term keys off.
+    const base = createCalmInitialState(noShockConfig);
+    const setGap = (s: MacroState, id: string, g: number): MacroState => ({
+      ...s,
+      sectors: s.sectors.map((sec) =>
+        sec.id === id ? { ...sec, outputGap: g } : sec,
+      ),
+    });
+    const d = decisions();
+    const hot = step(setGap(base, "housing", 0.04), d, mulberry32(1), noShockConfig).state;
+    const cold = step(setGap(base, "housing", -0.04), d, mulberry32(1), noShockConfig).state;
+    const hcg = (s: MacroState) =>
+      s.sectors.find((x) => x.id === "housing")!.creditGrowth;
+
+    // A booming sector pulls in credit (above trend); a slumping one sheds it.
+    expect(hcg(hot)).toBeGreaterThan(hcg(cold));
+    expect(hcg(hot)).toBeGreaterThan(0);
+    expect(hcg(cold)).toBeLessThan(0);
+
+    // The pull scales with the sector's credit-elasticity: low-elasticity
+    // healthcare barely responds to the same gap swing.
+    const heaHot = step(setGap(base, "healthcare", 0.04), d, mulberry32(1), noShockConfig).state;
+    const heaCold = step(setGap(base, "healthcare", -0.04), d, mulberry32(1), noShockConfig).state;
+    const cg = (s: MacroState, id: string) =>
+      s.sectors.find((x) => x.id === id)!.creditGrowth;
+    const housingSwing = hcg(hot) - hcg(cold);
+    const healthcareSwing =
+      cg(heaHot, "healthcare") - cg(heaCold, "healthcare");
+    expect(housingSwing).toBeGreaterThan(healthcareSwing * 3);
+  });
+
   it("housing leverage amplifies household defaults under stress but stays inert in good times", () => {
     // A heavily-levered housing book, as if years of loose LTV had run.
     const elevateHousing = (s: MacroState): MacroState => ({
@@ -442,6 +516,62 @@ describe("Phase 3 monetary tools", () => {
       91,
     );
     expect(intervened.fxIndex).toBeLessThan(baseline.fxIndex);
+  });
+
+  it("FX index stays bounded over decades — the PPP anchor prevents unbounded drift", () => {
+    // A persistent home-vs-peer real-rate gap (peers run structurally tighter)
+    // compounds multiplicatively through the UIP carry term. Without the PPP
+    // mean-reversion this slides the index toward the [0.2, 5.0] clamp over a few
+    // decades (observed ~0.30 at 40y); the anchor parks it at a bounded deviation
+    // from fair value. Run the realistic config (shocks + live peers) for 40 years.
+    for (const seed of [1, 7, 42]) {
+      const s = runFor(40 * 4, decisions(), seed, DEFAULT_CONFIG);
+      expect(s.fxIndex).toBeGreaterThan(0.6);
+      expect(s.fxIndex).toBeLessThan(1.4);
+    }
+  });
+
+  it("FX intervention is a standing order — its pressure persists across quarters", () => {
+    // A sell-home order held for many quarters keeps the FX index depressed the
+    // whole time (vs. the old one-quarter-then-reset behavior), and the stance is
+    // carried on state so the UI can restore it like the QE flow.
+    const { a: baseline, b: intervened } = runPaired(
+      8,
+      decisions(),
+      decisions({ fxIntervention: 10 }),
+      7,
+    );
+    expect(intervened.fxIndex).toBeLessThan(baseline.fxIndex);
+    expect(intervened.fxFlowQuarterly).toBe(10);
+  });
+
+  it("selling home accumulates reserves; buying home spends them", () => {
+    const sell = runFor(4, decisions({ fxIntervention: 10 }), 3);
+    const buy = runFor(4, decisions({ fxIntervention: -10 }), 3);
+    expect(sell.fxReserves).toBeGreaterThan(DEFAULT_CONFIG.initialFxReserves);
+    expect(buy.fxReserves).toBeLessThan(DEFAULT_CONFIG.initialFxReserves);
+    expect(buy.fxReserves).toBeGreaterThan(0); // 40 spent < 100 on hand
+  });
+
+  it("FX reserves are finite — a large sustained defense runs dry and the prop evaporates", () => {
+    // Buy home aggressively enough to burn the starting reserves within one
+    // quarter. Reserves floor at 0, a crisis event fires, and once the ammunition
+    // is gone the contemporaneous appreciation prop disappears — the index snaps
+    // back to (approximately) where no intervention would have left it.
+    let s = createCalmInitialState(noShockConfig);
+    const rng = mulberry32(5);
+    let exhaustedEvent = false;
+    for (let i = 0; i < WEEKS_PER_QUARTER; i++) {
+      const r = step(s, decisions({ fxIntervention: -200 }), rng, noShockConfig);
+      s = r.state;
+      if (r.events.some((e) => e.text.includes("reserves exhausted"))) {
+        exhaustedEvent = true;
+      }
+    }
+    expect(s.fxReserves).toBe(0);
+    expect(exhaustedEvent).toBe(true);
+    const baseline = runFor(1, decisions(), 5);
+    expect(Math.abs(s.fxIndex - baseline.fxIndex)).toBeLessThan(0.005);
   });
 
   it("rate hike raises debt service ratio more for high-debt-service tiers", () => {

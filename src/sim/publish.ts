@@ -44,9 +44,9 @@ function householdFigures(
 
 /** Build an interim ("monthly") release for the week of `truth`: CPI and
  * unemployment plus the monthly household figures, each the true value plus
- * i.i.d. Gaussian measurement noise. GDP growth is omitted — it's an
- * intrinsically quarterly figure (it needs two quarter-apart endpoints), so it
- * only appears on quarter-end releases (see publishQuarterlyStats).
+ * i.i.d. Gaussian measurement noise. GDP growth is omitted here — it prints on a
+ * quarterly cadence, so it only appears on quarter-end releases (see
+ * publishQuarterlyStats).
  * `yearAgoTruth` is the macro state 52 weeks earlier (for income/consumption
  * growth). The `rng` should be the run's dedicated measurement stream, kept
  * separate from the economy's own randomness so publication frequency never
@@ -71,22 +71,26 @@ export function publishInterimStats(
 
 /** Build the full quarter-end release for the quarter ending at `truth`: the
  * interim figures (CPI, unemployment, household figures) plus the quarterly
- * GDP-growth print. `prevQuarterTruth` is the macro state at the end of the
- * previous quarter (or undefined for the first release), used to compute
- * annualized q/q GDP growth. */
+ * GDP-growth print. `yearAgoTruth` is the macro state 52 weeks earlier, used to
+ * compute trailing-1y (YoY) real GDP growth — the same horizon as the per-sector
+ * contributions below, so the headline figure and the sectoral decomposition
+ * line up rather than measuring different windows. */
 export function publishQuarterlyStats(
   truth: MacroState,
-  prevQuarterTruth: MacroState | undefined,
   yearAgoTruth: MacroState | undefined,
   rng: RNG,
   config: SimConfig = DEFAULT_CONFIG,
 ): PublishedStats {
   const base = publishInterimStats(truth, yearAgoTruth, rng, config);
-  const gdpGrowthAnnualizedTrue = prevQuarterTruth
-    ? Math.pow(truth.realGDP / prevQuarterTruth.realGDP, 4) - 1
-    : 0;
-  const gdpGrowth =
-    gdpGrowthAnnualizedTrue + sampleNormal(rng, 0, config.gdpNoiseSigma);
+  // Trailing-1y real GDP growth (YoY). 0 in the first warmup year, before a
+  // year-ago state exists — but gdpGrowth stays present on every quarter-end
+  // release, where it doubles as the sentinel marking a release as quarter-end
+  // (vs. interim) for downstream code.
+  const gdpGrowthTrue =
+    yearAgoTruth && yearAgoTruth.realGDP > 0
+      ? truth.realGDP / yearAgoTruth.realGDP - 1
+      : 0;
+  const gdpGrowth = gdpGrowthTrue + sampleNormal(rng, 0, config.gdpNoiseSigma);
 
   // Per-sector trailing-1y contribution to GDP growth: each sector's own output
   // change over the past year as a share of total GDP a year ago. Needs a

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useGameStore } from "../state/store";
 import { mulberry32 } from "../sim/rng";
+import { generateChairName } from "../sim/chairmen";
 import {
   CHAIR_TRAITS,
   type ChairTraitInstance,
@@ -164,13 +165,26 @@ export function RunSetup() {
 
         <div style={FIELD}>
           <label style={LABEL}>Chairman / Chairwoman</label>
-          <input
-            style={INPUT}
-            value={chair}
-            onChange={(e) => setChair(e.target.value)}
-            placeholder="Alex Kane"
-            maxLength={40}
-          />
+          <div style={{ display: "flex", gap: 8 }}>
+            <input
+              style={{ ...INPUT, flex: 1 }}
+              value={chair}
+              onChange={(e) => setChair(e.target.value)}
+              placeholder="Alex Kane"
+              maxLength={40}
+            />
+            <button
+              type="button"
+              style={BTN}
+              onClick={() =>
+                // UI-ONLY entropy, like randomizeTraits below: re-rolls the name
+                // field before a run starts. NOT part of the deterministic sim.
+                setChair(generateChairName(mulberry32(Date.now() & 0xffffffff)))
+              }
+            >
+              random
+            </button>
+          </div>
         </div>
 
         <div style={FIELD}>

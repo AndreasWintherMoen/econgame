@@ -140,7 +140,7 @@ export function TopBar() {
             ? pct(gdpRelease.gdpGrowth, 1)
             : "—"}
         </span>
-        <span style={SUB}>annualized</span>
+        <span style={SUB}>YoY</span>
       </div>
 
       <div style={KPI_STYLE}>

@@ -28,9 +28,10 @@ GDP, reappointment check, record decisions).
 
 Stat **releases**, though, are ~monthly: CPI and unemployment print three times a quarter
 (`isMonthlyReleaseWeek`, at week-offsets 4 and 9 plus the quarter-end boundary), mirroring
-real release calendars. GDP is intrinsically quarterly (it needs two quarter-apart
-endpoints), so it rides only the quarter-end release — hence `PublishedStats.gdpGrowth` is
-optional. Per-income-tier **household figures** also ride every monthly release: default
+real release calendars. GDP growth is published quarterly (trailing-1y / YoY real GDP
+growth — the same horizon as its sectoral decomposition, so the headline and the sector
+breakdown line up), so it rides only the quarter-end release — hence
+`PublishedStats.gdpGrowth` is optional. Per-income-tier **household figures** also ride every monthly release: default
 rate (a noisy level) and trailing-1y real income/consumption growth (`tierDefaultRates`,
 `tierIncomeYoY`, `tierConsumptionYoY` — the growth ones absent in the first warmup year,
 before a year-ago state exists). Per-sector **GDP-growth contributions**
@@ -147,11 +148,22 @@ These have real internal dynamics worth trusting and building on:
   premium), term premium responding to QE (its compression is soft-saturated), equity
   index (gap-beta + rate-beta + risk premium + noise). Forward guidance shifts the expected
   short-rate path weighted by credibility (see the gap doc below).
-- **World events** (`src/sim/events.ts`) — 10 templated event types (bank failure, oil
+- **World events** (`src/sim/events.ts`) — 16 templated event types (bank failure, oil
   shock, pandemic, bubble pop, peer war, peer coup, fiscal stimulus, productivity boom,
-  sovereign crisis, natural disaster), most with 3 severity tiers (pandemic has 2),
-  randomized severity/duration, and home-or-peer hosting. Effects are hidden from the player
-  — only flavor text shows; the player infers severity from words and downstream data.
+  sovereign crisis, natural disaster, trade dispute, credit boom, currency crisis, crop
+  failure, fiscal austerity, cyberattack), most with 3 severity tiers (pandemic has 2),
+  randomized severity/duration, and home-or-peer hosting. Event *frequency* is fixed by
+  `EVENT_PER_QUARTER_PROB`; `baseWeight` only redistributes which template fires, so adding
+  templates changes the mix, not the rate. Effects are hidden from the player — only flavor
+  text shows; the player infers severity from words and downstream data.
+  - **Per-sector shocks** (`SectorShock`) let an event hit a named sector's `demand` (output
+    gap), `supply` (inflation), and `credit` (credit-growth rate) on top of the aggregate
+    shocks. The `credit` term is *additive* (DT×severity scaled), distinct from the global
+    `creditGrowthMultiplier`: a multiplier only dampens growth toward zero, whereas the
+    additive term can push one sector into outright deleveraging (or, positively, a credit
+    boom above trend). This is what makes sector credit growth diverge from near-lockstep
+    during crises — e.g. a banking crisis or housing bust collapses finance/housing credit
+    specifically while leaving healthcare/government roughly untouched.
 - **Chairmen & traits** (`src/sim/chairmen.ts`, `src/sim/traits.ts`) — named chairs with
   term limits and a reappointment check; each chair carries a trait that nudges sim
   parameters (bidirectional — every trait has a downside). Successors are procedurally
@@ -164,7 +176,8 @@ These have real internal dynamics worth trusting and building on:
 - **Foreign peers (`src/sim/peers.ts`, `src/sim/peerStep.ts`)** — 5 peers from fixed
   archetypes. Each is a **thin mean-field model**: one aggregate output gap (IS), one
   inflation (Phillips), an anchored expectation, a smoothed Taylor-rule policy rate, an
-  FX-vs-home rate (UIP-ish + AR(1) shock), and an equity index. **There is no economy
+  FX-vs-home rate (UIP carry drift + PPP mean-reversion + AR(1) shock), and an equity
+  index. **There is no economy
   underneath** — no sectors, households, banks, or markets per peer, just AR(1) noise
   around targets. This is why peer history charts look unrealistic. The peer Taylor rule
   itself has been heavily tuned (momentum terms, crisis damper, adaptive cap, reversal
@@ -182,6 +195,18 @@ policy rate, discount rate, reserve ratio, open-market ops (QE/QT), forward guid
 housing LTV cap, capital-ratio minimum, FX intervention. **Emergency liquidity facilities**
 appear in old design docs as a 9th tool but were **never implemented as a player lever** —
 "emergency"-flavored effects exist only inside the event system.
+
+**FX intervention** is a *standing* order (`fxFlowQuarterly`, units/quarter), sticky like the
+QE flow. Unlike QE — where the term-premium effect is driven by the balance-sheet *stock* —
+the FX effect is **flow-driven**: it nudges the trade-weighted index only while the order is
+active (`fxInterventionEffect = effectiveWeekly × fxInterventionElasticity × mult`, applied
+in `computeHomeTrade`). The `fxReserves` stock is the **ammunition constraint**, not the
+lever: selling home accumulates reserves without bound (home currency is printed); buying
+home spends them, throttled at 0. When a depreciation defense exhausts reserves the weekly
+intervention is clamped to what's on hand, so the prop evaporates and the index snaps back to
+fundamentals (currency-crisis dynamic). This is deliberately *not* a stock-driven QE clone:
+stock-driven FX pressure would leave you at maximum support exactly when you've run out of
+reserves — backwards. See `step.ts` §3c.
 
 ---
 
@@ -270,6 +295,16 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
   look as believable as home's. This is planned as its own focused session. Don't pour more
   tuning into the existing thin peer model expecting it to look realistic; the ceiling is
   low by construction.
+  - *FX drift (was: home currency slid one-way for decades) — partially addressed.* The peer
+    FX update applied UIP carry drift with **no long-run anchor**, so any persistent
+    home-vs-peer real-rate gap compounded multiplicatively to the `[0.2, 5.0]` clamp (the
+    home index slid ~1.0 → ~0.30 over 40y in no-intervention runs). Root cause was twofold:
+    (1) peers run chronically *tighter* than home — realized peer real rates ~2.1% vs home
+    ~0.5–1% — because the peer Taylor rule overshoots (this is the stub dysfunction the rework
+    fixes), and (2) no PPP mean-reversion. Fixed (2): `stepPeer` §4 now pulls each peer's FX
+    toward an `fxAnchor` fair value (`config.fxPppReversion`), so a persistent gap parks the
+    index at a *bounded* deviation (~0.75–1.05 band) instead of sliding. (1) still shrinks the
+    band's center below par until the peer rework lands.
 - **Forward-guidance — redesigned, MVP BUILT (2026-05-31).** The old single "rate will be X in Y
   quarters" announcement (neutered at long horizons) is **replaced** by a standing **rate path**: the
   yield curve mean-reverts toward the player's published path within its horizon (curve-follows-path,

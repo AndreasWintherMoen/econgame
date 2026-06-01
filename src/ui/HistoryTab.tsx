@@ -69,7 +69,7 @@ export function HistoryTab() {
                 <th style={{ ...TH, textAlign: "left" }}>Month</th>
                 <th style={TH}>CPI</th>
                 <th style={TH}>Unemp.</th>
-                <th style={TH}>GDP growth (a.r.)</th>
+                <th style={TH}>GDP growth (YoY)</th>
               </tr>
             </thead>
             <tbody>

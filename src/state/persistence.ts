@@ -13,6 +13,11 @@ import type {
 // ({publishedAtWeek, adjustments:[{atQuarter, delta}], revisionCount}) instead of
 // {anchorRate, points}. The curve follows a STEP function of current rate + future
 // scheduled moves; the assessment is Q1-aligned.
+// Bumped to 22: FX PPP anchor — PeerCountry gained fxAnchor (the fair value the FX
+// rate mean-reverts toward). Old saves lack it, so peer FX reversion would read NaN.
+// Bumped to 21: standing FX intervention — MacroState gained fxFlowQuarterly (the
+// sticky intervention stance) and fxReserves (the depletable ammunition stock). Old
+// saves lack both fields, so they're rejected rather than crashing the FX panel.
 // Bumped to 18: forward-guidance redesign MVP Stage 1 — MacroState.guidance is now
 // a RatePath (the standing rate path) instead of a single ForwardGuidance
 // announcement; Decisions.guidance is a RatePathRevision. (Engine still reverts to
@@ -21,6 +26,9 @@ import type {
 // inflationExpectedShort (the near-term ~1y expectation feeding the displayed real
 // rate + IS shortReal). No field migration: old saves are rejected by the gate
 // below and the app falls back to setup; the only default is the init.ts seed.
+// Bumped to 20: PublishedStats.gdpGrowth switched from annualized q/q to
+// trailing-1y (YoY) real GDP growth — old saves carry stale q/q prints in their
+// stored release history, so they're rejected rather than shown mixed-semantics.
 // Bumped to 16: PublishedStats gained per-sector quarterly GDP contributions
 // (sectorGdpContributions).
 // Bumped to 15: monthly household releases — PublishedStats gained per-tier
@@ -32,7 +40,7 @@ import type {
 // dead SectorState.employmentShare removed, dead aggregate config knobs dropped).
 // Saves are not migrated across schema versions — an incompatible save is
 // rejected and the app falls back to setup (see boot()).
-const SCHEMA_VERSION = 19;
+const SCHEMA_VERSION = 22;
 const KEY_PREFIX = "slot:";
 export const AUTOSAVE_ID = "autosave";
 

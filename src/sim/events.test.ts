@@ -8,6 +8,7 @@ import {
   cullExpired,
   isActive,
 } from "./events";
+import type { SectorId } from "./sectors";
 import { WEEKS_PER_QUARTER } from "./time";
 
 function mkEvent(
@@ -73,6 +74,33 @@ describe("events — home effect aggregation", () => {
     let sum = 0;
     for (let w = 0; w < WEEKS_PER_QUARTER; w++) {
       sum += aggregateHomeEffects(cullExpired([ev], w), null).demandShock;
+    }
+    expect(sum).toBeCloseTo(quarterly, 6);
+  });
+
+  it("a per-sector credit shock summed over its active quarter equals the quarterly spec (DT round-trip)", () => {
+    const found = findTier((ts) =>
+      ts.perQuarter?.sectorShocks
+        ? Object.values(ts.perQuarter.sectorShocks).some(
+            (s) => s?.credit !== undefined,
+          )
+        : false,
+    );
+    const hit = Object.entries(found.spec.perQuarter!.sectorShocks!).find(
+      ([, s]) => s?.credit !== undefined,
+    )!;
+    const sectorId = hit[0] as SectorId;
+    const quarterly = hit[1]!.credit!;
+    const ev = mkEvent({
+      templateId: found.templateId,
+      tier: found.tier,
+      durationWeeks: WEEKS_PER_QUARTER,
+      severity: 1,
+    });
+    let sum = 0;
+    for (let w = 0; w < WEEKS_PER_QUARTER; w++) {
+      const eff = aggregateHomeEffects(cullExpired([ev], w), null);
+      sum += eff.sectorShocks.get(sectorId)?.credit ?? 0;
     }
     expect(sum).toBeCloseTo(quarterly, 6);
   });

@@ -1,7 +1,18 @@
 import type { SimConfig } from "./config";
 import type { RNG } from "./rng";
 import { WEEKS_PER_QUARTER } from "./time";
-import { combineModifiers, rollTraits, type ChairTraitInstance } from "./traits";
+// Name pools live in plain .txt files (one `<name>,<weight>` per line) so
+// they're trivial to expand without touching code. Vite's `?raw` inlines the
+// file contents as a string at build time (works in vitest too); we parse it
+// here. Weights are relative (a 0.2 name is half as likely as a 0.4 name) and
+// normalized against the pool's total at pick time.
+import firstNamesRaw from "./first_names.txt?raw";
+import lastNamesRaw from "./last_names.txt?raw";
+import {
+  combineModifiers,
+  rollTraits,
+  type ChairTraitInstance,
+} from "./traits";
 import type { MacroState } from "./types";
 
 export interface ChairmanRecord {
@@ -105,7 +116,12 @@ export function rollReappointment(
   config: SimConfig,
   traits: readonly ChairTraitInstance[] = [],
 ): ReappointmentOutcome {
-  const probability = reappointmentProbability(stats, termsServed, config, traits);
+  const probability = reappointmentProbability(
+    stats,
+    termsServed,
+    config,
+    traits,
+  );
   const reappointed = rng.next() < probability;
   return { reappointed, probability };
 }
@@ -173,20 +189,47 @@ export function applyTermEnd(
   };
 }
 
-const FIRST_NAMES = [
-  "Alex", "Mira", "Jonas", "Elena", "Ravi", "Sofia", "Yuki", "Theo",
-  "Nadia", "Wei", "Aria", "Lukas", "Kira", "Mateo", "Anya", "Felix",
-  "Reza", "Lina", "Owen", "Zara", "Hugo", "Inez", "Demir", "Marisol",
-];
-const LAST_NAMES = [
-  "Kane", "Holt", "Reyes", "Marek", "Voss", "Park", "Carver", "Sandberg",
-  "Volkov", "Chen", "Eklund", "Torres", "Aoki", "Becker", "Halvorsen",
-  "Petrov", "Aoun", "Imani", "Sato", "Lindgren", "Almeida", "Nieto",
-  "Okafor", "Vaughan",
-];
+interface WeightedName {
+  name: string;
+  weight: number;
+}
+
+// Parse `<name>,<weight>` lines into a weighted pool. A missing/invalid weight
+// defaults to 1; non-positive weights are clamped out (treated as 1) so a typo
+// can never make a name impossible to draw.
+function parseNameList(raw: string): WeightedName[] {
+  const out: WeightedName[] = [];
+  for (const line of raw.split("\n")) {
+    const trimmed = line.trim();
+    if (trimmed.length === 0) continue;
+    const [namePart, weightPart] = trimmed.split(",");
+    const name = namePart?.trim() ?? "";
+    if (name.length === 0) continue;
+    const parsed = weightPart !== undefined ? Number(weightPart.trim()) : NaN;
+    const weight = Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+    out.push({ name, weight });
+  }
+  return out;
+}
+
+// Weighted draw from the pool using a single RNG sample (preserves the
+// "one draw per name part" determinism contract callers rely on).
+function pickWeighted(pool: WeightedName[], rng: RNG, fallback: string): string {
+  if (pool.length === 0) return fallback;
+  const total = pool.reduce((sum, item) => sum + item.weight, 0);
+  let threshold = rng.next() * total;
+  for (const item of pool) {
+    threshold -= item.weight;
+    if (threshold < 0) return item.name;
+  }
+  return pool[pool.length - 1]?.name ?? fallback;
+}
+
+const FIRST_NAMES = parseNameList(firstNamesRaw);
+const LAST_NAMES = parseNameList(lastNamesRaw);
 
 export function generateChairName(rng: RNG): string {
-  const f = FIRST_NAMES[Math.floor(rng.next() * FIRST_NAMES.length)] ?? "Alex";
-  const l = LAST_NAMES[Math.floor(rng.next() * LAST_NAMES.length)] ?? "Kane";
+  const f = pickWeighted(FIRST_NAMES, rng, "Alex");
+  const l = pickWeighted(LAST_NAMES, rng, "Kane");
   return `${f} ${l}`;
 }

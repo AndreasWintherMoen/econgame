@@ -61,6 +61,8 @@ export function createCalmInitialState(
     })),
     peers: generatePeers(rng, config),
     fxIndex: 1.0,
+    fxFlowQuarterly: 0,
+    fxReserves: config.initialFxReserves,
     commodityShock: 0,
     activeEvents: [],
     financialStress: 0,

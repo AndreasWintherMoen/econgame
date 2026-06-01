@@ -183,6 +183,10 @@ export interface SimConfig {
   initialDiscountRate: number;
   initialReserveRatio: number;
   initialCbBalanceSheet: number;
+  /** Starting stock of FX reserves — the ammunition for buying home currency to
+   * defend against depreciation. A standing −N/q defense burns N units/quarter, so
+   * this sets how many quarters an aggressive defense lasts before running dry. */
+  initialFxReserves: number;
   initialEquityIndex: number;
   /** Default housing LTV cap (1.0 = no cap; 0.80 baseline). */
   defaultHousingLtvCap: number;
@@ -199,6 +203,11 @@ export interface SimConfig {
   tradeFxElasticity: number;
   /** Per-unit FX intervention effect on home FX index, fractionally. */
   fxInterventionElasticity: number;
+  /** Long-run PPP mean-reversion of each peer's FX rate toward its fair-value
+   * anchor, per quarter. The carry/UIP drift pushes the rate away from PPP; this
+   * pulls it back, so a persistent real-rate gap parks the rate at a bounded
+   * deviation instead of an unbounded slide. ~0.08/q ⇒ a ~2y half-life toward PPP. */
+  fxPppReversion: number;
   /** Common global commodity-price shock σ (per quarter). */
   commodityShockSigma: number;
   /** Persistence of the global commodity shock (AR(1)). */
@@ -359,6 +368,13 @@ export interface SimConfig {
   /** Annual structural credit-growth trend (financial deepening). Defaults to
    * potentialGrowthAnnual so sector leverage is stationary in steady state. */
   structuralCreditTrendAnnual: number;
+  /** Procyclical credit feedback: how strongly a sector's own output gap pulls
+   * its credit growth (financial accelerator). Multiplied by the sector's
+   * creditElasticityToRate, so collateral-heavy sectors (housing, finance) get a
+   * strong credit cycle while healthcare/government get almost none. Booming
+   * sectors attract credit (overshoot) — leaning against this is what the stress
+   * channel and the player's macropru levers are for. */
+  creditProcyclicality: number;
   /** Sector stress per unit of negative output gap. */
   sectorStressGapWeight: number;
   /** Sector stress per unit of positive leverage build (deviation from baseline). */
@@ -441,7 +457,9 @@ export const DEFAULT_CONFIG: SimConfig = {
   eventTriggerMultiplier: 1.0,
 
   cpiNoiseSigma: 0.002,
-  gdpNoiseSigma: 0.005,
+  gdpNoiseSigma: 0.002, // ~0.2 pp on the YoY GDP print — kept comparable to the
+  // aggregate sector-contribution noise so the headline and its sectoral
+  // decomposition don't visibly diverge from measurement noise alone
   unemploymentNoiseSigma: 0.001,
   householdDefaultNoiseSigma: 0.0008, // ~8 bp on the annualized default rate
   householdGrowthNoiseSigma: 0.0012, // ~0.12 pp on trailing-1y growth
@@ -479,6 +497,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   initialDiscountRate: 0.030,
   initialReserveRatio: 0.10,
   initialCbBalanceSheet: 100,
+  initialFxReserves: 100,
   initialEquityIndex: 100,
   defaultHousingLtvCap: 0.80,
   defaultCapitalRatioMin: 0.10,
@@ -488,6 +507,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   tradePeerGapElasticity: 0.15,
   tradeFxElasticity: 0.05,
   fxInterventionElasticity: 0.002,
+  fxPppReversion: 0.08,
   commodityShockSigma: 0.008,
   commodityShockPersistence: 0.85,
   peerInitGapSigma: 0.005,
@@ -539,6 +559,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   guidanceMissFullScaleBand: 0.01, // 100 bp
 
   structuralCreditTrendAnnual: 0.02, // tracks potentialGrowthAnnual ⇒ stationary leverage
+  creditProcyclicality: 0.25, // own-gap pull on credit, scaled by sector credit-elasticity
   sectorStressGapWeight: 12,
   sectorStressLeverageWeight: 3,
   sectorStressCreditWeight: 4,

@@ -165,6 +165,12 @@ export interface PeerCountry {
   policyRate: number;
   /** FX rate vs. home: 1.0 = parity at run start. */
   fxVsHome: number;
+  /** Long-run PPP fair value the FX rate mean-reverts toward (set at generation =
+   * initial fxVsHome). Without this anchor the multiplicative UIP drift compounds
+   * any persistent real-rate gap into an unbounded slide; with it, a persistent gap
+   * parks the rate at a *bounded* deviation from fair value (real currencies trade
+   * persistently off PPP, but don't run to zero). See stepPeer §4. */
+  fxAnchor: number;
   /** AR(1) FX shock (latent). */
   fxShock: number;
   /** Local equity index, 100 at run start (same model as home). */
@@ -237,6 +243,7 @@ export function generatePeers(rng: RNG, config: SimConfig): PeerCountry[] {
       inflationTarget: profile.inflationTarget,
       policyRate,
       fxVsHome,
+      fxAnchor: fxVsHome,
       fxShock: 0,
       equityIndex: 100,
       // Initialise history buffers with current values — momentum starts at

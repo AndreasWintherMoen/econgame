@@ -252,15 +252,20 @@ export function stepPeer(
     policyRate = Math.max(NOMINAL_FLOOR, proposedRate);
   }
 
-  // 4) FX vs home: AR(1) shock; UIP-ish drift toward rate-differential implied
-  //    target. UIP pull is a flow → × dt.
+  // 4) FX vs home: AR(1) shock; UIP-ish carry drift toward the rate-differential
+  //    target, plus a long-run PPP pull back toward fair value. Both are flows → × dt.
   const homeRealRate = home.policyRate - home.inflationExpected;
   const peerRealRate = policyRate - inflationExpected;
   const realRateDiff = homeRealRate - peerRealRate;
   const uipPull = profile.fxUipStrength * realRateDiff * DT;
+  // PPP anchor: pull the rate fractionally back toward its fair value. Without
+  // this, a persistent real-rate gap makes uipPull bleed the rate to the [0.2,5.0]
+  // clamp; with it, carry and reversion balance at a bounded deviation from PPP.
+  const fxReversion =
+    config.fxPppReversion * ((prev.fxAnchor - prev.fxVsHome) / prev.fxVsHome) * DT;
   const fxShock =
     arPersistWeekly(profile.fxPersistence) * prev.fxShock + fxInnovation;
-  const fxTargetDelta = uipPull;
+  const fxTargetDelta = uipPull + fxReversion;
   const eventFxMultiplier = peerEv?.fxVsHomeMultiplier ?? 1;
   const fxVsHomeRaw =
     prev.fxVsHome *

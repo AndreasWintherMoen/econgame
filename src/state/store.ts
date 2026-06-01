@@ -147,7 +147,7 @@ function pendingFromMacro(m: MacroState): PendingDecisions {
     guidance: null,
     housingLtvCap: m.housingLtvCap,
     capitalRatioMin: m.capitalRatioMin,
-    fxIntervention: 0,
+    fxIntervention: m.fxFlowQuarterly,
   };
 }
 
@@ -165,20 +165,6 @@ function buildDecisionsFromPending(p: PendingDecisions, _atWeek: number): Decisi
     capitalRatioMin: p.capitalRatioMin,
     fxIntervention: p.fxIntervention,
   };
-}
-
-/** Find the most recent macro state at the end of a completed quarter (i.e.
- * with week % WEEKS_PER_QUARTER == 0 and ≤ priorTo). Returns undefined if the
- * history doesn't reach a previous quarter boundary. */
-function findPriorQuarterBoundary(
-  history: readonly MacroState[],
-  priorTo: number,
-): MacroState | undefined {
-  for (let i = history.length - 1; i >= 0; i--) {
-    const s = history[i]!;
-    if (s.week < priorTo && s.week % WEEKS_PER_QUARTER === 0) return s;
-  }
-  return undefined;
 }
 
 /** The macro state at exactly `week`, used to anchor trailing-1y release figures.
@@ -249,18 +235,13 @@ function tickWeek(
 function finalizeQuarter(
   run: RunState,
   decisions: Decisions,
-  startWeek: number,
   config: SimConfig,
+  opts?: { skipTermEnd?: boolean },
 ): RunState {
   const endState = currentMacro(run);
-  const prevQuarterBoundary = findPriorQuarterBoundary(
-    run.history,
-    startWeek + 1,
-  );
   const yearAgoTruth = stateAtWeek(run.history, endState.week - WEEKS_PER_YEAR);
   const release = publishQuarterlyStats(
     endState,
-    prevQuarterBoundary,
     yearAgoTruth,
     run.noiseRng,
     config,
@@ -273,13 +254,9 @@ function finalizeQuarter(
     kind: "release",
   };
 
-  const termOutcome = applyTermEnd(
-    run.chairmen,
-    run.history,
-    endState.week,
-    run.rng,
-    config,
-  );
+  const termOutcome = opts?.skipTermEnd
+    ? null
+    : applyTermEnd(run.chairmen, run.history, endState.week, run.rng, config);
   const chairmenAfter = termOutcome ? termOutcome.chairmen : run.chairmen;
   const newChairName =
     chairmenAfter[chairmenAfter.length - 1]?.name ?? run.chairName;
@@ -326,13 +303,13 @@ export function advance(
   run: RunState,
   decisions: Decisions,
   config: SimConfig,
+  opts?: { skipTermEnd?: boolean },
 ): RunState {
-  const startWeek = currentMacro(run).week;
   let cur = run;
   for (let i = 0; i < WEEKS_PER_QUARTER; i++) {
     cur = tickWeek(cur, decisions, config);
   }
-  return finalizeQuarter(cur, decisions, startWeek, config);
+  return finalizeQuarter(cur, decisions, config, opts);
 }
 
 /** Label for a given week, computing the corresponding quarter index. */
@@ -465,7 +442,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const PRE_QUARTERS = 40;
     for (let i = 0; i < PRE_QUARTERS; i++) {
       const decisions = founderTaylorDecisions(currentMacro(run), config);
-      run = advance(run, decisions, config);
+      // Skip the term-end election on the final warmup quarter: the player
+      // takes over at this exact week (below), so running an election for the
+      // outgoing chair here would emit a redundant "reappointed / steps down"
+      // milestone pair dated to game start.
+      run = advance(run, decisions, config, {
+        skipTermEnd: i === PRE_QUARTERS - 1,
+      });
     }
 
     // Transition: end whoever is currently chairing, install player's chair,
@@ -587,7 +570,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }
 
       // Last tick — finalise the quarter.
-      const finalRun = finalizeQuarter(next, decisions, startWeek, cur.config);
+      const finalRun = finalizeQuarter(next, decisions, cur.config);
       const slot = buildSlot(finalRun, AUTOSAVE_ID, "Autosave");
       set({
         run: finalRun,
@@ -614,7 +597,6 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const decisions =
       s.activeDecisions ??
       buildDecisionsFromPending(s.pending, s.activeQuarterStartWeek + 1);
-    const runStart = s.activeQuarterStartWeek;
     // Bump the token so the in-flight setTimeout tick aborts when it fires.
     set({ animationToken: s.animationToken + 1 });
 
@@ -622,7 +604,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     for (let i = 0; i < s.ticksRemaining; i++) {
       cur = tickWeek(cur, decisions, s.config);
     }
-    const finalRun = finalizeQuarter(cur, decisions, runStart, s.config);
+    const finalRun = finalizeQuarter(cur, decisions, s.config);
     const slot = buildSlot(finalRun, AUTOSAVE_ID, "Autosave");
     set({
       run: finalRun,

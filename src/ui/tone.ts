@@ -25,12 +25,13 @@ export function unemploymentTone(u: number, natural: number): Tone {
   return "bad";
 }
 
-/** Annualized GDP growth. */
-export function gdpGrowthTone(annualizedGrowth: number): Tone {
-  if (annualizedGrowth < 0) return "bad"; // contraction
-  if (annualizedGrowth < 0.01) return "neutral"; // anemic
-  if (annualizedGrowth > 0.05) return "neutral"; // possibly overheating
-  return "good"; // healthy 1–5% annualized
+/** YoY real GDP growth (an annual rate, so the bands are the same as for any
+ * annualized growth figure). */
+export function gdpGrowthTone(growth: number): Tone {
+  if (growth < 0) return "bad"; // contraction
+  if (growth < 0.01) return "neutral"; // anemic
+  if (growth > 0.05) return "neutral"; // possibly overheating
+  return "good"; // healthy 1–5%
 }
 
 /** Output gap symmetry: 0% best, large absolute = bad. */

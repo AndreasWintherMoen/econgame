@@ -277,19 +277,40 @@ export function step(
     ),
   );
 
-  // 3c. FX intervention + trade-weighted FX index. Intervention is a quarterly
-  //     amount; spread its effect across 13 weeks.
+  // 3c. FX intervention + trade-weighted FX index. The intervention is a STANDING
+  //     order (units/quarter), held until the player changes it — same stickiness
+  //     as QE/QT. Each week we move 1/13 of the quarterly amount. Unlike QE, the FX
+  //     *pressure* is flow-driven (it lasts only while you're actively intervening),
+  //     and the reserves stock is the ammunition CONSTRAINT, not the lever: buying
+  //     home (negative) spends reserves and is throttled when they run dry — at
+  //     which point the support evaporates (currency-crisis dynamic). Selling home
+  //     (positive) accumulates reserves without limit (home currency is printed).
+  const requestedWeekly = decisions.fxIntervention * DT; // signed units this week
+  // A defense that buys home can spend at most the reserves on hand.
+  const effectiveWeekly =
+    requestedWeekly < 0
+      ? -Math.min(prev.fxReserves, -requestedWeekly)
+      : requestedWeekly;
+  const fxReserves = Math.max(0, prev.fxReserves + effectiveWeekly);
+  // effectiveWeekly already carries the × DT weekly scaling.
   const fxInterventionEffect =
-    decisions.fxIntervention *
+    effectiveWeekly *
     config.fxInterventionElasticity *
-    mods.fxInterventionMultiplier *
-    DT;
-  if (decisions.fxIntervention !== 0 && firstTickOfQuarter) {
-    const verb = decisions.fxIntervention > 0 ? "Sell home" : "Buy home";
+    mods.fxInterventionMultiplier;
+  // Stance-change event, fired once on the quarter boundary (mirrors QE/QT).
+  if (firstTickOfQuarter && decisions.fxIntervention !== prev.fxFlowQuarterly) {
+    const text =
+      decisions.fxIntervention === 0
+        ? `FX intervention halted (was ${prev.fxFlowQuarterly > 0 ? "selling" : "buying"} home ${Math.abs(prev.fxFlowQuarterly).toFixed(1)}/q)`
+        : `FX intervention: ${decisions.fxIntervention > 0 ? "sell" : "buy"} home ${Math.abs(decisions.fxIntervention).toFixed(1)} units/q`;
+    events.push({ week: newWeek, kind: "decision", text });
+  }
+  // Reserves exhausted mid-defense — the prop vanishes this week.
+  if (requestedWeekly < 0 && fxReserves === 0 && prev.fxReserves > 0) {
     events.push({
       week: newWeek,
-      kind: "decision",
-      text: `FX intervention: ${verb} ${Math.abs(decisions.fxIntervention).toFixed(1)} units`,
+      kind: "shock",
+      text: "FX reserves exhausted — currency defense can no longer be sustained",
     });
   }
   const trade = computeHomeTrade(
@@ -424,15 +445,31 @@ export function step(
       (evSectorShock?.supply ?? 0);
 
     const macropruModifier = macroprudentialModifier(p, decisions, config, mods);
-    // Per-week credit growth: rate-driven flow + structural trend. The trend
-    // tracks potential growth (structuralCreditTrendAnnual defaults to
-    // potentialGrowthAnnual) so sector leverage is stationary in steady state.
+    // Per-week credit growth: rate-driven flow + procyclical own-gap pull +
+    // structural trend. The trend tracks potential growth
+    // (structuralCreditTrendAnnual defaults to potentialGrowthAnnual) so sector
+    // leverage is stationary in steady state.
+    //
+    // Procyclical term (financial accelerator): a sector running hot attracts
+    // extra credit, a slumping sector sheds it — the same per-sector elasticity
+    // scales both the rate response and this gap response, so housing/finance
+    // get a strong credit cycle and healthcare/government barely any. Uses the
+    // lagged (prev) gap to avoid a within-tick loop; the overshoot it creates is
+    // leaned against by the stress channel (excess credit/leverage → stress →
+    // higher effective real rate) and the player's macropru levers.
     const baseCreditGrowth =
-      (p.creditElasticityToRate * (-laggedRealRateGap) +
+      (p.creditElasticityToRate *
+        (-laggedRealRateGap +
+          config.creditProcyclicality * prevSector.outputGap) +
         config.structuralCreditTrendAnnual / 4) *
       DT;
+    // Event-driven per-sector credit shock (additive, already DT×severity
+    // scaled). Stacks on top of the global multiplier: a banking crisis can
+    // both crunch all credit proportionally AND drive housing/finance into
+    // outright deleveraging; a credit boom can push housing/finance above trend.
     const creditGrowth =
-      baseCreditGrowth * macropruModifier * evHome.creditGrowthMultiplier;
+      baseCreditGrowth * macropruModifier * evHome.creditGrowthMultiplier +
+      (evSectorShock?.credit ?? 0);
 
     const rawLeverage = prevSector.leverage * (1 + creditGrowth - trendWeekly);
     // Hard floor near 0 (a true non-negativity invariant), but a one-sided SOFT
@@ -663,6 +700,8 @@ export function step(
     sectors: newSectors,
     peers,
     fxIndex,
+    fxFlowQuarterly: decisions.fxIntervention,
+    fxReserves,
     commodityShock,
     tiers: newTiers,
     activeEvents,

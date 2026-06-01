@@ -16,8 +16,17 @@ import { DT, WEEKS_PER_QUARTER } from "./time";
 export type EventTier = 1 | 2 | 3;
 
 export interface SectorShock {
+  /** Additive to this sector's output gap that quarter (×DT×severity weekly). */
   demand?: number;
+  /** Additive to this sector's inflation that quarter (×DT×severity weekly). */
   supply?: number;
+  /** Additive to this sector's per-quarter credit-growth rate (×DT×severity
+   * weekly). Distinct from the global `creditGrowthMultiplier`, which scales
+   * every sector's credit proportionally: a multiplier can only dampen growth
+   * toward zero, whereas this additive term can push a single sector into real
+   * deleveraging (negative growth) — the right shape for a targeted credit
+   * crunch (housing/finance in a banking crisis) or a sectoral credit boom. */
+  credit?: number;
 }
 
 /** Stock-like state nudges applied once when an event fires. */
@@ -156,6 +165,12 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         perQuarter: {
           creditGrowthMultiplier: 0.85,
           demandShock: -0.002,
+          // The crunch lands hardest where lending lives: finance and mortgage
+          // credit contract outright, beyond the broad proportional dampening.
+          sectorShocks: {
+            finance: { demand: -0.004, credit: -0.025 },
+            housing: { demand: -0.003, credit: -0.020 },
+          },
         },
         peerTrigger: {
           equityShockMultiplier: 0.94,
@@ -179,6 +194,11 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         perQuarter: {
           creditGrowthMultiplier: 0.45,
           demandShock: -0.008,
+          // A systemic crisis forces deep deleveraging in the financial core.
+          sectorShocks: {
+            finance: { demand: -0.010, credit: -0.050 },
+            housing: { demand: -0.008, credit: -0.040 },
+          },
         },
         peerTrigger: {
           equityShockMultiplier: 0.70,
@@ -345,9 +365,11 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         },
         perQuarter: {
           demandShock: -0.004,
+          // IPO pipeline shuts, venture funding retreats: tech credit dries up,
+          // with a smaller spillover to the financiers backing the deals.
           sectorShocks: {
-            tech: { demand: -0.012 },
-            finance: { demand: -0.005 },
+            tech: { demand: -0.012, credit: -0.025 },
+            finance: { demand: -0.005, credit: -0.010 },
           },
         },
         peerTrigger: {
@@ -371,9 +393,11 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         perQuarter: {
           demandShock: -0.013,
           creditGrowthMultiplier: 0.55,
+          // A housing bust is first and foremost a mortgage-credit collapse:
+          // housing leverage unwinds hard, dragging the lenders with it.
           sectorShocks: {
-            housing: { demand: -0.030 },
-            finance: { demand: -0.014 },
+            housing: { demand: -0.030, credit: -0.060 },
+            finance: { demand: -0.014, credit: -0.030 },
           },
         },
         peerTrigger: {
@@ -421,6 +445,11 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         perQuarter: {
           commodityShock: 0.008,
           supplyShock: 0.002,
+          // Energy supply squeezed; defense orders lift durable manufacturing.
+          sectorShocks: {
+            energy: { supply: 0.004 },
+            mfgDurable: { demand: 0.004 },
+          },
         },
         peerTargetCount: 2,
         peerTrigger: {
@@ -447,6 +476,10 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
           commodityShock: 0.015,
           supplyShock: 0.005,
           demandShock: -0.003,
+          sectorShocks: {
+            energy: { supply: 0.008 },
+            mfgDurable: { demand: 0.008 },
+          },
         },
         peerTargetCount: 2,
         peerTrigger: {
@@ -535,6 +568,11 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
           "Government announces modest infrastructure spending package.",
         perQuarter: {
           demandShock: 0.003,
+          // Infrastructure money lands first on construction and capital goods.
+          sectorShocks: {
+            housing: { demand: 0.003 },
+            mfgDurable: { demand: 0.002 },
+          },
         },
       },
       {
@@ -549,6 +587,11 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         perQuarter: {
           demandShock: 0.007,
           supplyShock: 0.002,
+          sectorShocks: {
+            housing: { demand: 0.006 },
+            mfgDurable: { demand: 0.004 },
+            retail: { demand: 0.003 }, // transfers flow through to consumption
+          },
         },
       },
       {
@@ -564,6 +607,11 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         perQuarter: {
           demandShock: 0.012,
           supplyShock: 0.004,
+          sectorShocks: {
+            housing: { demand: 0.010 },
+            mfgDurable: { demand: 0.007 },
+            retail: { demand: 0.005 },
+          },
         },
       },
     ],
@@ -652,6 +700,12 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
           termPremiumDelta: 0.004,
           homeFxIndexMultiplier: 1.03,
         },
+        perQuarter: {
+          // Domestic banks marking down sovereign exposure pull back lending.
+          sectorShocks: {
+            finance: { demand: -0.005, credit: -0.020 },
+          },
+        },
         peerTargetCount: 1,
         peerTrigger: {
           fxVsHomeMultiplier: 0.78,
@@ -676,6 +730,10 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         },
         perQuarter: {
           demandShock: -0.003,
+          // Capital flight cascades through the financial core at home too.
+          sectorShocks: {
+            finance: { demand: -0.010, credit: -0.035 },
+          },
         },
         peerTargetCount: 2,
         peerTrigger: {
@@ -742,6 +800,411 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
           sectorShocks: {
             energy: { supply: 0.012 },
             housing: { demand: -0.018 },
+          },
+        },
+      },
+    ],
+  },
+
+  // 11. Trade war / tariff shock. Stagflationary: tariffs raise goods prices
+  //     (supply) while choking export-exposed sectors (durable mfg, agriculture,
+  //     tech). A different policy puzzle than a demand slump — inflation rises
+  //     as output falls.
+  {
+    id: "tradeWar",
+    name: "Trade dispute",
+    baseWeight: 6,
+    tiers: [
+      {
+        tier: 1,
+        weight: 50,
+        durationQuarters: 3,
+        flavorText:
+          "Tariff spat with a major trading partner; selected import duties rise.",
+        perQuarter: {
+          supplyShock: 0.002,
+          sectorShocks: {
+            mfgDurable: { demand: -0.004 },
+            agriculture: { demand: -0.003 },
+          },
+        },
+        peerTargetCount: 1,
+        peerPerQuarter: {
+          outputGapShock: -0.003,
+          inflationShock: 0.002,
+        },
+      },
+      {
+        tier: 2,
+        weight: 35,
+        durationQuarters: 6,
+        flavorText:
+          "Broad tariffs imposed across major economies; supply chains scramble to reroute.",
+        trigger: {
+          equityShockMultiplier: 0.97,
+        },
+        perQuarter: {
+          supplyShock: 0.004,
+          sectorShocks: {
+            mfgDurable: { demand: -0.008 },
+            mfgNondurable: { demand: -0.004 },
+            agriculture: { demand: -0.006 },
+          },
+        },
+        peerTargetCount: 2,
+        peerPerQuarter: {
+          outputGapShock: -0.006,
+          inflationShock: 0.004,
+        },
+      },
+      {
+        tier: 3,
+        weight: 15,
+        durationQuarters: 10,
+        flavorText:
+          "Global trade war escalates; tit-for-tat tariffs fragment world commerce.",
+        globalScope: true,
+        trigger: {
+          equityShockMultiplier: 0.90,
+          credibilityDelta: -0.005,
+          termPremiumDelta: 0.003,
+        },
+        perQuarter: {
+          supplyShock: 0.008,
+          demandShock: -0.003,
+          sectorShocks: {
+            mfgDurable: { demand: -0.014 },
+            mfgNondurable: { demand: -0.008 },
+            agriculture: { demand: -0.010 },
+            tech: { demand: -0.006 },
+          },
+        },
+        peerPerQuarter: {
+          outputGapShock: -0.010,
+          inflationShock: 0.006,
+        },
+      },
+    ],
+  },
+
+  // 12. Credit boom. The positive counterpart to a bubble pop and the one event
+  //     that drives the per-sector credit channel *upward*: easy financing
+  //     pushes housing and finance leverage above trend, sowing imbalances the
+  //     player must lean against before they unwind.
+  {
+    id: "creditBoom",
+    name: "Credit boom",
+    baseWeight: 6,
+    tiers: [
+      {
+        tier: 1,
+        weight: 50,
+        durationQuarters: 6,
+        flavorText:
+          "Easy financing conditions spark a pickup in mortgage lending and homebuying.",
+        perQuarter: {
+          sectorShocks: {
+            housing: { demand: 0.004, credit: 0.015 },
+            finance: { credit: 0.010 },
+          },
+        },
+      },
+      {
+        tier: 2,
+        weight: 35,
+        durationQuarters: 10,
+        flavorText:
+          "Housing market runs hot; bidding wars spread and a construction boom takes hold.",
+        trigger: {
+          equityShockMultiplier: 1.02,
+        },
+        perQuarter: {
+          demandShock: 0.003,
+          sectorShocks: {
+            housing: { demand: 0.008, credit: 0.030 },
+            finance: { demand: 0.004, credit: 0.020 },
+            mfgDurable: { demand: 0.003 }, // furniture, appliances
+          },
+        },
+      },
+      {
+        tier: 3,
+        weight: 15,
+        durationQuarters: 12,
+        flavorText:
+          "Speculative credit frenzy: leverage surges across housing and finance as lending standards slip.",
+        trigger: {
+          equityShockMultiplier: 1.05,
+          credibilityDelta: -0.005, // visible overheating dents the anchor
+        },
+        perQuarter: {
+          demandShock: 0.005,
+          supplyShock: 0.003,
+          sectorShocks: {
+            housing: { demand: 0.012, credit: 0.050 },
+            finance: { demand: 0.006, credit: 0.035 },
+          },
+        },
+      },
+    ],
+  },
+
+  // 13. Currency crisis (home confidence shock). The one crisis where home is
+  //     the *locus* of the panic, so the currency DEPRECIATES (homeFx < 1)
+  //     instead of catching a safe-haven bid — import prices surge and it turns
+  //     stagflationary. Fills the gap left by every other crisis treating home
+  //     as a refuge.
+  {
+    id: "currencyCrisis",
+    name: "Currency crisis",
+    baseWeight: 4,
+    tiers: [
+      {
+        tier: 1,
+        weight: 50,
+        durationQuarters: 3,
+        flavorText:
+          "Investors sour on domestic assets; the currency slips and import costs tick up.",
+        trigger: {
+          homeFxIndexMultiplier: 0.95,
+          termPremiumDelta: 0.002,
+        },
+        perQuarter: {
+          supplyShock: 0.003,
+          commodityShock: 0.004,
+        },
+      },
+      {
+        tier: 2,
+        weight: 35,
+        durationQuarters: 6,
+        flavorText:
+          "Capital flight accelerates; the currency tumbles and inflation expectations jump.",
+        trigger: {
+          homeFxIndexMultiplier: 0.88,
+          credibilityDelta: -0.02,
+          termPremiumDelta: 0.005,
+          equityShockMultiplier: 0.95,
+        },
+        perQuarter: {
+          supplyShock: 0.006,
+          commodityShock: 0.010,
+          sectorShocks: {
+            finance: { demand: -0.006, credit: -0.020 },
+          },
+        },
+      },
+      {
+        tier: 3,
+        weight: 15,
+        durationQuarters: 10,
+        flavorText:
+          "Full-blown currency crisis: the exchange rate collapses and confidence in the regime evaporates.",
+        trigger: {
+          homeFxIndexMultiplier: 0.75,
+          credibilityDelta: -0.04,
+          termPremiumDelta: 0.010,
+          equityShockMultiplier: 0.85,
+        },
+        perQuarter: {
+          supplyShock: 0.012,
+          commodityShock: 0.020,
+          demandShock: -0.004,
+          sectorShocks: {
+            finance: { demand: -0.012, credit: -0.040 },
+          },
+        },
+      },
+    ],
+  },
+
+  // 14. Crop failure / food price shock. A supply shock concentrated in
+  //     agriculture (and food processing), distinct from the energy channel of
+  //     an oil shock — serves the otherwise under-shocked agriculture sector and
+  //     adds a pure cost-push, food-CPI dilemma.
+  {
+    id: "cropFailure",
+    name: "Crop failure",
+    baseWeight: 6,
+    tiers: [
+      {
+        tier: 1,
+        weight: 55,
+        durationQuarters: 2,
+        flavorText:
+          "Drought trims harvests in key growing regions; food prices edge higher.",
+        perQuarter: {
+          commodityShock: 0.004,
+          supplyShock: 0.001,
+          sectorShocks: {
+            agriculture: { supply: 0.006 },
+          },
+        },
+      },
+      {
+        tier: 2,
+        weight: 30,
+        durationQuarters: 4,
+        flavorText:
+          "Widespread crop failures drive a sharp spike in global food prices.",
+        perQuarter: {
+          commodityShock: 0.010,
+          supplyShock: 0.003,
+          sectorShocks: {
+            agriculture: { supply: 0.014 },
+            mfgNondurable: { supply: 0.004 }, // food processing passes it on
+          },
+        },
+      },
+      {
+        tier: 3,
+        weight: 15,
+        durationQuarters: 6,
+        flavorText:
+          "Multi-region harvest collapse; food inflation surges and shortages spread.",
+        globalScope: true,
+        trigger: {
+          equityShockMultiplier: 0.97,
+        },
+        perQuarter: {
+          commodityShock: 0.020,
+          supplyShock: 0.006,
+          sectorShocks: {
+            agriculture: { supply: 0.028 },
+            mfgNondurable: { supply: 0.008 },
+          },
+        },
+        peerPerQuarter: {
+          inflationShock: 0.005,
+        },
+      },
+    ],
+  },
+
+  // 15. Fiscal austerity. The contractionary counterpart to fiscal stimulus —
+  //     the catalog had only expansionary fiscal. Deficit-cutting can modestly
+  //     *raise* credibility even as it drags demand, hitting public-facing
+  //     sectors hardest.
+  {
+    id: "fiscalAusterity",
+    name: "Fiscal austerity",
+    baseWeight: 5,
+    tiers: [
+      {
+        tier: 1,
+        weight: 50,
+        durationQuarters: 4,
+        flavorText:
+          "Government tightens the budget; modest spending cuts take effect.",
+        perQuarter: {
+          demandShock: -0.003,
+          sectorShocks: {
+            government: { demand: -0.005 },
+          },
+        },
+      },
+      {
+        tier: 2,
+        weight: 35,
+        durationQuarters: 6,
+        flavorText:
+          "Austerity package passes: broad spending cuts and tax increases.",
+        trigger: {
+          equityShockMultiplier: 0.98,
+          credibilityDelta: 0.005, // markets reward deficit discipline
+        },
+        perQuarter: {
+          demandShock: -0.006,
+          sectorShocks: {
+            government: { demand: -0.010 },
+            healthcare: { demand: -0.004 },
+          },
+        },
+      },
+      {
+        tier: 3,
+        weight: 15,
+        durationQuarters: 8,
+        flavorText:
+          "Severe fiscal consolidation amid debt fears; deep cuts bite across public services.",
+        trigger: {
+          equityShockMultiplier: 0.96,
+          credibilityDelta: 0.008,
+        },
+        perQuarter: {
+          demandShock: -0.012,
+          sectorShocks: {
+            government: { demand: -0.016 },
+            healthcare: { demand: -0.008 },
+            housing: { demand: -0.004 }, // public construction pulled
+          },
+        },
+      },
+    ],
+  },
+
+  // 16. Cyberattack / financial-infrastructure outage. A modern, fast-hitting
+  //     operational shock concentrated in finance and tech, with a brief credit
+  //     freeze when payment systems stall.
+  {
+    id: "cyberAttack",
+    name: "Cyberattack",
+    baseWeight: 5,
+    tiers: [
+      {
+        tier: 1,
+        weight: 55,
+        durationQuarters: 1,
+        flavorText:
+          "Ransomware wave disrupts payment processors for several days.",
+        trigger: {
+          equityShockMultiplier: 0.99,
+        },
+        perQuarter: {
+          supplyShock: 0.001,
+          sectorShocks: {
+            finance: { demand: -0.004 },
+            tech: { demand: -0.003 },
+          },
+        },
+      },
+      {
+        tier: 2,
+        weight: 30,
+        durationQuarters: 2,
+        flavorText:
+          "Major cyberattack cripples financial infrastructure; transactions stall nationwide.",
+        trigger: {
+          equityShockMultiplier: 0.96,
+          credibilityDelta: -0.005,
+        },
+        perQuarter: {
+          demandShock: -0.003,
+          supplyShock: 0.002,
+          sectorShocks: {
+            finance: { demand: -0.010, credit: -0.010 },
+            tech: { demand: -0.006 },
+          },
+        },
+      },
+      {
+        tier: 3,
+        weight: 15,
+        durationQuarters: 4,
+        flavorText:
+          "Coordinated attack on critical infrastructure; power and banking systems down for weeks.",
+        trigger: {
+          equityShockMultiplier: 0.92,
+          credibilityDelta: -0.01,
+          termPremiumDelta: 0.003,
+        },
+        perQuarter: {
+          demandShock: -0.006,
+          supplyShock: 0.004,
+          sectorShocks: {
+            finance: { demand: -0.018, credit: -0.020 },
+            tech: { demand: -0.010 },
+            energy: { supply: 0.006 },
           },
         },
       },
@@ -892,6 +1355,7 @@ function addSectorShock(
   map.set(id, {
     demand: (cur.demand ?? 0) + (shock.demand ?? 0),
     supply: (cur.supply ?? 0) + (shock.supply ?? 0),
+    credit: (cur.credit ?? 0) + (shock.credit ?? 0),
   });
 }
 
@@ -966,6 +1430,8 @@ export function aggregateHomeEffects(
             shock.demand !== undefined ? shock.demand * DT * sev : undefined,
           supply:
             shock.supply !== undefined ? shock.supply * DT * sev : undefined,
+          credit:
+            shock.credit !== undefined ? shock.credit * DT * sev : undefined,
         });
       }
     }

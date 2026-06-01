@@ -64,10 +64,10 @@ Minimum bank capital (default 10%). A blunt brake on *all* sectors at once.
 - **Lower**: easier credit everywhere.
 
 ### FX intervention
-Buy or sell home currency in the FX market, applied gradually across the quarter.
+A **standing order** to buy or sell home currency in the FX market, held every quarter until you change it (same stickiness as QE/QT). The pressure lasts only while the order is active — stop, and the index drifts back to fundamentals.
 
-- **Sell home (positive)**: depreciates the home currency. Helps exports, but imported inflation rises.
-- **Buy home (negative)**: appreciates the home currency. Cheaper imports (good for inflation), drag on exports.
+- **Sell home (positive)**: depreciates the home currency. Helps exports, but imported inflation rises. You pay by printing home currency, so this also **builds up FX reserves** and can be run indefinitely.
+- **Buy home (negative)**: appreciates the home currency. Cheaper imports (good for inflation), drag on exports. This **spends FX reserves** — and reserves are finite. When they run dry the defense collapses and the currency snaps back to where fundamentals put it (a classic currency-crisis blow-up). Don't pick a fight you can't fund.
 - Use sparingly — markets see it and it can dent credibility if it looks panicked.
 
 ---
