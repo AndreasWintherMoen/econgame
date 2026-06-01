@@ -778,6 +778,42 @@ describe("Phase 3 monetary tools", () => {
     }
   });
 
+  it("all household mechanisms compose: invariants hold over long events-ON runs", () => {
+    // Integration guard: run the full stack (DTI cycle, precautionary saving,
+    // unified DSR, evolving shares) together under a Taylor lean with events on,
+    // and assert nothing breaks an invariant or produces a cartoon value.
+    for (let seed = 0; seed < 12; seed++) {
+      const rng = mulberry32(seed);
+      let s = createCalmInitialState();
+      for (let q = 0; q < 30 * 4; q++) {
+        const rate = Math.max(
+          0,
+          NEUTRAL_RATE +
+            1.3 * (s.inflation - DEFAULT_CONFIG.initialInflationTarget) +
+            0.4 * s.outputGap,
+        );
+        for (let w = 0; w < WEEKS_PER_QUARTER; w++) {
+          s = step(s, decisions({ policyRate: rate, discountRate: rate + 0.005 }), rng, DEFAULT_CONFIG).state;
+        }
+        // Income shares are always a valid distribution.
+        expect(Math.abs(s.tiers.reduce((a, t) => a + t.incomeShare, 0) - 1)).toBeLessThan(1e-6);
+        for (const t of s.tiers) {
+          const p = paramsForTier(t.id);
+          for (const v of [t.debtToIncome, t.debtServiceRatio, t.defaultRate, t.savingRate, t.incomeIndex, t.consumptionIndex, t.effectiveRate, t.incomeShare, t.stress]) {
+            expect(Number.isFinite(v)).toBe(true);
+          }
+          // DTI stays inside its soft band; DSR realistic; default capped; saving
+          // one-sided above baseline.
+          expect(t.debtToIncome).toBeGreaterThan(0.4 * p.initialDebtToIncome);
+          expect(t.debtToIncome).toBeLessThan(1.6 * p.initialDebtToIncome);
+          expect(t.debtServiceRatio).toBeLessThan(0.4);
+          expect(t.defaultRate).toBeLessThanOrEqual(0.5 + 1e-9);
+          expect(t.savingRate).toBeGreaterThanOrEqual(p.savingsRate - 1e-6);
+        }
+      }
+    }
+  });
+
   it("household DTI holds near its anchor at neutral with no shocks", () => {
     const s = runFor(
       40,
