@@ -365,7 +365,25 @@ tab keeps "vs home" framing (peer-relative multilateral view is Phase 6). Origin
 - Per-archetype **policy personalities** (hawkish/dovish, interventionist, macropru-active,
   inflation-tolerant) + structural calibration so nations feel distinct and realistic. Because
   home is now just an archetype nation, this calibration is what makes *every* nation — home
-  included — feel like a believable, distinct country.
+  included — feel like a believable, distinct country. **Mechanism (decided 2026-06-02):** every
+  behavioural knob is a `CentralBankParams` value (founder.ts), so the three rules the brain already
+  runs (policy rate, QE, macroprudential) are *pure param tuning* per archetype. **Two levers still
+  need their reaction RULE written first, then parameterising** (the brain holds both at default for
+  everyone today): **FX intervention** (managed-float — turn on for the EM + petrostate archetypes)
+  and **reserve ratio** (an active EM tool — PBoC-style RRR steering; advanced economies kept it
+  mothballed by 2000, so home/financial-hub/manufacturer leave it dormant — realistic). Decided to
+  KEEP the reserve-ratio lever (it's a real, distinct credit-tightening channel and the natural way
+  to make EM nations feel EM). Forward-guidance/rate-path stays OFF for the AI (a player strategic
+  tool, not a reaction-function need).
+- **Foreign central-bank governors (new, agreed 2026-06-02):** give each foreign nation its own
+  procedural CB governor — a name, term, reappointment cycle, and **traits that ARE its
+  `CentralBankParams` personality** (a hawkish governor = higher inflation coef, etc.), so when a
+  nation's governor rotates its temperament shifts. This unifies the chairman system with the
+  archetype-personality system and makes the **Chairman tab meaningful inside a nation POV** (today
+  it's hidden there because peers have no chairman; News/Events already shows world-events-only in a
+  POV with a note pointing here). Requires: per-nation chairman state (a `chairmen`/governor field on
+  each nation or a parallel store map), a per-nation reappointment cycle, and surfacing it in the POV
+  Chairman + News tabs (incl. a peer's own event log).
 - Re-tune the FX/trade coupling now that peers no longer run chronically over-tight (this also
   clears the long-pending FX/trade item in `recessionary-bias-plan.md` / ARCHITECTURE weak
   spots, and lets us revisit the `fxAnchor`/PPP band).

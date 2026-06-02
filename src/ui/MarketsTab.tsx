@@ -3,8 +3,7 @@ import {
   type TimeSeriesAxisProps,
   useTimeSeriesAxis,
 } from "../charts/useTimeSeriesAxis";
-import { useGameStore } from "../state/store";
-import { useViewedRun } from "./useViewed";
+import { useViewedRun, useViewedNation } from "./useViewed";
 import { DEFAULT_TIER_PARAMS, paramsForTier } from "../sim/households";
 import {
   LONG_TENOR_MONTHS,
@@ -254,15 +253,35 @@ export function MarketsTab() {
 }
 
 function FxVsHomeChart({ axis }: { axis: TimeSeriesAxisProps }) {
-  const run = useGameStore((s) => s.run);
+  // Home-relative FX. In a foreign-nation POV the meaningful series is that
+  // nation's OWN rate vs home (a peer has just the one bilateral rate); from home
+  // we show every peer's rate vs home. Reads the viewed run so the peer view picks
+  // up that nation's fxVsHome history.
+  const run = useViewedRun();
+  const { isHome, name } = useViewedNation();
   if (!run) return null;
   const visible = visibleHistory(run.history, axis);
+  if (!isHome) {
+    const data = visible.map((s) => [s.week, s.fxVsHome] as const);
+    return (
+      <LineChart
+        title={`${name} — exchange rate vs home`}
+        yName="fx"
+        yFormatter={(v) => v.toFixed(3)}
+        series={[{ name: "vs home", data, color: "#7ee787" }]}
+        refLines={[{ value: 1, label: "parity" }]}
+        height={220}
+        yScale
+        {...axis}
+      />
+    );
+  }
   const peerNames = run.history[0]?.peers.map((p) => p.name) ?? [];
-  const series = peerNames.map((name, i) => {
+  const series = peerNames.map((nm, i) => {
     const data = visible.map(
       (s) => [s.week, s.peers[i]?.fxVsHome ?? 1] as const,
     );
-    return { name, data };
+    return { name: nm, data };
   });
   return (
     <LineChart
@@ -279,8 +298,37 @@ function FxVsHomeChart({ axis }: { axis: TimeSeriesAxisProps }) {
 }
 
 function FxIndexChart({ axis }: { axis: TimeSeriesAxisProps }) {
-  const run = useGameStore((s) => s.run);
+  // The trade-weighted FX index is a home-numeraire construct. A foreign nation's
+  // own multilateral index (vs all its trade partners, incl. peer-to-peer cross-
+  // rates) isn't modeled yet — that's the Phase-6 multilateral FX work — so in a
+  // foreign POV we explain that rather than show home's index mislabeled.
+  const run = useViewedRun();
+  const { isHome } = useViewedNation();
   if (!run) return null;
+  if (!isHome) {
+    return (
+      <div
+        style={{
+          background: "var(--bg-panel)",
+          border: "1px solid var(--border)",
+          borderRadius: 6,
+          padding: 12,
+          fontSize: 12,
+          color: "var(--text-dim)",
+          lineHeight: 1.6,
+          display: "flex",
+          alignItems: "center",
+          minHeight: 220,
+        }}
+      >
+        A trade-weighted FX index is computed only from your home nation’s seat.
+        This nation’s own multilateral index — its currency against all of its
+        trade partners, with peer-to-peer cross-rates — is a planned feature
+        (multilateral trade/FX). For now its currency is tracked by its rate vs
+        home, shown at left.
+      </div>
+    );
+  }
   const visible = visibleHistory(run.history, axis);
   const fxIndex = visible.map((s) => [s.week, s.fxIndex] as const);
   return (
