@@ -302,11 +302,13 @@ function FxVsHomeChart({ axis }: { axis: TimeSeriesAxisProps }) {
 }
 
 function FxIndexChart({ axis }: { axis: TimeSeriesAxisProps }) {
-  // Trade-weighted FX index from the viewed nation's seat. Home uses its stored
-  // index (which also folds in intervention + event effects). A peer's index is
-  // the trade-weighted average of every partner's currency against it — weighted
-  // by partner trade size (a reasonable proxy; the nation's own bilateral trade
-  // matrix is the Phase-6 multilateral work, but the shape is right).
+  // Trade-weighted FX index from the viewed nation's seat — the viewed nation's OWN
+  // effective exchange rate, oriented so HIGHER = the viewed nation is STRONGER
+  // (matching the stored home fxIndex). Home uses its stored index (which also folds
+  // in intervention + event effects). A peer's index is the trade-weighted average
+  // of the viewed nation's currency AGAINST each partner (viewedFx / partnerFx) —
+  // weighted by partner trade size (a reasonable proxy; the nation's own bilateral
+  // trade matrix is the Phase-6 multilateral work, but the shape is right).
   const run = useGameStore((s) => s.run);
   const { id: viewedId, name: viewedName, isHome } = useViewedNation();
   if (!run) return null;
@@ -321,7 +323,7 @@ function FxIndexChart({ axis }: { axis: TimeSeriesAxisProps }) {
         for (const n of all) {
           if (n.id === viewedId) continue;
           wSum += n.weight;
-          weighted += n.weight * (n.fxVsHome / viewedFx);
+          weighted += n.weight * (viewedFx / n.fxVsHome);
         }
         return [s.week, wSum > 0 ? weighted / wSum : 1] as const;
       });

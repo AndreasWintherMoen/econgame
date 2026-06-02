@@ -185,10 +185,12 @@ export interface CountryEconomy {
   fxAnchor: number;
   /** Latent AR(1) bilateral-FX shock. */
   fxShock: number;
-  /** Trade-weighted FX index for this nation (1.0 = baseline; >1 = stronger).
-   * For home this is the meaningful FX reading (woven from peers' fxVsHome via
-   * the trade weights + any intervention); for a peer it currently tracks its
-   * fxVsHome (a home-centric proxy until multilateral trade lands in Phase 6). */
+  /** Trade-weighted FX index — the nation's OWN effective exchange rate, oriented
+   * so **>1 = stronger than baseline** (1.0). For home it's the trade-weighted
+   * average of home-vs-peer rates (the inverse of the peer basket) folded with any
+   * intervention; for a peer it currently tracks its fxVsHome (a home-centric proxy
+   * until multilateral trade lands in Phase 6). Higher ⇒ stronger currency ⇒ drags
+   * net exports. */
   fxIndex: number;
   /** Sticky FX-intervention stance: signed flow (units/quarter) applied to the FX
    * market each quarter until the player changes it. >0 = sell home / buy foreign

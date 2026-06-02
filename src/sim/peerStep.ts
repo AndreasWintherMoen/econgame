@@ -16,11 +16,12 @@ export interface FxContext {
   homeInflationExpected: number;
 }
 
-/** Evolve a peer's bilateral exchange rate vs home for one week: a UIP carry
- * drift toward the real-rate differential, a long-run PPP pull back toward fair
- * value, and an AR(1) shock — plus any event FX multiplier. Lifted verbatim from
- * the old stepPeer so the FX dynamics are unchanged; only the economy around it
- * is now a full `stepCountry`. The rate is clamped to [0.2, 5.0] vs home. */
+/** Evolve a peer's bilateral exchange rate vs home for one week: a carry /
+ * capital-flow drift (the currency with the HIGHER real rate attracts inflows and
+ * appreciates — so a rate hike strengthens that nation's currency, the standard
+ * exchange-rate channel of monetary policy), a long-run PPP pull back toward fair
+ * value, and an AR(1) shock — plus any event FX multiplier. The rate is clamped to
+ * [0.2, 5.0] vs home. */
 export function stepFx(
   prevEco: CountryEconomy,
   newPolicyRate: number,
@@ -38,8 +39,13 @@ export function stepFx(
   );
   const homeRealRate = home.homePolicyRate - home.homeInflationExpected;
   const peerRealRate = newPolicyRate - newInflationExpected;
-  const realRateDiff = homeRealRate - peerRealRate;
-  const uipPull = profile.fxUipStrength * realRateDiff * DT;
+  // Carry/capital-flow drift: the currency with the HIGHER real rate appreciates.
+  // For the peer's bilateral rate (fxVsHome, >1 = peer stronger) that means a
+  // POSITIVE pull when the peer out-yields home — so this peer hiking strengthens
+  // its currency, and home hiking (home out-yielding) weakens the peer i.e.
+  // strengthens home. (Was inverted, which made rate hikes perversely depreciate.)
+  const carryDiff = peerRealRate - homeRealRate;
+  const uipPull = profile.fxUipStrength * carryDiff * DT;
   // PPP anchor: pull the rate fractionally back toward its fair value. Without
   // this, a persistent real-rate gap makes uipPull bleed the rate to the clamp;
   // with it, carry and reversion balance at a bounded deviation from PPP.
@@ -68,7 +74,14 @@ export interface HomeTradeContribution {
 /** Aggregate trade contribution to home's output gap given the *new* peer states
  * and home's FX intervention. Trade-elasticity coefficients in `config` are
  * per-quarter and are scaled to per-week via `DT`. Reads each peer's `fxVsHome`,
- * `outputGap`, and trade weight (`profile.gdpShareVsHome × profile.openness`). */
+ * `outputGap`, and trade weight (`profile.gdpShareVsHome × profile.openness`).
+ *
+ * `fxIndex` is home's OWN effective exchange rate, oriented so **higher = home
+ * stronger** (1.0 = baseline). Home's strength against a peer is `1/fxVsHome`
+ * (`fxVsHome` is peer-vs-home: >1 = peer stronger), so we average the inverses.
+ * This orientation makes the index, its chart label, the FX-intervention multiplier
+ * (selling home → index down = home weaker), and the net-exports sign below all
+ * agree — a stronger home currency now correctly DRAGS net exports. */
 export function computeHomeTrade(
   peers: readonly CountryEconomy[],
   prevFxIndex: number,
@@ -80,7 +93,7 @@ export function computeHomeTrade(
   for (const p of peers) {
     const w = p.profile.gdpShareVsHome * p.profile.openness;
     wSum += w;
-    weighted += w * p.fxVsHome;
+    weighted += w * (1 / p.fxVsHome); // home-vs-peer; higher = home stronger
   }
   const tradeWeightedFx = wSum > 0 ? weighted / wSum : 1.0;
   const fxIndex = tradeWeightedFx * (1 - fxInterventionEffect);
