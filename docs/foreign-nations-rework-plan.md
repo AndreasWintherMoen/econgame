@@ -1,6 +1,5 @@
 # Foreign-nations rework — full parity + nation POV
 
-**Status:** planning (no code yet). Author pass: 2026-06-01.
 **Decision locked:** full parity — every foreign peer becomes a *complete* home-equivalent
 economy, driven by an AI that sets the same 7 policy levers the player does; and the UI
 gains a **nation POV** mode (navigate into any country, see the whole app from its point of
@@ -8,6 +7,35 @@ view, read-only).
 
 This doc is the living roadmap. It supersedes the thin-stub peer model described in
 `docs/ARCHITECTURE.md` → "What's a stub" / "Known weak spots" (foreign nations).
+
+---
+
+## ⮕ CURRENT STATUS (updated 2026-06-02) — read this first
+
+**DONE:** Phases 0–5 (full peer economies + nation-POV UI). **Phase 6 Thread A** (per-archetype
+governor *personalities* + procedural governors) and **Thread B** (FX-intervention + reserve-ratio
+CB rules). Plus a round of **FX correctness fixes** (index orientation, the rate→FX carry sign, the
+extreme-intervention negative-index guard) — all committed, 169 tests green.
+
+**REMAINING work, in the agreed implementation ORDER (decided 2026-06-02 — sequenced to minimise
+rework):**
+
+1. **Commodity-cycle channel** ← **DO THIS NEXT.** Self-contained, no prerequisites; a good warm-up
+   that makes the petrostate/commodity nations visibly ride a continuous oil/commodity cycle. **Plan
+   first, then build** (it's a real feature, not a tweak — sketch the approach for Andreas's sign-off).
+2. **Multilateral-FX / trade rework** — the structural foundation: de-home-centrics FX/trade, lets a
+   peer's FX feed its OWN output, and folds in the home-intervention bilateral-routing + currency-war
+   spillover captured in the Phase-6 notes below. Design-heavy → plan-first.
+3. **Events-system overhaul** — MUST come after #2 (its cross-nation event *spillover* should ride the
+   multilateral trade/FX coupling, else rework). Plan in `docs/events-overhaul-plan.md` (symmetric
+   per-nation events; the phase-in/out envelopes in `docs/event-envelopes-plan.md`; chained boom→bust).
+4. **Nation-picker** (+ batch the small polish here) — the CAPSTONE: do it LAST so "play as any
+   archetype" inherits all the above for free with minimal rework. Small polish backlog: cap the
+   FX-intervention lever; the observe-a-peer UserInfo identity leak; the TopBar/output-gap true-state peeks.
+
+*Why this order:* events-after-multilateral and nation-picker-last are the firm constraints; commodity
+is independent so it leads as a low-risk warm-up. (Swapping 1↔2 is acceptable if we'd rather do the big
+foundation first.)
 
 ---
 
