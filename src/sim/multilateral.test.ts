@@ -143,6 +143,42 @@ describe("Phase 2 — peer FX feeds its own output (computeNationTrade)", () => 
   });
 });
 
+describe("multilateral coupling is peer-order-independent", () => {
+  // The byte-identity tests in step.test.ts prove HOME is independent of the peer
+  // set; this proves the N×N coupling itself is order-independent — each PEER (by id)
+  // and the worldDemandGap are invariant when the peer array is reversed (sums +
+  // id-salted sub-streams). Tiny diffs are float sum-reorder noise only.
+  // Events OFF: peer event-HOST selection is order-dependent (a pre-existing
+  // events-system issue, out of scope for the multilateral-FX rework — flagged for
+  // the events overhaul). With events off, the only cross-nation couplings are the
+  // multilateral trade/FX + commodity-demand ones under test here.
+  const NO_EVENTS: SimConfig = { ...DEFAULT_CONFIG, eventTriggerMultiplier: 0 };
+  it("each peer by id + worldDemandGap are invariant under peer reversal", () => {
+    const stepWorld = (reverse: boolean): MacroState => {
+      const base = createCalmInitialState(NO_EVENTS, mulberry32(55));
+      let s: MacroState = reverse ? { ...base, peers: [...base.peers].reverse() } : base;
+      const rng = mulberry32(55 * 1_000_003);
+      for (let q = 0; q < 12; q++) {
+        for (let w = 0; w < WEEKS_PER_QUARTER; w++) {
+          s = step(s, decisions(0), rng, NO_EVENTS, NEUTRAL_MODIFIERS).state;
+        }
+      }
+      return s;
+    };
+    const normal = stepWorld(false);
+    const reversed = stepWorld(true);
+    expect(reversed.worldDemandGap).toBeCloseTo(normal.worldDemandGap, 9);
+    expect(reversed.outputGap).toBeCloseTo(normal.outputGap, 9); // home too
+    for (const p of normal.peers) {
+      const r = reversed.peers.find((q) => q.id === p.id)!;
+      expect(r.fxIndex).toBeCloseTo(p.fxIndex, 9);
+      expect(r.fxVsHome).toBeCloseTo(p.fxVsHome, 9);
+      expect(r.outputGap).toBeCloseTo(p.outputGap, 9);
+      expect(r.inflation).toBeCloseTo(p.inflation, 9);
+    }
+  });
+});
+
 describe("Phase 6 — world-demand → commodity coupling", () => {
   // Commodity noise off, the demand coupling ON (DEFAULT gain), so commodityShock
   // moves only via the world-demand term.

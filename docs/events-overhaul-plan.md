@@ -58,7 +58,12 @@ Open questions to settle when this is picked up:
   RNG stream. Symmetric events probably want a per-nation roll (each nation can independently
   have a disaster). Watch determinism — the per-nation governor sub-stream pattern
   (`governors.ts` / `"gov:"+id` salt) is the model: roll each nation's events on its own
-  salted sub-stream so adding/removing nations doesn't shift others.
+  salted sub-stream so adding/removing nations doesn't shift others. **Confirmed during the
+  multilateral-FX rework:** the current peer event-HOST selection IS peer-order-dependent
+  (reversing the peer array changes which peer an event hits — see the order-independence test
+  in `multilateral.test.ts`, which has to switch events OFF to pass). The whole multilateral
+  trade/FX/commodity coupling is order-independent; events are the one thing that isn't yet.
+  Per-nation id-salted rolls fix this.
 - **Archetype-appropriate likelihoods.** A petrostate should see more commodity events, an EM
   more currency/sovereign crises, a financial hub more bank failures / bubble pops, a
   manufacturer more trade disputes. Probably a per-archetype weight table (cf.

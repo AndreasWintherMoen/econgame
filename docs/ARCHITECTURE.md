@@ -87,8 +87,8 @@ outside the deterministic core.)
    (`src/sim/events.ts`).
 4. **Background shocks** — demand and supply (i.i.d. Gaussian noise, no persistence),
    plus term-premium (slope), level, and commodity AR(1) processes. All weekly-scaled.
-5. **Peers** — each peer steps (`src/sim/peerStep.ts` → `stepPeer`); then trade/FX
-   contribution to the home output gap (`computeHomeTrade`).
+5. **Peers** — each peer steps through the shared `stepCountry` engine; every nation's own
+   trade/FX feeds its OWN output gap via `computeNationTrade` (multilateral, frozen prev-frame).
 6. **Effective real rate** — blends short and long real rates (the short leg nets out the
     near-term `inflationExpectedShort`, the long leg the long anchor), plus discount-spread,
    reserve, and financial-stress spreads; compared to neutral to get the real-rate gap,
@@ -199,16 +199,26 @@ appear in old design docs as a 9th tool but were **never implemented as a player
 "emergency"-flavored effects exist only inside the event system.
 
 **FX intervention** is a *standing* order (`fxFlowQuarterly`, units/quarter), sticky like the
-QE flow. Unlike QE — where the term-premium effect is driven by the balance-sheet *stock* —
-the FX effect is **flow-driven**: it nudges the trade-weighted index only while the order is
-active (`fxInterventionEffect = effectiveWeekly × fxInterventionElasticity × mult`, applied
-in `computeHomeTrade`). The `fxReserves` stock is the **ammunition constraint**, not the
-lever: selling home accumulates reserves without bound (home currency is printed); buying
-home spends them, throttled at 0. When a depreciation defense exhausts reserves the weekly
-intervention is clamped to what's on hand, so the prop evaporates and the index snaps back to
-fundamentals (currency-crisis dynamic). This is deliberately *not* a stock-driven QE clone:
-stock-driven FX pressure would leave you at maximum support exactly when you've run out of
-reserves — backwards. See `step.ts` §3c.
+QE flow. Each week the effect (`effectiveWeekly × fxInterventionElasticity × mult`) is **routed
+onto the bilateral cross-rates** (every peer's `fxVsHome` is multiplied by `exp(effect)`, clamped),
+so intervention moves the actual cross-rate lines and home's effective index falls out of them
+(multilateral-FX rework Phase 1). Because the routed rates are *stored*, the push **persists** and
+mean-reverts via PPP over the following years — and it is what foreign managed-float CBs lean
+against next tick (the currency-war channel). The `fxReserves` stock is the **ammunition
+constraint**, not the lever: selling home accumulates reserves without bound; buying home spends
+them, throttled at 0. When a depreciation defense exhausts reserves the weekly intervention is
+clamped to what's on hand, so the prop is no longer reinforced and the currency *slides back* over
+time (currency-crisis dynamic). The whole war loop is bounded (PPP + reserves + the [0.2,5.0]
+clamp). See `step.ts` §3c.
+
+**Trade / FX coupling (multilateral).** Every nation — home (the numeraire, `fxVsHome` = 1.0) and
+each peer alike — feeds its OWN output gap via `computeNationTrade(self, partners)`
+(`src/sim/peerStep.ts`): a demand leg (partners' output gaps pull this nation's exports) minus an
+FX leg (a strong own effective currency drags them), read from a **frozen prev-tick frame** of all
+nations (one-tick lag ⇒ no same-tick circularity; RNG-free; peer-order-independent). Cross-rates
+are derived ratios `fxVsHome_i / fxVsHome_j` (no FX-state re-representation). A GDP-weighted world
+output gap (`MacroState.worldDemandGap`) is computed once per tick and feeds the commodity price
+(global boom → prices up, slump → crash). The home-centric `computeHomeTrade` is gone.
 
 ---
 
