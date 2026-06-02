@@ -66,7 +66,11 @@ import type {
 // dead SectorState.employmentShare removed, dead aggregate config knobs dropped).
 // Saves are not migrated across schema versions — an incompatible save is
 // rejected and the app falls back to setup (see boot()).
-const SCHEMA_VERSION = 29;
+// Bumped to 30: foreign CB governors (Phase 6 foundation). Every CountryEconomy
+// snapshot gained `governors` (the foreign-nation succession list; home leaves it
+// empty), so the field rides inside each MacroState in `history` automatically —
+// no per-field serialization, just a version gate that rejects pre-30 saves.
+const SCHEMA_VERSION = 30;
 const KEY_PREFIX = "slot:";
 export const AUTOSAVE_ID = "autosave";
 

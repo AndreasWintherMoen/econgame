@@ -7,7 +7,7 @@ import { mulberry32 } from "./rng";
 import { paramsForSector } from "./sectors";
 import { step } from "./step";
 import { WEEKS_PER_QUARTER } from "./time";
-import type { Decisions, MacroState } from "./types";
+import type { CountryEconomy, Decisions, MacroState } from "./types";
 
 const noShockConfig = {
   ...DEFAULT_CONFIG,
@@ -197,6 +197,41 @@ describe("step (closed-economy macro core)", () => {
     expect(homeCore(runHome((p) => [...p].reverse()))).toEqual(homeCore(normal));
     expect(homeCore(runHome((p) => p.slice(0, 2)))).toEqual(homeCore(normal));
     expect(homeCore(runHome(() => []))).toEqual(homeCore(normal));
+  });
+
+  it("a peer's governor rotation does not perturb its economy (RNG isolation)", () => {
+    // Governor draws come from a sub-stream salted distinctly from the economic
+    // stream, so whether (and how often) a peer's governor rotates must leave its
+    // economy byte-identical. Run two worlds that differ ONLY in term length: one
+    // where governors rotate (terms end at quarter 20) and one where they never do.
+    const runWorld = (termLengthQuarters: number): MacroState => {
+      const cfg: SimConfig = { ...DEFAULT_CONFIG, termLengthQuarters };
+      let s = createCalmInitialState(cfg, mulberry32(777));
+      const rng = mulberry32(777 * 1_000_003);
+      for (let i = 0; i < 30 * WEEKS_PER_QUARTER; i++) {
+        s = step(s, decisions(), rng, cfg).state;
+      }
+      return s;
+    };
+    const rotating = runWorld(20);
+    const frozen = runWorld(100_000);
+    const econ = (p: CountryEconomy) => {
+      const { governors: _g, ...rest } = p;
+      return rest;
+    };
+    // Every peer's economy is identical despite the differing governor churn.
+    expect(rotating.peers.map(econ)).toEqual(frozen.peers.map(econ));
+    // Sanity: governors DID rotate in one world and NOT in the other.
+    expect(
+      rotating.peers.some(
+        (p) => p.governors.length > 1 || p.governors[0]!.termsServed > 1,
+      ),
+    ).toBe(true);
+    expect(
+      frozen.peers.every(
+        (p) => p.governors.length === 1 && p.governors[0]!.termsServed === 1,
+      ),
+    ).toBe(true);
   });
 
   it("unemployment moves inversely with output gap (Okun)", () => {

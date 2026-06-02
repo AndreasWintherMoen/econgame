@@ -362,6 +362,35 @@ tab keeps "vs home" framing (peer-relative multilateral view is Phase 6). Origin
   back returns home; home play unaffected; setup screen no longer asks for a country name.
 
 ### Phase 6 — Calibration, personalities, polish
+
+> **Thread A — "personalities + governors" FOUNDATION: DONE 2026-06-02** (per the user's
+> "foundation solo, then tune together" call). Built the *mechanism* on neutral defaults so it's
+> behaviour-preserving (economic trajectories proven **bit-identical** to pre-governor — governor
+> RNG is fully isolated; 157 tests green, typecheck clean, live POV smoke-tested with 0 console
+> errors). What shipped:
+> - **`src/sim/governors.ts`** — `GovernorPersonality` (axes: hawkishness / gradualism /
+>   macropruActivism / qeBoldness, each 0 = neutral), `applyGovernorPersonality(base, p)` (neutral →
+>   identity; modest sensitivities per the conservative-tuning rule), `archetypeBaseParams(id)`
+>   (returns DEFAULT_CB_PARAMS for ALL archetypes today — the one place tuning differentiates),
+>   `effectiveCbParams(eco)`, `currentGovernor`, `generateGovernor`, `rotatePeerGovernors`
+>   (reappoint/replace at term end, reusing chairmen.ts `rollReappointment` on current-state proxies).
+> - **`CountryEconomy.governors: GovernorRecord[]`** (types.ts) — explicit stored succession list,
+>   last = current (the user waived the storage concern, so no diff-reconstruction). Home leaves it
+>   empty (player-chaired via `RunState.chairmen`); peers carry it. SCHEMA 29→30.
+> - **stepPeerNation** derives `effectiveCbParams(prevPeer)` for the CB decision and rotates the
+>   governor on quarter boundaries via a DEDICATED `"gov:"+id` RNG sub-stream (isolated from the
+>   economic sub-stream → economics bit-identical; locked by a "rotating vs never-rotating peer is
+>   economically identical" test). Initial governors seeded in nations.ts from `rng.getState()`
+>   (read, not advanced) so world-gen draws are unshifted.
+> - **POV UI**: Chairman tab un-hidden for a foreign POV (App.tsx), `ChairmanTab` branches
+>   home(chairmen) vs foreign(eco.governors + personality chips + reused `computeChairmanStats`),
+>   `EventsTab` reconstructs governor-appointment/reappointment milestones into the peer feed.
+>
+> **Remaining Phase 6 (still TODO, the genuinely subjective + other threads):** the per-archetype
+> `CentralBankParams` base values + per-archetype/per-governor personality *values* (collaborative —
+> all "Orthodox"/neutral today); the FX-intervention + reserve-ratio reaction RULES (below); the
+> commodity-cycle channel; multilateral/peer-relative trade+FX; the nation-picker.
+
 - Per-archetype **policy personalities** (hawkish/dovish, interventionist, macropru-active,
   inflation-tolerant) + structural calibration so nations feel distinct and realistic. Because
   home is now just an archetype nation, this calibration is what makes *every* nation — home

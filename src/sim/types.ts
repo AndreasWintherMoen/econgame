@@ -88,6 +88,45 @@ export interface NationProfile {
   fxUipStrength: number;
 }
 
+/** A foreign central-bank governor's personality: a small set of behavioural
+ * leanings that perturb the shared `CentralBankParams` reaction function (see
+ * governors.ts `applyGovernorPersonality`). Each axis is centred on 0 = neutral
+ * (no effect); positive/negative shift the brain in the named direction. The
+ * Phase-6 FOUNDATION leaves every governor neutral (all axes 0/undefined), so the
+ * reaction function is unchanged; the collaborative tuning pass assigns per-
+ * archetype/per-governor values. Kept as optional fields so the foundation can
+ * carry it everywhere while the tuning later fills the dials. */
+export interface GovernorPersonality {
+  /** + → tougher on inflation, more tolerant of slack (taylorInflationCoef↑, taylorOutputCoef↓). */
+  hawkishness?: number;
+  /** + → smoother, more gradual moves (taylorSmoothing↑, per-quarter cap↓). */
+  gradualism?: number;
+  /** + → leans harder on the financial cycle (LTV/capital macroprudential gains↑). */
+  macropruActivism?: number;
+  /** + → bigger balance-sheet response at the zero lower bound (QE gain/cap↑). */
+  qeBoldness?: number;
+}
+
+/** A foreign nation's central-bank governor record. Mirrors the player-side
+ * `ChairmanRecord` (chairmen.ts) so the POV Chairman tab can render it with the
+ * same machinery, but carries a `personality` (the CB-reaction perturbation)
+ * instead of player chair `traits` (which modify the home economy's physics). The
+ * full succession list rides on the economy (`CountryEconomy.governors`, last =
+ * current), so the nation's history of governors is explicit and self-describing
+ * in every snapshot — no reconstruction needed. Home uses `RunState.chairmen`
+ * instead and leaves `governors` empty. */
+export interface GovernorRecord {
+  name: string;
+  /** Week (inclusive) this governor took office. */
+  startWeek: number;
+  /** Week this governor was replaced; null = current. */
+  endWeek: number | null;
+  /** Completed terms (initial appointment counts as 1). */
+  termsServed: number;
+  /** Behavioural personality (CentralBankParams perturbation). */
+  personality: GovernorPersonality;
+}
+
 /** One country's COMPLETE economy — every field that exists per-nation. Home sits
  * at the top level of `MacroState`; each foreign peer is one of these too (the
  * foreign-nations rework Phase 2 promoted them from a mean-field stub). The five
@@ -173,6 +212,14 @@ export interface CountryEconomy {
    * when telegraphed via an active forward guidance) and on weighted
    * sector/household stress. Feeds back into effectiveRealRate as a credit spread. */
   financialStress: number;
+  /** Central-bank governor succession (foreign nations only; last = current chair).
+   * The CB brain reads the current governor's personality to set policy, and the
+   * POV Chairman tab renders the list. Home leaves this empty — the player IS the
+   * chair, tracked in `RunState.chairmen`. Rotated inside the pure sim on quarter
+   * boundaries (governors.ts), on a per-nation RNG sub-stream isolated from the
+   * economy's draws, so adding/rotating a governor never perturbs the economic
+   * trajectory. */
+  governors: readonly GovernorRecord[];
 }
 
 /** The full world state: home's economy at the top level (one `CountryEconomy`),

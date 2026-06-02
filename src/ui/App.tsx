@@ -129,11 +129,12 @@ export function App() {
   const setViewedCountry = useGameStore((s) => s.setViewedCountry);
   const homeName = useGameStore((s) => s.run?.history.at(-1)?.name ?? "home");
   const visibleTabs = observing
-    ? TABS.filter((t) => t.id !== "policy" && t.id !== "chairman")
+    ? TABS.filter((t) => t.id !== "policy")
     : TABS;
-  // Policy/Chairman are home-only; fall back to Economy if we're on one while observing.
-  const activeTab: TabId =
-    observing && (tab === "policy" || tab === "chairman") ? "dashboard" : tab;
+  // Policy is home-only (the player's levers); fall back to Economy if we're on it
+  // while observing. The Chairman tab stays visible — it shows the viewed nation's
+  // own CB governor.
+  const activeTab: TabId = observing && tab === "policy" ? "dashboard" : tab;
 
   // Intercept Next Quarter while the rate path is unresolved: send the player to the
   // Policy tab and flash the Rate Path instead of advancing.

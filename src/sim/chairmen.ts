@@ -40,9 +40,11 @@ export interface ChairmanStats {
 }
 
 /** Performance stats from the chair's tenure window. Looks back through
- * run.history slices belonging to this chair. */
+ * run.history slices belonging to this chair. Takes only the tenure window
+ * (`startWeek`/`endWeek`), so it works for both a player `ChairmanRecord` and a
+ * foreign `GovernorRecord` (the POV Chairman tab reuses it). */
 export function computeChairmanStats(
-  chairman: ChairmanRecord,
+  chairman: { startWeek: number; endWeek: number | null },
   history: readonly MacroState[],
   asOfWeek: number,
 ): ChairmanStats {

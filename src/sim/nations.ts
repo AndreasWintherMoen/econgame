@@ -8,6 +8,7 @@
 // centralBankPolicy with DEFAULT_CB_PARAMS until Phase 6 differentiates them.
 
 import { COUNTRY_ARCHETYPES } from "./archetypes";
+import { generateChairName } from "./chairmen";
 import type { SimConfig } from "./config";
 import {
   DEFAULT_TIER_PARAMS,
@@ -16,12 +17,13 @@ import {
 } from "./households";
 import { computeMarkets } from "./markets";
 import { sampleNormal } from "./normal";
-import type { RNG } from "./rng";
+import { hashStringToU32, subStream, type RNG } from "./rng";
 import { type SectorParams } from "./sectors";
 import { WEEKS_PER_QUARTER } from "./time";
 import { combineModifiers, type ChairTraitInstance } from "./traits";
 import type {
   CountryEconomy,
+  GovernorRecord,
   MacroState,
   NationProfile,
   SectorState,
@@ -234,6 +236,27 @@ export function generateCountryEconomy(
     incomeShare: t.incomeShare,
   }));
 
+  // Initial CB governor (foreign nations only — home's chair is the player,
+  // tracked in RunState.chairmen, so home leaves `governors` empty). Seed the
+  // governor's name from a sub-stream derived from the world-gen RNG's CURRENT
+  // state WITHOUT advancing it (getState, not next), salted per nation: this keeps
+  // the economic stepping stream byte-identical to pre-governor while still giving
+  // each nation/run its own distinct founding governor. Personality is neutral in
+  // the foundation; the tuning pass will sample it per archetype.
+  const governors: readonly GovernorRecord[] = spec.isPlayer
+    ? []
+    : [
+        {
+          name: generateChairName(
+            subStream(rng.getState(), hashStringToU32("gov:" + spec.id)),
+          ),
+          startWeek: 0,
+          endWeek: null,
+          termsServed: 1,
+          personality: {},
+        },
+      ];
+
   const economy: CountryEconomy = {
     id: spec.id,
     name: spec.name,
@@ -272,6 +295,7 @@ export function generateCountryEconomy(
     tiers,
     equityEMA: config.initialEquityIndex,
     financialStress: 0,
+    governors,
   };
 
   // Price the initial yield curve with this nation's own neutral rate.

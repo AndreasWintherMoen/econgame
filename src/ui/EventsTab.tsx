@@ -87,11 +87,41 @@ function releaseEvents(releases: readonly PublishedStats[]): QuarterEvent[] {
   });
 }
 
+/** Reconstruct a foreign nation's governor milestones by diffing its CB governor
+ * across snapshots (same trick as the decision log). The current governor is the
+ * last entry in each snapshot's `governors` list; when its tenure-start changes a
+ * new governor was sworn in, when its term count rises the sitting one was
+ * reappointed. The founding governor (startWeek 0) predates the history, so it
+ * emits no swearing-in — matching home, whose first chair isn't an event either. */
+function deriveGovernorEvents(history: readonly MacroState[]): QuarterEvent[] {
+  const out: QuarterEvent[] = [];
+  for (let i = 1; i < history.length; i++) {
+    const prevGovs = history[i - 1]!.governors;
+    const curGovs = history[i]!.governors;
+    const prevGov = prevGovs[prevGovs.length - 1];
+    const curGov = curGovs[curGovs.length - 1];
+    if (!curGov) continue;
+    if (!prevGov || curGov.startWeek !== prevGov.startWeek) {
+      out.push({
+        week: curGov.startWeek,
+        kind: "milestone",
+        text: `${curGov.name} sworn in as central-bank governor`,
+      });
+    } else if (curGov.termsServed > prevGov.termsServed) {
+      out.push({
+        week: history[i]!.week,
+        kind: "milestone",
+        text: `${curGov.name} reappointed for term ${curGov.termsServed}`,
+      });
+    }
+  }
+  return out;
+}
+
 /** The event feed for the viewed nation. Home: the real run's log. A foreign
- * nation: its OWN decisions (reconstructed) + its OWN stat releases + the world
- * shocks it weathered — the same shape as home, just that nation's data. (It has
- * no chairman/governor milestones yet — that's the planned procedural-governor
- * feature.) */
+ * nation: its OWN decisions (reconstructed) + its OWN stat releases + its OWN
+ * governor milestones + the world shocks it weathered — the same shape as home,
+ * just that nation's data. */
 function nationFeed(
   run: RunState,
   viewedRun: RunState,
@@ -101,6 +131,7 @@ function nationFeed(
   const feed = [
     ...deriveDecisionEvents(viewedRun.history),
     ...releaseEvents(viewedRun.releases),
+    ...deriveGovernorEvents(viewedRun.history),
     ...run.events.filter(isWorldShock),
   ];
   // Stable chronological order (the view reverses for most-recent-first).
@@ -150,9 +181,8 @@ export function EventsTab() {
             lineHeight: 1.5,
           }}
         >
-          {name}’s own central-bank decisions and stat releases, plus the world
-          shocks it weathered. (No chairman history yet — a procedural foreign
-          governor is a planned addition.)
+          {name}’s own central-bank decisions, governor changes, and stat
+          releases, plus the world shocks it weathered.
         </div>
       )}
       {events.length === 0 ? (

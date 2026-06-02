@@ -8,7 +8,12 @@ import {
   rollEvent,
   templateById,
 } from "./events";
-import { DEFAULT_CB_PARAMS, centralBankPolicy } from "./founder";
+import { centralBankPolicy } from "./founder";
+import {
+  effectiveCbParams,
+  governorSubStream,
+  rotatePeerGovernors,
+} from "./governors";
 import { DEFAULT_TIER_PARAMS, stepTiers, tierGapContribution } from "./households";
 import { computeMarkets, longTermNominalRate } from "./markets";
 import { sectorParamsFor } from "./nations";
@@ -659,6 +664,7 @@ export function stepCountry(
     fxVsHome: prev.fxVsHome,
     fxAnchor: prev.fxAnchor,
     fxShock: prev.fxShock,
+    governors: prev.governors,
     week: newWeek,
     policyRate,
     discountRate,
@@ -753,6 +759,9 @@ export function stepCountry(
     tiers: newTiers,
     equityEMA,
     financialStress,
+    // Governor succession carries through unchanged here; the peer world loop
+    // (stepPeerNation) is what rotates it on quarter boundaries. Home's stays empty.
+    governors: prev.governors,
   };
 
   return { economy, events };
@@ -813,7 +822,7 @@ function stepPeerNation(
   // quarterly cadence). centralBankPolicy reads the peer's TRUE state in Phase 2;
   // Phase 3 switches it to the peer's own released stats.
   const decisions: Decisions = w.firstTickOfQuarter
-    ? centralBankPolicy(prevPeer, peerConfig, DEFAULT_CB_PARAMS)
+    ? centralBankPolicy(prevPeer, peerConfig, effectiveCbParams(prevPeer))
     : heldDecisions(prevPeer);
 
   // Peer idiosyncratic background shocks (its own demand/supply/term-premium) +
@@ -886,12 +895,27 @@ function stepPeerNation(
     peerRng,
     peerConfig,
   );
+
+  // CB governor succession: on a quarter boundary, roll the sitting governor's
+  // term-end (reappoint or replace) on a DEDICATED governor sub-stream — isolated
+  // from this peer's economic draws (peerRng), so a rotation never shifts the
+  // peer's economy. Judged on prevPeer's macro state (the term ends at this
+  // boundary). Between boundaries the list carries through unchanged.
+  const governors = w.firstTickOfQuarter
+    ? rotatePeerGovernors(
+        prevPeer,
+        w.newWeek,
+        governorSubStream(w.tickEntropy, prevPeer.id),
+        peerConfig,
+      )
+    : prevPeer.governors;
   return {
     ...economy,
     fxVsHome: fx.fxVsHome,
     fxShock: fx.fxShock,
     fxAnchor: prevPeer.fxAnchor,
     fxIndex: fx.fxVsHome,
+    governors,
   };
 }
 
