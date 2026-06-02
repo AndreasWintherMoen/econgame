@@ -79,57 +79,6 @@ export function stepFx(
   return { fxVsHome, fxShock };
 }
 
-export interface HomeTradeContribution {
-  /** Trade-weighted FX index for home (1 = baseline). */
-  fxIndex: number;
-  /** Net-export contribution to home output gap this tick. */
-  netExportsContribution: number;
-}
-
-/** Aggregate trade contribution to home's output gap given the *new* peer states
- * and home's FX intervention. Trade-elasticity coefficients in `config` are
- * per-quarter and are scaled to per-week via `DT`. Reads each peer's `fxVsHome`,
- * `outputGap`, and trade weight (`profile.gdpShareVsHome × profile.openness`).
- *
- * `fxIndex` is home's OWN effective exchange rate, oriented so **higher = home
- * stronger** (1.0 = baseline). Home's strength against a peer is `1/fxVsHome`
- * (`fxVsHome` is peer-vs-home: >1 = peer stronger), so we average the inverses.
- * This orientation makes the index, its chart label, the FX-intervention multiplier
- * (selling home → index down = home weaker), and the net-exports sign below all
- * agree — a stronger home currency now correctly DRAGS net exports. */
-export function computeHomeTrade(
-  peers: readonly CountryEconomy[],
-  prevFxIndex: number,
-  fxInterventionEffect: number,
-  config: SimConfig,
-): HomeTradeContribution {
-  let wSum = 0;
-  let weighted = 0;
-  for (const p of peers) {
-    const w = p.profile.gdpShareVsHome * p.profile.openness;
-    wSum += w;
-    weighted += w * (1 / p.fxVsHome); // home-vs-peer; higher = home stronger
-  }
-  const tradeWeightedFx = wSum > 0 ? weighted / wSum : 1.0;
-  // The intervention shifts the index multiplicatively. We use exp(−effect) rather
-  // than the linear (1 − effect): identical for normal interventions (exp(−x) ≈ 1−x
-  // for small x), but it SATURATES toward 0 for an extreme stance instead of going
-  // negative — an exchange-rate index can never be ≤ 0. (Selling home, effect > 0,
-  // pushes it down = home weaker; buying, effect < 0, pushes it up = home stronger.)
-  const fxIndex = Math.max(0.01, tradeWeightedFx * Math.exp(-fxInterventionEffect));
-
-  let netExportsContribution = 0;
-  for (const p of peers) {
-    const tradeWeight = p.profile.gdpShareVsHome * p.profile.openness;
-    netExportsContribution +=
-      config.tradePeerGapElasticity * DT * tradeWeight * p.outputGap;
-  }
-  netExportsContribution -= config.tradeFxElasticity * DT * (fxIndex - 1.0);
-
-  void prevFxIndex;
-  return { fxIndex, netExportsContribution };
-}
-
 export interface NationTradeContribution {
   /** This nation's OWN trade-weighted effective FX index (>1 = this nation stronger
    * than its partners ⇒ DRAGS its net exports; 1 = neutral). Same orientation as
@@ -148,8 +97,9 @@ export interface NationTradeContribution {
  * (how big the partner is × how open THIS nation is), so a more-open nation feels
  * trade more. `effIndex` is the trade-weighted average of this nation's cross-rate
  * against each partner (`self.fxVsHome / partner.fxVsHome`; >1 = self stronger).
- * Elasticities are per-quarter, scaled to per-week via DT. Used for the foreign
- * peers (home keeps computeHomeTrade's legacy weights until the Phase-4 migration). */
+ * Elasticities are per-quarter, scaled to per-week via DT. Used for EVERY nation —
+ * home (numeraire, fxVsHome = 1.0, partners = the peers) and each peer alike, so the
+ * trade/FX coupling is fully symmetric (no home-special path). */
 export function computeNationTrade(
   self: CountryEconomy,
   partners: readonly CountryEconomy[],

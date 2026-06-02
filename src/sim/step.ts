@@ -18,7 +18,7 @@ import { DEFAULT_TIER_PARAMS, stepTiers, tierGapContribution } from "./household
 import { computeMarkets, longTermNominalRate } from "./markets";
 import { sectorParamsFor } from "./nations";
 import { sampleNormal } from "./normal";
-import { computeHomeTrade, computeNationTrade, stepFx } from "./peerStep";
+import { computeNationTrade, stepFx } from "./peerStep";
 import {
   hashStringToU32,
   nextU32,
@@ -1213,8 +1213,14 @@ export function step(
           // doesn't retroactively change — it flows into next tick's frame instead.
           return { ...p, fxVsHome: routedFx };
         });
-  const trade = computeHomeTrade(routedPeers, prev.fxIndex, 0, config);
-  const fxIndex = trade.fxIndex * evHome.homeFxIndexMultiplier;
+  // Home's trade contribution now uses the SAME symmetric engine as the peers
+  // (Phase 4 — de-home-centred; home is no longer special). Home is the numeraire
+  // (self.fxVsHome = 1.0), and its partners are THIS tick's routed peers — home
+  // steps last, so reading their resolved state is not circular (exactly the peers
+  // computeHomeTrade read before). effIndex >1 = home stronger ⇒ drags net exports,
+  // the same orientation home always had.
+  const trade = computeNationTrade(prev, routedPeers, config);
+  const fxIndex = trade.effIndex * evHome.homeFxIndexMultiplier;
 
   // Step home's economy through the shared country engine with the resolved
   // world context. It draws its sector + market RNG from home's stream — the same
