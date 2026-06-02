@@ -129,3 +129,44 @@ export function computeHomeTrade(
   void prevFxIndex;
   return { fxIndex, netExportsContribution };
 }
+
+export interface NationTradeContribution {
+  /** This nation's OWN trade-weighted effective FX index (>1 = this nation stronger
+   * than its partners ⇒ DRAGS its net exports; 1 = neutral). Same orientation as
+   * home's fxIndex from computeHomeTrade. */
+  effIndex: number;
+  /** Net-export contribution to THIS nation's output gap this tick. */
+  netExportsContribution: number;
+}
+
+/** Generalized, symmetric version of computeHomeTrade: the trade contribution to
+ * ANY nation's own output gap, read from a FROZEN prev-tick frame of its trading
+ * partners (one-tick lag ⇒ no same-tick circularity in the N×N web). Mirrors
+ * computeHomeTrade — a demand leg (partners' output gaps pull this nation's exports,
+ * raw-summed over trade weights) minus an FX leg (a strong own currency drags
+ * exports) — but with gravity-lite weights `w = partner.gdpShareVsHome × self.openness`
+ * (how big the partner is × how open THIS nation is), so a more-open nation feels
+ * trade more. `effIndex` is the trade-weighted average of this nation's cross-rate
+ * against each partner (`self.fxVsHome / partner.fxVsHome`; >1 = self stronger).
+ * Elasticities are per-quarter, scaled to per-week via DT. Used for the foreign
+ * peers (home keeps computeHomeTrade's legacy weights until the Phase-4 migration). */
+export function computeNationTrade(
+  self: CountryEconomy,
+  partners: readonly CountryEconomy[],
+  config: SimConfig,
+): NationTradeContribution {
+  let wSum = 0;
+  let demandAcc = 0;
+  let fxWeighted = 0;
+  for (const p of partners) {
+    const w = p.profile.gdpShareVsHome * self.profile.openness;
+    wSum += w;
+    demandAcc += w * p.outputGap;
+    fxWeighted += w * (self.fxVsHome / p.fxVsHome); // self-vs-partner; >1 = self stronger
+  }
+  const effIndex = wSum > 0 ? fxWeighted / wSum : 1.0;
+  const netExportsContribution =
+    config.tradePeerGapElasticity * DT * demandAcc -
+    config.tradeFxElasticity * DT * (effIndex - 1.0);
+  return { effIndex, netExportsContribution };
+}

@@ -18,7 +18,7 @@ import { DEFAULT_TIER_PARAMS, stepTiers, tierGapContribution } from "./household
 import { computeMarkets, longTermNominalRate } from "./markets";
 import { sectorParamsFor } from "./nations";
 import { sampleNormal } from "./normal";
-import { computeHomeTrade, stepFx } from "./peerStep";
+import { computeHomeTrade, computeNationTrade, stepFx } from "./peerStep";
 import {
   hashStringToU32,
   nextU32,
@@ -834,9 +834,9 @@ interface PeerWorldContext {
 
 /** Step one foreign nation for a week: its central bank decides (quarterly,
  * holding its stance between), its economy advances through the SAME stepCountry
- * engine as home, and its bilateral exchange rate vs home evolves. Peers are
- * home-centric in Phase 2 (closed to trade-in from home; multilateral trade is a
- * Phase 6 item). Returns the peer's new CountryEconomy. */
+ * engine as home, its OWN trade/FX now feeds its output gap (multilateral rework
+ * Phase 2: each peer trades with home; peer↔peer turns on in Phase 3), and its
+ * bilateral exchange rate vs home evolves. Returns the peer's new CountryEconomy. */
 function stepPeerNation(
   prevPeer: CountryEconomy,
   prevWorld: MacroState,
@@ -894,6 +894,16 @@ function stepPeerNation(
     activeEvents: prevWorld.activeEvents,
   };
 
+  // Trade contribution to THIS peer's OWN output gap (Phase 2). Read from a FROZEN
+  // PREV-tick frame so there is no same-tick circularity in the cross-nation web:
+  // self = prevPeer's prev FX, partners carry their prev gaps + FX. Phase 2 trades
+  // each peer with HOME only (peer↔peer off-diagonals turn on in Phase 3); home is
+  // the numeraire (fxVsHome = 1.0), so this peer's effIndex reduces to its bilateral
+  // rate vs home for now. A strong own currency (effIndex > 1) DRAGS its net exports;
+  // a booming home pulls them. Gravity-lite weights (partner size × this peer's
+  // openness), existing trade elasticities × DT.
+  const peerTrade = computeNationTrade(prevPeer, [prevWorld], config);
+
   const ctx: CountryStepContext = {
     newWeek: w.newWeek,
     firstTickOfQuarter: w.firstTickOfQuarter,
@@ -905,8 +915,8 @@ function stepPeerNation(
     commodityShock: w.commodityShock,
     commodityCycle: w.commodityCycle,
     worldDemandGap: w.worldDemandGap,
-    netExportsContribution: 0, // home-centric: peers are closed in Phase 2
-    fxIndex: prevPeer.fxVsHome, // placeholder, replaced after FX evolves
+    netExportsContribution: peerTrade.netExportsContribution,
+    fxIndex: peerTrade.effIndex,
     fxReserves: prevPeer.fxReserves,
     fxFlowQuarterly: 0,
     activeEvents: w.activeEvents,
@@ -977,7 +987,11 @@ function stepPeerNation(
     fxVsHome: managedFxVsHome,
     fxShock: fx.fxShock,
     fxAnchor: prevPeer.fxAnchor,
-    fxIndex: managedFxVsHome,
+    // The peer's own trade-weighted effective FX index (Phase 2: from the frozen
+    // prev frame; >1 = this peer stronger than its partners). The home-loop routing
+    // leaves this untouched — it's a prev-frame quantity that flows into next tick's
+    // frame, not a this-tick value.
+    fxIndex: peerTrade.effIndex,
     fxReserves,
     fxFlowQuarterly: decisions.fxIntervention,
     governors,
@@ -1187,7 +1201,11 @@ export function step(
             0.2,
             Math.min(5.0, p.fxVsHome * Math.exp(fxInterventionEffect)),
           );
-          return { ...p, fxVsHome: routedFx, fxIndex: routedFx };
+          // Route only the bilateral rate; the peer's stored fxIndex is its own
+          // trade-weighted effective index from the frozen PREV frame (set in
+          // stepPeerNation), a one-tick-lagged quantity that this-tick routing
+          // doesn't retroactively change — it flows into next tick's frame instead.
+          return { ...p, fxVsHome: routedFx };
         });
   const trade = computeHomeTrade(routedPeers, prev.fxIndex, 0, config);
   const fxIndex = trade.fxIndex * evHome.homeFxIndexMultiplier;
