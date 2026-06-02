@@ -834,8 +834,8 @@ interface PeerWorldContext {
 
 /** Step one foreign nation for a week: its central bank decides (quarterly,
  * holding its stance between), its economy advances through the SAME stepCountry
- * engine as home, its OWN trade/FX now feeds its output gap (multilateral rework
- * Phase 2: each peer trades with home; peer↔peer turns on in Phase 3), and its
+ * engine as home, its OWN trade/FX feeds its output gap (multilateral rework: each
+ * peer trades with home AND every other peer — peer↔peer contagion), and its
  * bilateral exchange rate vs home evolves. Returns the peer's new CountryEconomy. */
 function stepPeerNation(
   prevPeer: CountryEconomy,
@@ -894,15 +894,21 @@ function stepPeerNation(
     activeEvents: prevWorld.activeEvents,
   };
 
-  // Trade contribution to THIS peer's OWN output gap (Phase 2). Read from a FROZEN
-  // PREV-tick frame so there is no same-tick circularity in the cross-nation web:
-  // self = prevPeer's prev FX, partners carry their prev gaps + FX. Phase 2 trades
-  // each peer with HOME only (peer↔peer off-diagonals turn on in Phase 3); home is
-  // the numeraire (fxVsHome = 1.0), so this peer's effIndex reduces to its bilateral
-  // rate vs home for now. A strong own currency (effIndex > 1) DRAGS its net exports;
-  // a booming home pulls them. Gravity-lite weights (partner size × this peer's
-  // openness), existing trade elasticities × DT.
-  const peerTrade = computeNationTrade(prevPeer, [prevWorld], config);
+  // Trade contribution to THIS peer's OWN output gap. Read from a FROZEN PREV-tick
+  // frame so there is no same-tick circularity in the cross-nation web: self =
+  // prevPeer's prev FX, partners carry their prev gaps + FX. Phase 3: each peer
+  // trades with home AND every OTHER peer (peer↔peer contagion), so a slump/boom in
+  // one nation ripples to its partners with a one-tick lag. A strong own currency
+  // (effIndex > 1) DRAGS its net exports; a booming partner pulls them. Gravity-lite
+  // weights (partner size × this peer's openness), existing trade elasticities × DT.
+  // Order-independent (sums); the loop gain around any trade cycle is a product of
+  // small elasticities ≪ 1, so contagion converges (raises common-mode recession
+  // correlation, it does not diverge).
+  const tradePartners: CountryEconomy[] = [
+    prevWorld,
+    ...prevWorld.peers.filter((q) => q.id !== prevPeer.id),
+  ];
+  const peerTrade = computeNationTrade(prevPeer, tradePartners, config);
 
   const ctx: CountryStepContext = {
     newWeek: w.newWeek,

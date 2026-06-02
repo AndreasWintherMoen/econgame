@@ -102,6 +102,22 @@ describe("Phase 2 — peer FX feeds its own output (computeNationTrade)", () => 
     expect(boom.netExportsContribution).toBeGreaterThan(flat.netExportsContribution);
   });
 
+  it("peer↔peer contagion (Phase 3): a booming FOREIGN partner (not home) pulls exports", () => {
+    const calm = computeNationTrade(
+      nation(1.0, 0, 0.4, 0.1),
+      [HOME(0), nation(1.0, 0, 0.5, 0.18)],
+      DEFAULT_CONFIG,
+    );
+    const partnerBoom = computeNationTrade(
+      nation(1.0, 0, 0.4, 0.1),
+      [HOME(0), nation(1.0, 0.05, 0.5, 0.18)], // the other peer booms
+      DEFAULT_CONFIG,
+    );
+    expect(partnerBoom.netExportsContribution).toBeGreaterThan(
+      calm.netExportsContribution,
+    );
+  });
+
   it("the channel is live: turning the trade elasticities off changes peer gaps", () => {
     const runCfg = (cfg: SimConfig): MacroState => {
       let s = createCalmInitialState(cfg, mulberry32(77));
