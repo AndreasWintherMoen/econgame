@@ -44,4 +44,14 @@ describe("home trade / FX-index orientation", () => {
     const selling = computeHomeTrade(peers, 1.0, 0.05, DEFAULT_CONFIG);
     expect(selling.fxIndex).toBeLessThan(noIntervention.fxIndex);
   });
+
+  it("an extreme intervention can't push the FX index negative", () => {
+    const world = createCalmInitialState(DEFAULT_CONFIG, mulberry32(9));
+    const peers = world.peers.map((p) => ({ ...p, outputGap: 0 }));
+    // A huge effect (the player slammed FX intervention to an absurd value): the
+    // index saturates toward 0 instead of flipping negative.
+    const slammed = computeHomeTrade(peers, 1.0, 8.0, DEFAULT_CONFIG);
+    expect(slammed.fxIndex).toBeGreaterThan(0);
+    expect(slammed.fxIndex).toBeLessThan(1); // still a (deep) depreciation
+  });
 });

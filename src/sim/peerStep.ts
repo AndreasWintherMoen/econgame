@@ -96,7 +96,12 @@ export function computeHomeTrade(
     weighted += w * (1 / p.fxVsHome); // home-vs-peer; higher = home stronger
   }
   const tradeWeightedFx = wSum > 0 ? weighted / wSum : 1.0;
-  const fxIndex = tradeWeightedFx * (1 - fxInterventionEffect);
+  // The intervention shifts the index multiplicatively. We use exp(−effect) rather
+  // than the linear (1 − effect): identical for normal interventions (exp(−x) ≈ 1−x
+  // for small x), but it SATURATES toward 0 for an extreme stance instead of going
+  // negative — an exchange-rate index can never be ≤ 0. (Selling home, effect > 0,
+  // pushes it down = home weaker; buying, effect < 0, pushes it up = home stronger.)
+  const fxIndex = Math.max(0.01, tradeWeightedFx * Math.exp(-fxInterventionEffect));
 
   let netExportsContribution = 0;
   for (const p of peers) {
