@@ -123,6 +123,10 @@ export interface CountryStepContext {
    * the total `commodityShock`); carried so the markets-input state is well-formed
    * and the world loop / UI can store and plot it. */
   commodityCycle: number;
+  /** World-demand proxy (GDP-weighted avg gap, prev snapshot). World-global; carried
+   * so the markets-input state is well-formed. Not consumed by the pipeline yet
+   * (Phase-0 scaffold of the multilateral rework). */
+  worldDemandGap: number;
   /** Net-export contribution to the output gap from the trade/FX coupling. */
   netExportsContribution: number;
   /** Trade-weighted FX index for this country (post-intervention, post-event). */
@@ -723,6 +727,7 @@ export function stepCountry(
     fxReserves: ctx.fxReserves,
     commodityShock: ctx.commodityShock,
     commodityCycle: ctx.commodityCycle,
+    worldDemandGap: ctx.worldDemandGap,
     tiers: newTiers,
     equityEMA: prev.equityEMA, // placeholder; updated from the new equity below
     activeEvents: ctx.activeEvents,
@@ -821,6 +826,8 @@ interface PeerWorldContext {
   commodityShock: number;
   commodityCycle: number;
   levelShock: number;
+  /** World-demand proxy (GDP-weighted avg gap, prev snapshot). World-global. */
+  worldDemandGap: number;
   activeEvents: readonly ActiveEvent[];
   tickEntropy: number;
 }
@@ -881,6 +888,7 @@ function stepPeerNation(
     week: prevWorld.week,
     commodityShock: prevWorld.commodityShock,
     commodityCycle: prevWorld.commodityCycle,
+    worldDemandGap: prevWorld.worldDemandGap,
     levelShock: prevWorld.levelShock,
     peers: prevWorld.peers,
     activeEvents: prevWorld.activeEvents,
@@ -896,6 +904,7 @@ function stepPeerNation(
     levelShock: w.levelShock,
     commodityShock: w.commodityShock,
     commodityCycle: w.commodityCycle,
+    worldDemandGap: w.worldDemandGap,
     netExportsContribution: 0, // home-centric: peers are closed in Phase 2
     fxIndex: prevPeer.fxVsHome, // placeholder, replaced after FX evolves
     fxReserves: prevPeer.fxReserves,
@@ -1089,6 +1098,20 @@ export function step(
   // 3b. Peer evolution. Each foreign nation is a full economy stepped by the same
   //     engine as home (Phase 2), on its OWN sub-stream (salted by id) so its
   //     randomness is independent of home, the other peers, and the nation count.
+  // World-demand proxy: GDP-weighted average output gap across ALL nations, from
+  // the PREV snapshot (one-tick lag → circularity-free). Weights are the frozen
+  // gdpShareVsHome (home = 1.0), so the average is independent of peer count/order.
+  // World-global; stored for telemetry + the events-overhaul commodity demand
+  // coupling (Issue 4). NOT yet consumed by the economic pipeline — this is the
+  // Phase-0 scaffold of the multilateral-FX/trade rework (provably behaviour-neutral).
+  let wdgWeight = prev.profile.gdpShareVsHome;
+  let wdgAcc = prev.profile.gdpShareVsHome * prev.outputGap;
+  for (const p of prev.peers) {
+    wdgWeight += p.profile.gdpShareVsHome;
+    wdgAcc += p.profile.gdpShareVsHome * p.outputGap;
+  }
+  const worldDemandGap = wdgWeight > 0 ? wdgAcc / wdgWeight : 0;
+
   const peerWorld: PeerWorldContext = {
     newWeek,
     firstTickOfQuarter,
@@ -1097,6 +1120,7 @@ export function step(
     commodityShock,
     commodityCycle,
     levelShock,
+    worldDemandGap,
     activeEvents,
     tickEntropy,
   };
@@ -1162,6 +1186,7 @@ export function step(
     levelShock,
     commodityShock,
     commodityCycle,
+    worldDemandGap,
     netExportsContribution: trade.netExportsContribution,
     fxIndex,
     fxReserves,
@@ -1186,6 +1211,7 @@ export function step(
     week: newWeek,
     commodityShock,
     commodityCycle,
+    worldDemandGap,
     levelShock,
     activeEvents,
     peers,

@@ -248,6 +248,14 @@ export interface MacroState extends CountryEconomy {
   /** AR(1) level shock — parallel shift of every tenor (money-market jitter).
    * World-global: a single money-market level shock shared across nations. */
   levelShock: number;
+  /** GDP-weighted average output gap across ALL nations (home + peers), computed
+   * each tick from the PREVIOUS snapshot (one-tick lag, so it's circularity-free).
+   * World-global. A shared world-demand aggregate: the multilateral-FX/trade rework
+   * computes it here (telemetry + the contagion-correlation health check), and the
+   * events-overhaul commodity demand-coupling (Issue 4) reads it so a global boom
+   * lifts commodity prices and a global slump crashes them. Weights are the frozen
+   * gdpShareVsHome (home = 1.0), so it is independent of peer count/order. */
+  worldDemandGap: number;
   /** The foreign nations — each a full economy (Phase 2), stepped by the same
    * engine as home. */
   peers: readonly CountryEconomy[];

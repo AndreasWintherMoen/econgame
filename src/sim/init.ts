@@ -20,6 +20,7 @@ export function createCalmInitialState(
     week: 0,
     commodityShock: 0,
     commodityCycle: 0,
+    worldDemandGap: 0,
     levelShock: 0,
     peers,
     activeEvents: [],

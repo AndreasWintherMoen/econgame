@@ -218,6 +218,7 @@ function publishPeerReleases(
     week: w,
     commodityShock: 0,
     commodityCycle: 0,
+    worldDemandGap: 0,
     levelShock: 0,
     peers: [],
     activeEvents: [],

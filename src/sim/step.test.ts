@@ -172,7 +172,7 @@ describe("step (closed-economy macro core)", () => {
     // they draw — the guarantee the foreign-nations rework relies on. With the
     // event channel and trade coupling switched off (the only other home↔peer
     // links), scrambling the peer set must leave home's economy byte-identical.
-    // (fxIndex/peers are the lone peer-derived fields, so they're excluded.)
+    // (fxIndex/peers/worldDemandGap are the peer-derived fields, so they're excluded.)
     const decoupled: SimConfig = {
       ...DEFAULT_CONFIG,
       eventTriggerMultiplier: 0,
@@ -191,7 +191,7 @@ describe("step (closed-economy macro core)", () => {
       return s;
     };
     const homeCore = (s: MacroState) => {
-      const { fxIndex: _f, peers: _p, ...rest } = s;
+      const { fxIndex: _f, peers: _p, worldDemandGap: _w, ...rest } = s;
       return rest;
     };
     const normal = runHome((p) => p);
@@ -205,8 +205,8 @@ describe("step (closed-economy macro core)", () => {
     // advances one draw per tick regardless of governor activity), so however much
     // the peers' governors churn — and however differently they then behave — home
     // is untouched. With the home↔peer channels (events/trade/FX) switched off, home
-    // must be byte-identical whether peers rotate or not. (fxIndex/peers are the
-    // lone peer-derived home fields, so they're excluded.)
+    // must be byte-identical whether peers rotate or not. (fxIndex/peers/
+    // worldDemandGap are the peer-derived home fields, so they're excluded.)
     const decoupled: SimConfig = {
       ...DEFAULT_CONFIG,
       eventTriggerMultiplier: 0,
@@ -223,7 +223,7 @@ describe("step (closed-economy macro core)", () => {
       return s;
     };
     const homeCore = (s: MacroState) => {
-      const { fxIndex: _f, peers: _p, ...rest } = s;
+      const { fxIndex: _f, peers: _p, worldDemandGap: _w, ...rest } = s;
       return rest;
     };
     const rotating = runWorld(20); // peers' governors rotate (terms end at q20)
