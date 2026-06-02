@@ -421,7 +421,7 @@ export function monthLabel(week: number, baseYear = 1990): string {
 /** Full month name ("November") of the period a release describes — i.e.
  * `releasedAtWeek - 1`, mirroring monthLabel's release convention. Used for the
  * monthly release event text. */
-function releaseMonthName(releasedAtWeek: number, baseYear = 1990): string {
+export function releaseMonthName(releasedAtWeek: number, baseYear = 1990): string {
   const { monthOfYear } = calendarMonth(releasedAtWeek - 1, baseYear);
   return MONTH_FULL[monthOfYear];
 }

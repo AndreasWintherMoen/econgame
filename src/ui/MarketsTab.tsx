@@ -4,6 +4,7 @@ import {
   useTimeSeriesAxis,
 } from "../charts/useTimeSeriesAxis";
 import { useViewedRun, useViewedNation } from "./useViewed";
+import { useGameStore } from "../state/store";
 import { DEFAULT_TIER_PARAMS, paramsForTier } from "../sim/households";
 import {
   LONG_TENOR_MONTHS,
@@ -252,44 +253,47 @@ export function MarketsTab() {
   );
 }
 
+/** All nations in a world snapshot as {id, name, fxVsHome, tradeWeight}. Home is
+ * the snapshot's own top-level economy (fxVsHome = 1, the numeraire); peers carry
+ * their own fxVsHome. Any cross-rate is a ratio of two fxVsHome values, so we can
+ * re-base FX onto ANY nation's currency, not just home. */
+function nationsOf(s: MacroState) {
+  const w = (eco: { profile: { gdpShareVsHome: number; openness: number } }) =>
+    eco.profile.gdpShareVsHome * eco.profile.openness;
+  return [
+    { id: s.id, name: s.name, fxVsHome: s.fxVsHome, weight: w(s) },
+    ...s.peers.map((p) => ({ id: p.id, name: p.name, fxVsHome: p.fxVsHome, weight: w(p) })),
+  ];
+}
+
 function FxVsHomeChart({ axis }: { axis: TimeSeriesAxisProps }) {
-  // Home-relative FX. In a foreign-nation POV the meaningful series is that
-  // nation's OWN rate vs home (a peer has just the one bilateral rate); from home
-  // we show every peer's rate vs home. Reads the viewed run so the peer view picks
-  // up that nation's fxVsHome history.
-  const run = useViewedRun();
-  const { isHome, name } = useViewedNation();
+  // FX of every OTHER nation against the viewed nation's currency. Viewing home
+  // this is the usual "peers vs home"; viewing a peer it re-bases — home and the
+  // other peers, each as a cross-rate (their fxVsHome ÷ the viewed nation's). The
+  // viewed nation sits at parity (the reference line). Reads the real run so home
+  // is in the set.
+  const run = useGameStore((s) => s.run);
+  const { id: viewedId, name: viewedName } = useViewedNation();
   if (!run) return null;
   const visible = visibleHistory(run.history, axis);
-  if (!isHome) {
-    const data = visible.map((s) => [s.week, s.fxVsHome] as const);
-    return (
-      <LineChart
-        title={`${name} — exchange rate vs home`}
-        yName="fx"
-        yFormatter={(v) => v.toFixed(3)}
-        series={[{ name: "vs home", data, color: "#7ee787" }]}
-        refLines={[{ value: 1, label: "parity" }]}
-        height={220}
-        yScale
-        {...axis}
-      />
-    );
+  const last = run.history[run.history.length - 1];
+  const others = last ? nationsOf(last).filter((n) => n.id !== viewedId) : [];
+  const series = others.map((n) => ({ name: n.name, data: [] as Array<readonly [number, number]> }));
+  for (const s of visible) {
+    const all = nationsOf(s);
+    const viewedFx = all.find((x) => x.id === viewedId)?.fxVsHome ?? 1;
+    others.forEach((n, idx) => {
+      const nFx = all.find((x) => x.id === n.id)?.fxVsHome ?? 1;
+      series[idx]!.data.push([s.week, nFx / viewedFx]);
+    });
   }
-  const peerNames = run.history[0]?.peers.map((p) => p.name) ?? [];
-  const series = peerNames.map((nm, i) => {
-    const data = visible.map(
-      (s) => [s.week, s.peers[i]?.fxVsHome ?? 1] as const,
-    );
-    return { name: nm, data };
-  });
   return (
     <LineChart
-      title="FX vs home (per peer)"
+      title={`FX vs ${viewedName}`}
       yName="fx"
       yFormatter={(v) => v.toFixed(3)}
       series={series}
-      refLines={[{ value: 1, label: "parity" }]}
+      refLines={[{ value: 1, label: `${viewedName} (parity)` }]}
       height={220}
       yScale
       {...axis}
@@ -298,45 +302,35 @@ function FxVsHomeChart({ axis }: { axis: TimeSeriesAxisProps }) {
 }
 
 function FxIndexChart({ axis }: { axis: TimeSeriesAxisProps }) {
-  // The trade-weighted FX index is a home-numeraire construct. A foreign nation's
-  // own multilateral index (vs all its trade partners, incl. peer-to-peer cross-
-  // rates) isn't modeled yet — that's the Phase-6 multilateral FX work — so in a
-  // foreign POV we explain that rather than show home's index mislabeled.
-  const run = useViewedRun();
-  const { isHome } = useViewedNation();
+  // Trade-weighted FX index from the viewed nation's seat. Home uses its stored
+  // index (which also folds in intervention + event effects). A peer's index is
+  // the trade-weighted average of every partner's currency against it — weighted
+  // by partner trade size (a reasonable proxy; the nation's own bilateral trade
+  // matrix is the Phase-6 multilateral work, but the shape is right).
+  const run = useGameStore((s) => s.run);
+  const { id: viewedId, name: viewedName, isHome } = useViewedNation();
   if (!run) return null;
-  if (!isHome) {
-    return (
-      <div
-        style={{
-          background: "var(--bg-panel)",
-          border: "1px solid var(--border)",
-          borderRadius: 6,
-          padding: 12,
-          fontSize: 12,
-          color: "var(--text-dim)",
-          lineHeight: 1.6,
-          display: "flex",
-          alignItems: "center",
-          minHeight: 220,
-        }}
-      >
-        A trade-weighted FX index is computed only from your home nation’s seat.
-        This nation’s own multilateral index — its currency against all of its
-        trade partners, with peer-to-peer cross-rates — is a planned feature
-        (multilateral trade/FX). For now its currency is tracked by its rate vs
-        home, shown at left.
-      </div>
-    );
-  }
   const visible = visibleHistory(run.history, axis);
-  const fxIndex = visible.map((s) => [s.week, s.fxIndex] as const);
+  const data = isHome
+    ? visible.map((s) => [s.week, s.fxIndex] as const)
+    : visible.map((s) => {
+        const all = nationsOf(s);
+        const viewedFx = all.find((x) => x.id === viewedId)?.fxVsHome ?? 1;
+        let wSum = 0;
+        let weighted = 0;
+        for (const n of all) {
+          if (n.id === viewedId) continue;
+          wSum += n.weight;
+          weighted += n.weight * (n.fxVsHome / viewedFx);
+        }
+        return [s.week, wSum > 0 ? weighted / wSum : 1] as const;
+      });
   return (
     <LineChart
-      title="Home FX index (trade-weighted)"
+      title={`${viewedName} FX index (trade-weighted)`}
       yName="index"
       yFormatter={(v) => v.toFixed(3)}
-      series={[{ name: "fx index", data: fxIndex, color: "#7ee787" }]}
+      series={[{ name: "fx index", data, color: "#7ee787" }]}
       refLines={[{ value: 1, label: "baseline" }]}
       height={220}
       yScale

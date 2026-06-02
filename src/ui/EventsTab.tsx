@@ -1,6 +1,17 @@
-import { quarterLabel, useGameStore } from "../state/store";
-import type { EventKind, QuarterEvent } from "../sim/types";
-import { useViewedNation } from "./useViewed";
+import { useMemo } from "react";
+import {
+  quarterLabel,
+  releaseMonthName,
+  useGameStore,
+} from "../state/store";
+import type {
+  EventKind,
+  MacroState,
+  PublishedStats,
+  QuarterEvent,
+  RunState,
+} from "../sim/types";
+import { useViewedNation, useViewedRun } from "./useViewed";
 
 const ROW: React.CSSProperties = {
   display: "grid",
@@ -18,20 +29,93 @@ const KIND_COLORS: Record<EventKind, string> = {
   milestone: "#7ee787",
 };
 
-/** In a foreign-nation POV the run's event log is HOME's (its policy decisions,
- * stat releases, and chairman transitions). Foreign nations don't keep their own
- * log yet, so we show only the genuinely WORLD-level events — the shocks that hit
- * every economy — and drop the home-specific noise. The "FX reserves exhausted"
- * shock is a home-only consequence of home's intervention, so it's excluded. */
-function isWorldEvent(ev: QuarterEvent): boolean {
+const fmtPct = (v: number, d = 2) => `${(v * 100).toFixed(d)}%`;
+const fmtBp = (delta: number) => {
+  const v = Math.round(delta * 10_000);
+  return `${v >= 0 ? "+" : ""}${v} bp`;
+};
+
+/** Whether a logged event is a genuinely WORLD-level shock (hits every economy)
+ * vs a home-specific one. The "FX reserves exhausted" shock is a home-only
+ * consequence of home's own intervention, so it's excluded from a peer's feed. */
+function isWorldShock(ev: QuarterEvent): boolean {
   return ev.kind === "shock" && !ev.text.toLowerCase().includes("reserves exhausted");
+}
+
+/** Reconstruct a nation's own decision log from its economy trajectory. The CB
+ * holds its stance within a quarter and re-decides on boundaries, so a decision
+ * field only changes between snapshots when the CB acted — diffing the history
+ * recovers the exact decision events (same text the engine emits for home),
+ * without needing to store a separate per-nation event stream. */
+function deriveDecisionEvents(
+  history: readonly MacroState[],
+): QuarterEvent[] {
+  const out: QuarterEvent[] = [];
+  for (let i = 1; i < history.length; i++) {
+    const prev = history[i - 1]!;
+    const cur = history[i]!;
+    const w = cur.week;
+    if (cur.policyRate !== prev.policyRate)
+      out.push({ week: w, kind: "decision", text: `${fmtBp(cur.policyRate - prev.policyRate)} policy rate → ${fmtPct(cur.policyRate)}` });
+    if (cur.discountRate !== prev.discountRate)
+      out.push({ week: w, kind: "decision", text: `${fmtBp(cur.discountRate - prev.discountRate)} discount rate → ${fmtPct(cur.discountRate)}` });
+    if (cur.reserveRatio !== prev.reserveRatio)
+      out.push({ week: w, kind: "decision", text: `Reserve ratio ${fmtPct(prev.reserveRatio, 1)} → ${fmtPct(cur.reserveRatio, 1)}` });
+    if (cur.qeFlowQuarterly !== prev.qeFlowQuarterly) {
+      const text =
+        cur.qeFlowQuarterly === 0
+          ? `Open-market ops halted (was ${prev.qeFlowQuarterly > 0 ? "QE" : "QT"} ${Math.abs(prev.qeFlowQuarterly).toFixed(1)}/q)`
+          : `${cur.qeFlowQuarterly > 0 ? "QE" : "QT"} set to ${Math.abs(cur.qeFlowQuarterly).toFixed(1)} units/q`;
+      out.push({ week: w, kind: "decision", text });
+    }
+    if (cur.housingLtvCap !== prev.housingLtvCap)
+      out.push({ week: w, kind: "decision", text: `Housing LTV cap ${fmtPct(prev.housingLtvCap, 0)} → ${fmtPct(cur.housingLtvCap, 0)}` });
+    if (cur.capitalRatioMin !== prev.capitalRatioMin)
+      out.push({ week: w, kind: "decision", text: `Capital ratio min ${fmtPct(prev.capitalRatioMin, 1)} → ${fmtPct(cur.capitalRatioMin, 1)}` });
+  }
+  return out;
+}
+
+/** Render a nation's own stat releases as log entries, matching home's wording. */
+function releaseEvents(releases: readonly PublishedStats[]): QuarterEvent[] {
+  return releases.map((r) => {
+    const quarterly = r.gdpGrowth !== undefined;
+    const text = quarterly
+      ? `${quarterLabel(r.releasedAtWeek - 1)} economic report — CPI ${(r.cpi * 100).toFixed(1)}%, U ${(r.unemployment * 100).toFixed(1)}%, GDP ${((r.gdpGrowth ?? 0) * 100).toFixed(1)}%`
+      : `${releaseMonthName(r.releasedAtWeek)} inflation & employment report — CPI ${(r.cpi * 100).toFixed(1)}%, U ${(r.unemployment * 100).toFixed(1)}%`;
+    return { week: r.releasedAtWeek, kind: "release" as const, text };
+  });
+}
+
+/** The event feed for the viewed nation. Home: the real run's log. A foreign
+ * nation: its OWN decisions (reconstructed) + its OWN stat releases + the world
+ * shocks it weathered — the same shape as home, just that nation's data. (It has
+ * no chairman/governor milestones yet — that's the planned procedural-governor
+ * feature.) */
+function nationFeed(
+  run: RunState,
+  viewedRun: RunState,
+  isHome: boolean,
+): QuarterEvent[] {
+  if (isHome) return [...run.events];
+  const feed = [
+    ...deriveDecisionEvents(viewedRun.history),
+    ...releaseEvents(viewedRun.releases),
+    ...run.events.filter(isWorldShock),
+  ];
+  // Stable chronological order (the view reverses for most-recent-first).
+  return feed.sort((a, b) => a.week - b.week);
 }
 
 export function EventsTab() {
   const run = useGameStore((s) => s.run);
+  const viewedRun = useViewedRun();
   const { isHome, name } = useViewedNation();
-  if (!run) return null;
-  const events = isHome ? run.events : run.events.filter(isWorldEvent);
+  const events = useMemo(
+    () => (run && viewedRun ? nationFeed(run, viewedRun, isHome) : []),
+    [run, viewedRun, isHome],
+  );
+  if (!run || !viewedRun) return null;
 
   return (
     <div
@@ -51,7 +135,7 @@ export function EventsTab() {
         }}
       >
         <h3 style={{ margin: 0, fontSize: 14 }}>
-          {isHome ? "News & events" : `World events affecting ${name}`}
+          {isHome ? "News & events" : `News & events — ${name}`}
         </h3>
         <span style={{ fontSize: 12, color: "var(--text-dim)" }}>
           {events.length} entries · most recent first
@@ -66,14 +150,14 @@ export function EventsTab() {
             lineHeight: 1.5,
           }}
         >
-          Showing the global shocks that hit every economy. {name}’s own policy
-          decisions and central-bank governor aren’t separately tracked yet — its
-          own log (and a procedural foreign governor) are a planned addition.
+          {name}’s own central-bank decisions and stat releases, plus the world
+          shocks it weathered. (No chairman history yet — a procedural foreign
+          governor is a planned addition.)
         </div>
       )}
       {events.length === 0 ? (
         <div style={{ color: "var(--text-dim)", fontSize: 13, padding: 12 }}>
-          {isHome ? "No events yet." : "No world events on record yet."}
+          No events yet.
         </div>
       ) : (
         <div style={{ maxHeight: 600, overflowY: "auto" }}>
