@@ -72,6 +72,15 @@ function deriveDecisionEvents(
       out.push({ week: w, kind: "decision", text: `Housing LTV cap ${fmtPct(prev.housingLtvCap, 0)} → ${fmtPct(cur.housingLtvCap, 0)}` });
     if (cur.capitalRatioMin !== prev.capitalRatioMin)
       out.push({ week: w, kind: "decision", text: `Capital ratio min ${fmtPct(prev.capitalRatioMin, 1)} → ${fmtPct(cur.capitalRatioMin, 1)}` });
+    if (cur.fxFlowQuarterly !== prev.fxFlowQuarterly) {
+      // From the nation's own seat: >0 sells its own currency (weakens it,
+      // accumulates reserves), <0 buys it (defends, spends reserves).
+      const text =
+        cur.fxFlowQuarterly === 0
+          ? `FX intervention halted (was ${prev.fxFlowQuarterly > 0 ? "selling" : "buying"} own currency ${Math.abs(prev.fxFlowQuarterly).toFixed(1)}/q)`
+          : `FX intervention: ${cur.fxFlowQuarterly > 0 ? "sell" : "buy"} own currency ${Math.abs(cur.fxFlowQuarterly).toFixed(1)} units/q`;
+      out.push({ week: w, kind: "decision", text });
+    }
   }
   return out;
 }

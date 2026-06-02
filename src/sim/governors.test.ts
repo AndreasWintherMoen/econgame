@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CONFIG } from "./config";
-import { DEFAULT_CB_PARAMS } from "./founder";
+import {
+  centralBankPolicy,
+  DEFAULT_CB_PARAMS,
+  founderTaylorDecisions,
+} from "./founder";
+import { step } from "./step";
 import {
   applyGovernorPersonality,
   archetypeBaseParams,
@@ -52,17 +57,19 @@ describe("governor personality → CentralBankParams", () => {
     );
   });
 
-  it("archetypeBaseParams is the neutral default for every archetype today", () => {
-    for (const a of [
-      "default",
-      "energyExporter",
-      "emergingAgrarian",
-      "financialHub",
-      "diversifiedEmerging",
-      "mfgHeavyweight",
-    ]) {
-      expect(archetypeBaseParams(a)).toBe(DEFAULT_CB_PARAMS);
-    }
+  it("archetypeBaseParams: free floaters are the default; managed regimes differ", () => {
+    // Free-float / dormant-RRR archetypes inherit the neutral default verbatim.
+    expect(archetypeBaseParams("default")).toBe(DEFAULT_CB_PARAMS);
+    expect(archetypeBaseParams("mfgHeavyweight")).toBe(DEFAULT_CB_PARAMS);
+    // Managed-float / active-RRR archetypes carry their regime gains.
+    expect(archetypeBaseParams("energyExporter").fxInterventionGain).toBeGreaterThan(0);
+    expect(archetypeBaseParams("emergingAgrarian").fxInterventionGain).toBeGreaterThan(0);
+    expect(archetypeBaseParams("emergingAgrarian").reserveRatioGain).toBeGreaterThan(0);
+    expect(archetypeBaseParams("financialHub").fxInterventionGain).toBeGreaterThan(0);
+    expect(archetypeBaseParams("financialHub").reserveRatioGain).toBe(0); // FX-only regime
+    // The default brain has neither tool armed.
+    expect(DEFAULT_CB_PARAMS.fxInterventionGain).toBe(0);
+    expect(DEFAULT_CB_PARAMS.reserveRatioGain).toBe(0);
   });
 
   it("hawkishness weights inflation more and the output gap less", () => {
@@ -255,6 +262,88 @@ describe("governor rotation", () => {
     expect(next[1]!.startWeek).toBe(TERM_END_WEEK);
     expect(next[1]!.termsServed).toBe(1);
     expect(next[1]!.endWeek).toBeNull();
+  });
+});
+
+describe("FX-intervention regime (managed float)", () => {
+  it("a managed float leans against its currency's deviation from the anchor", () => {
+    const world = createCalmInitialState(DEFAULT_CONFIG, mulberry32(4));
+    const peer = world.peers.find((p) => p.archetypeId === "energyExporter")!;
+    const params = archetypeBaseParams("energyExporter");
+    // Appreciated above PPP → SELL own currency (positive flow, depreciate it back).
+    const appreciated = { ...peer, fxVsHome: peer.fxAnchor * 1.2 };
+    expect(
+      centralBankPolicy(appreciated, DEFAULT_CONFIG, params).fxIntervention,
+    ).toBeGreaterThan(0);
+    // Depreciated below PPP → BUY own currency (negative flow, prop it up).
+    const depreciated = { ...peer, fxVsHome: peer.fxAnchor * 0.8 };
+    expect(
+      centralBankPolicy(depreciated, DEFAULT_CONFIG, params).fxIntervention,
+    ).toBeLessThan(0);
+    // Near the anchor (within the deadband) → don't fight the small move.
+    const onAnchor = { ...peer, fxVsHome: peer.fxAnchor };
+    expect(
+      centralBankPolicy(onAnchor, DEFAULT_CONFIG, params).fxIntervention,
+    ).toBe(0);
+  });
+
+  it("a free floater never intervenes, even far off the anchor", () => {
+    const world = createCalmInitialState(DEFAULT_CONFIG, mulberry32(4));
+    const peer = world.peers.find((p) => p.archetypeId === "mfgHeavyweight")!;
+    const offAnchor = { ...peer, fxVsHome: peer.fxAnchor * 1.3 };
+    expect(
+      centralBankPolicy(offAnchor, DEFAULT_CONFIG, archetypeBaseParams("mfgHeavyweight"))
+        .fxIntervention,
+    ).toBe(0);
+  });
+
+  it("managed-float peers move their reserves over a run; free floaters don't", () => {
+    let s = createCalmInitialState(DEFAULT_CONFIG, mulberry32(5));
+    const rng = mulberry32(5 * 1_000_003);
+    for (let i = 0; i < 40 * WEEKS_PER_QUARTER; i++) {
+      s = step(s, founderTaylorDecisions(s, DEFAULT_CONFIG), rng, DEFAULT_CONFIG)
+        .state;
+    }
+    const byArch = (a: string) => s.peers.find((p) => p.archetypeId === a)!;
+    // Free floater (no intervention) keeps its reserve stock untouched.
+    expect(byArch("mfgHeavyweight").fxReserves).toBe(
+      DEFAULT_CONFIG.initialFxReserves,
+    );
+    // Managed floats have intervened, so their reserves have moved.
+    expect(byArch("emergingAgrarian").fxReserves).not.toBe(
+      DEFAULT_CONFIG.initialFxReserves,
+    );
+    expect(byArch("energyExporter").fxReserves).not.toBe(
+      DEFAULT_CONFIG.initialFxReserves,
+    );
+  });
+});
+
+describe("reserve-ratio regime (PBoC-style credit tool)", () => {
+  it("an active-RRR EM raises the ratio in a credit boom; a dormant CB holds neutral", () => {
+    const world = createCalmInitialState(DEFAULT_CONFIG, mulberry32(6));
+    const boomify = (eco: (typeof world.peers)[number]) => ({
+      ...eco,
+      sectors: eco.sectors.map((sec) => ({ ...sec, leverage: sec.leverage * 1.6 })),
+    });
+    // EM with an active RRR → above neutral in the boom.
+    const em = world.peers.find((p) => p.archetypeId === "emergingAgrarian")!;
+    expect(
+      centralBankPolicy(
+        boomify(em),
+        DEFAULT_CONFIG,
+        archetypeBaseParams("emergingAgrarian"),
+      ).reserveRatio,
+    ).toBeGreaterThan(DEFAULT_CONFIG.reservesNeutral);
+    // Advanced economy with a dormant RRR → stays exactly at neutral.
+    const hub = world.peers.find((p) => p.archetypeId === "financialHub")!;
+    expect(
+      centralBankPolicy(
+        boomify(hub),
+        DEFAULT_CONFIG,
+        archetypeBaseParams("financialHub"),
+      ).reserveRatio,
+    ).toBe(DEFAULT_CONFIG.initialReserveRatio);
   });
 });
 

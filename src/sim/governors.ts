@@ -37,14 +37,31 @@ export {
   samplePersonality,
 } from "./governorPersonality";
 
-/** The neutral base `CentralBankParams` for an archetype. The institutional
- * differentiation currently lives in the governor personality CENTER
- * (governorPersonality.ts), so this returns DEFAULT_CB_PARAMS for every archetype
- * today. It's kept as the hook for any future structural CB-param difference that
- * ISN'T expressible as a personality lean (e.g. a higher nominal-rate ceiling for a
- * chronically high-inflation EM). */
-export function archetypeBaseParams(_archetypeId: string): CentralBankParams {
-  return DEFAULT_CB_PARAMS;
+/** Per-archetype STRUCTURAL CB params — the exchange-rate / credit REGIME, which is
+ * stable across governor rotations (unlike the rate/macropru personality dials the
+ * governor perturbs on top). Only the FX-intervention + reserve-ratio GAINS differ
+ * from the neutral default; the shared caps/steps/deadbands come from
+ * DEFAULT_CB_PARAMS. Regimes (real-world analogues, see the plan doc):
+ *   • energyExporter (Russia/Kazakhstan): manages its float, mild RRR steering.
+ *   • emergingAgrarian (Kenya/Pakistan): heaviest FX manager + most active RRR
+ *     (thin reserves ⇒ can fail to hold the line = currency crisis).
+ *   • diversifiedEmerging (Mexico/Indonesia): moderate FX + RRR.
+ *   • financialHub (Switzerland/Singapore): SNB-style FX manager, dormant RRR.
+ *   • mfgHeavyweight (Germany/S.Korea) + default/home: free float, dormant RRR.
+ * Tune here alongside ARCHETYPE_PERSONALITY (governorPersonality.ts). */
+const ARCHETYPE_CB_PARAMS: Record<string, Partial<CentralBankParams>> = {
+  energyExporter: { fxInterventionGain: 60, reserveRatioGain: 0.03 },
+  emergingAgrarian: { fxInterventionGain: 80, reserveRatioGain: 0.06 },
+  diversifiedEmerging: { fxInterventionGain: 50, reserveRatioGain: 0.04 },
+  financialHub: { fxInterventionGain: 60 },
+};
+
+/** The structural base `CentralBankParams` for an archetype: the neutral default
+ * with the archetype's FX/RRR-regime gains layered on. (The per-governor rate/
+ * macropru personality is then applied on top by `effectiveCbParams`.) */
+export function archetypeBaseParams(archetypeId: string): CentralBankParams {
+  const overrides = ARCHETYPE_CB_PARAMS[archetypeId];
+  return overrides ? { ...DEFAULT_CB_PARAMS, ...overrides } : DEFAULT_CB_PARAMS;
 }
 
 const clamp = (v: number, lo: number, hi: number): number =>

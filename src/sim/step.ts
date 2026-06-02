@@ -896,6 +896,25 @@ function stepPeerNation(
     peerConfig,
   );
 
+  // Managed-float FX intervention: the CB's stance (decisions.fxIntervention) nudges
+  // the peer's own bilateral rate toward its managed level and spends/accumulates
+  // reserves — the same mechanics as home's intervention in the world loop, applied
+  // to the peer's fxVsHome. Selling its own currency (positive flow) depreciates the
+  // rate and piles up reserves; buying its own currency (a defense, negative flow)
+  // props the rate up but can spend only the reserves on hand, so a thin-reserves
+  // peer can run dry and lose the line (currency crisis). Free floaters set 0.
+  const requestedWeekly = decisions.fxIntervention * DT;
+  const effectiveWeekly =
+    requestedWeekly < 0
+      ? -Math.min(prevPeer.fxReserves, -requestedWeekly)
+      : requestedWeekly;
+  const fxReserves = Math.max(0, prevPeer.fxReserves + effectiveWeekly);
+  const fxInterventionEffect = effectiveWeekly * config.fxInterventionElasticity;
+  const managedFxVsHome = Math.max(
+    0.2,
+    Math.min(5.0, fx.fxVsHome * (1 - fxInterventionEffect)),
+  );
+
   // CB governor succession: on a quarter boundary, roll the sitting governor's
   // term-end (reappoint or replace) on a DEDICATED governor sub-stream — isolated
   // from this peer's economic draws (peerRng), so a rotation never shifts the
@@ -911,10 +930,12 @@ function stepPeerNation(
     : prevPeer.governors;
   return {
     ...economy,
-    fxVsHome: fx.fxVsHome,
+    fxVsHome: managedFxVsHome,
     fxShock: fx.fxShock,
     fxAnchor: prevPeer.fxAnchor,
-    fxIndex: fx.fxVsHome,
+    fxIndex: managedFxVsHome,
+    fxReserves,
+    fxFlowQuarterly: decisions.fxIntervention,
     governors,
   };
 }

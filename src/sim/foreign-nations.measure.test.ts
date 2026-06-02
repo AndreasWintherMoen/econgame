@@ -24,14 +24,19 @@ interface NationStat {
   rateMin: number;
   rateMax: number;
   spiralWeeks: number; // weeks with output gap < −10% (deep slump)
+  resMin: number;
+  resMax: number;
+  fxDevSum: number; // |fxVsHome − anchor| / anchor
+  fxDevMax: number;
   n: number;
 }
 
 describe("foreign-nations health sweep (governor personalities)", () => {
   it("no nation drifts into broken economics over 40y across seeds", () => {
     // 60 seeds keeps the suite fast; the bounds below hold with wide margin even at
-    // a one-off 250-seed × 40y tail sweep (worst gap −15.1% on HOME's founder brain,
-    // every personality nation within that envelope). Re-run wider after re-tuning.
+    // a one-off 200-seed × 40y tail sweep (worst gap −15.1% on HOME's founder brain,
+    // every personality nation within that envelope; reserves peak ~500, FX deviation
+    // ~50% on the thin-market EM). Re-run wider after re-tuning any regime value.
     const SEEDS = 60;
     const YEARS = 40;
     const quarters = YEARS * 4;
@@ -50,6 +55,10 @@ describe("foreign-nations health sweep (governor personalities)", () => {
           rateMin: Infinity,
           rateMax: -Infinity,
           spiralWeeks: 0,
+          resMin: Infinity,
+          resMax: -Infinity,
+          fxDevSum: 0,
+          fxDevMax: 0,
           n: 0,
         };
         stats[eco.id] = st;
@@ -62,6 +71,12 @@ describe("foreign-nations health sweep (governor personalities)", () => {
       st.rateMin = Math.min(st.rateMin, eco.policyRate);
       st.rateMax = Math.max(st.rateMax, eco.policyRate);
       if (eco.outputGap < -0.1) st.spiralWeeks++;
+      st.resMin = Math.min(st.resMin, eco.fxReserves);
+      st.resMax = Math.max(st.resMax, eco.fxReserves);
+      const fxDev =
+        eco.fxAnchor > 0 ? Math.abs(eco.fxVsHome - eco.fxAnchor) / eco.fxAnchor : 0;
+      st.fxDevSum += fxDev;
+      st.fxDevMax = Math.max(st.fxDevMax, fxDev);
       st.n++;
     };
 
@@ -94,6 +109,15 @@ describe("foreign-nations health sweep (governor personalities)", () => {
           `${((100 * st.spiralWeeks) / st.n).toFixed(2)}`,
       );
     }
+    console.log("\nnation       archetype            FX dev mean/max     reserves min/max");
+    for (const id of ids) {
+      const st = stats[id]!;
+      console.log(
+        `${st.name.padEnd(11)} ${st.arch.padEnd(19)} ` +
+          `${pct(st.fxDevSum / st.n).padStart(6)}/${pct(st.fxDevMax).padStart(6)}   ` +
+          `${st.resMin.toFixed(0).padStart(6)}/${st.resMax.toFixed(0).padStart(6)}`,
+      );
+    }
 
     // Bounds: loose enough not to be flaky, tight enough to catch cartoon breakage.
     for (const id of ids) {
@@ -108,6 +132,12 @@ describe("foreign-nations health sweep (governor personalities)", () => {
         (100 * st.spiralWeeks) / st.n,
         `${st.name} share of weeks in deep slump`,
       ).toBeLessThan(8);
+      // FX/reserves: managed floats intervene, but neither the currency nor the
+      // reserve stock runs away — reserves stay non-negative and bounded, and the
+      // rate stays within a sane band of its anchor.
+      expect(st.resMin, `${st.name} min reserves`).toBeGreaterThanOrEqual(0);
+      expect(st.resMax, `${st.name} max reserves`).toBeLessThan(2000);
+      expect(st.fxDevMax, `${st.name} worst FX deviation`).toBeLessThan(1.5);
     }
   });
 });

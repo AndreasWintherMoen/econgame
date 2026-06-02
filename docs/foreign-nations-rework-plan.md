@@ -403,9 +403,28 @@ tab keeps "vs home" framing (peer-relative multilateral view is Phase 6). Origin
 > in the POV Chairman tab). **To re-tune after playtesting: edit `ARCHETYPE_PERSONALITY` only, then
 > re-run `foreign-nations.measure.test.ts`.**
 >
-> **Remaining Phase 6 (still TODO — other threads):** the **FX-intervention + reserve-ratio reaction
-> RULES** (below — needed for the EM/petrostate FX & RRR behaviours, which are NOT yet wired);
-> the commodity-cycle channel; multilateral/peer-relative trade+FX; the nation-picker.
+> **Thread B — FX-intervention + reserve-ratio RULES: DONE 2026-06-02.** Both reaction rules now
+> exist in the shared brain (`founder.ts`): **`cbFxIntervention`** (a managed float leans against its
+> currency's deviation from the PPP anchor — sells its own currency when appreciated/accumulates
+> reserves, buys it when depreciated/spends reserves; the reserves constraint makes a thin-reserves
+> EM able to fail = currency crisis) and **`cbReserveRatio`** (a PBoC-style credit-cycle tool that
+> leans the required-reserve ratio against the aggregate-leverage cycle and eases under stress — the
+> reserve ratio already transmits to the real rate, so no new transmission was needed). The gains
+> are an exchange-rate/credit REGIME in **`archetypeBaseParams` (governors.ts → `ARCHETYPE_CB_PARAMS`)**,
+> stable across governor rotations: petrostate + both EMs manage their float and steer the RRR; the
+> financial hub manages its float (SNB-style) with a dormant RRR; the manufacturer + home free-float
+> with a dormant RRR. Peer FX intervention is now wired into `stepPeerNation` (nudges the peer's own
+> `fxVsHome` + spends/accumulates `fxReserves`, mirroring home); the POV EventsTab reconstructs FX +
+> RRR decisions into the peer feed. **Verified** (the extended `foreign-nations.measure.test.ts`,
+> 60-seed + one-off 200-seed × 40y): managed floats track their anchor TIGHTER than free floaters
+> (mean FX deviation ~2.8–3.1% vs ~3.9%), reserves move (and hit 0 in crises) without exploding
+> (peak ~500), the EMs are now MORE macro-stable (countercyclical RRR → milder slumps: Zayambe's
+> worst gap −9.1%→−7.2%), and nothing breaks. 166 tests green, home warmup unchanged,
+> Playwright-verified (an EM defending its currency + steering RRR shows in its own news feed).
+>
+> **Remaining Phase 6 (still TODO — other threads):** the commodity-cycle channel; multilateral/
+> peer-relative trade+FX (would also let a peer's FX feed back into its OWN output — today it's
+> home-centric); the nation-picker at startup.
 
 - Per-archetype **policy personalities** (hawkish/dovish, interventionist, macropru-active,
   inflation-tolerant) + structural calibration so nations feel distinct and realistic. Because

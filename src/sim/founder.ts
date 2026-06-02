@@ -74,6 +74,30 @@ export interface CentralBankParams {
   capMax: number;
   ltvStep: number;
   capStep: number;
+  // FX intervention (managed float). A free-floating CB leaves this OFF
+  // (fxInterventionGain = 0); a managed-float CB leans against its currency's
+  // deviation from PPP fair value. These are an exchange-rate-REGIME trait, so they
+  // live in the per-archetype base params (governors.ts), not the per-governor
+  // personality — a governor rotation shouldn't flip a peg into a free float.
+  /** Standing intervention flow (units/quarter) per 1.0 of fractional FX deviation
+   * from the anchor. 0 = free float (never intervenes). */
+  fxInterventionGain: number;
+  /** Cap on the standing intervention flow (units/quarter). */
+  fxInterventionMaxFlow: number;
+  /** Don't fight deviations smaller than this (fraction of the anchor). */
+  fxInterventionDeadband: number;
+  // Reserve ratio (RRR) — a PBoC-style credit-cycle tool. Dormant for advanced
+  // economies (reserveRatioGain = 0); active EMs lean it against the credit cycle.
+  /** RRR deviation from neutral per 1.0 of aggregate leverage excess. 0 = dormant. */
+  reserveRatioGain: number;
+  /** RRR cut per 1.0 of excess financial stress (frees credit in a bust). */
+  reserveRatioStressRelease: number;
+  /** Cap on |RRR − neutral| (keeps the blunt tool near neutral). */
+  reserveRatioMaxDev: number;
+  /** Quantisation step (matches the player's RRR bump). */
+  reserveRatioStep: number;
+  /** Hold if the desired RRR move is smaller than this (inertia + anti-stress). */
+  reserveRatioDeadband: number;
 }
 
 /** The neutral, archetype-agnostic parameters. These are the constants the
@@ -103,6 +127,17 @@ export const DEFAULT_CB_PARAMS: CentralBankParams = {
   capMax: 0.14,
   ltvStep: 0.05, // 5 pp — matches the player's LTV bump
   capStep: 0.005, // 50 bp — matches the player's capital bump
+  // FX intervention OFF by default (free float) — managed-float archetypes turn it
+  // on via archetypeBaseParams. The caps/deadband are shared so only the gain varies.
+  fxInterventionGain: 0,
+  fxInterventionMaxFlow: 18, // units/quarter
+  fxInterventionDeadband: 0.03, // ignore <3% deviations from PPP
+  // Reserve ratio dormant by default — active-EM archetypes turn it on.
+  reserveRatioGain: 0,
+  reserveRatioStressRelease: 0.02, // cut RRR in a stressed bust
+  reserveRatioMaxDev: 0.05, // stays within ±5 pp of the 10% neutral
+  reserveRatioStep: 0.005, // 50 bp — matches the player's RRR bump
+  reserveRatioDeadband: 0.004, // hold unless the desired move ≥ ~one step
 };
 
 /** Un-capped Taylor target (neutral nominal rate + inflation & output-gap
@@ -240,6 +275,69 @@ function cbMacroprudential(
   return { housingLtvCap, capitalRatioMin };
 }
 
+/** FX-intervention stance (managed float). A free-floating CB (gain 0) never
+ * intervenes. A managed-float CB leans against its currency's deviation from PPP
+ * fair value: appreciated above the anchor ⇒ it SELLS its own currency (positive
+ * flow — pushes the rate back down, accumulates reserves); depreciated below ⇒ it
+ * BUYS its own currency (negative flow — props the rate up, spends reserves). The
+ * reserves CONSTRAINT (a defense can only spend what's on hand) is enforced where
+ * the effect is applied (the world loop), so a thin-reserves EM can fail to hold a
+ * peg — the currency-crisis dynamic — without the rule needing to know. */
+function cbFxIntervention(eco: CountryEconomy, p: CentralBankParams): number {
+  if (p.fxInterventionGain <= 0 || eco.fxAnchor <= 0) return 0;
+  const deviation = (eco.fxVsHome - eco.fxAnchor) / eco.fxAnchor;
+  if (Math.abs(deviation) < p.fxInterventionDeadband) return 0;
+  const raw = p.fxInterventionGain * deviation;
+  const stance = Math.max(
+    -p.fxInterventionMaxFlow,
+    Math.min(p.fxInterventionMaxFlow, raw),
+  );
+  // Whole units — the player's FX lever bumps in 1-unit steps.
+  return Math.round(stance);
+}
+
+/** Reserve-ratio (RRR) stance — a PBoC-style credit-cycle tool, dormant unless the
+ * archetype turns it on (gain 0 ⇒ hold at neutral). It leans the required-reserve
+ * ratio against the AGGREGATE LEVERAGE cycle (the smooth stock signal the capital
+ * buffer also uses): RRR rises as leverage builds in a credit boom (cooling
+ * lending) and falls back — cut further under real financial stress — to free
+ * credit in a bust. Distinct from the policy rate (inflation + output gap), so an
+ * EM gets a second, credit-focused channel. Gradual + deadbanded, because an abrupt
+ * RRR move self-inflicts financial stress. */
+function cbReserveRatio(
+  eco: CountryEconomy,
+  config: SimConfig,
+  p: CentralBankParams,
+): number {
+  if (p.reserveRatioGain <= 0) return config.initialReserveRatio; // dormant
+  const sectorParams = sectorParamsFor(eco.archetypeId);
+  let levDevSum = 0;
+  let n = 0;
+  for (let i = 0; i < eco.sectors.length; i++) {
+    const init = sectorParams[i]?.initialLeverage;
+    if (init && init > 0) {
+      levDevSum += (eco.sectors[i]!.leverage - init) / init;
+      n += 1;
+    }
+  }
+  const avgLevDev = n > 0 ? levDevSum / n : 0;
+  const rawDev =
+    p.reserveRatioGain * avgLevDev -
+    p.reserveRatioStressRelease * Math.max(0, eco.financialStress - 0.5);
+  const desiredDev = Math.max(
+    -p.reserveRatioMaxDev,
+    Math.min(p.reserveRatioMaxDev, rawDev),
+  );
+  const desired = config.reservesNeutral + desiredDev;
+  const quantized =
+    Math.round(Math.max(0, desired) / p.reserveRatioStep) * p.reserveRatioStep;
+  // Hold unless the move clears the deadband (inertia + avoids stress pulses).
+  if (Math.abs(quantized - eco.reserveRatio) < p.reserveRatioDeadband) {
+    return eco.reserveRatio;
+  }
+  return quantized;
+}
+
 /** The shared central-bank brain: a full quarterly `Decisions` for any country,
  * given its economy, its (nation-specific) config, and a behavioural-parameter
  * struct. Home's warmup founder and every foreign peer call this. */
@@ -260,12 +358,15 @@ export function centralBankPolicy(
     // Hold the discount-policy spread at its default so the brain never
     // accidentally triggers a discount-spread stress pulse.
     discountRate: policyRate + config.defaultDiscountSpread,
-    reserveRatio: config.initialReserveRatio, // not an active modern tool
+    // Reserve ratio: dormant (held at neutral) for advanced economies; an active
+    // credit-cycle tool for the EM archetypes (per their base params).
+    reserveRatio: cbReserveRatio(eco, config, params),
     qeQuarterly,
     guidance: null, // never publishes a path (no self-inflicted surprises)
     housingLtvCap,
     capitalRatioMin,
-    fxIntervention: 0, // managed-float behavior — a peer personality trait, later
+    // FX intervention: 0 (free float) unless the archetype is a managed float.
+    fxIntervention: cbFxIntervention(eco, params),
   };
 }
 
