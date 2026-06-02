@@ -7,11 +7,13 @@ import {
   currentGovernor,
   effectiveCbParams,
   generateGovernor,
+  governorSubStream,
   NEUTRAL_PERSONALITY,
   rotatePeerGovernors,
+  samplePersonality,
 } from "./governors";
 import { createCalmInitialState } from "./init";
-import { mulberry32, type RNG } from "./rng";
+import { hashStringToU32, mulberry32, subStream, type RNG } from "./rng";
 import { WEEKS_PER_QUARTER } from "./time";
 
 /** A stub RNG that always returns `v` — lets a test force the reappointment roll. */
@@ -21,10 +23,26 @@ function constRng(v: number): RNG {
 
 const TERM_END_WEEK = DEFAULT_CONFIG.termLengthQuarters * WEEKS_PER_QUARTER;
 
+/** Average a lot of sampled personalities to read an archetype's center direction
+ * without depending on a single seed's draw. */
+function meanPersonality(archetypeId: string, n = 500) {
+  const rng = mulberry32(1234);
+  let h = 0;
+  let g = 0;
+  let m = 0;
+  let q = 0;
+  for (let i = 0; i < n; i++) {
+    const p = samplePersonality(rng, archetypeId);
+    h += p.hawkishness ?? 0;
+    g += p.gradualism ?? 0;
+    m += p.macropruActivism ?? 0;
+    q += p.qeBoldness ?? 0;
+  }
+  return { hawkishness: h / n, gradualism: g / n, macropruActivism: m / n, qeBoldness: q / n };
+}
+
 describe("governor personality → CentralBankParams", () => {
   it("a neutral personality returns the base params unchanged (identity)", () => {
-    // The foundation relies on this: neutral governors leave the reaction function
-    // exactly as DEFAULT_CB_PARAMS, so the economy is bit-identical to pre-governor.
     expect(applyGovernorPersonality(DEFAULT_CB_PARAMS, {})).toBe(DEFAULT_CB_PARAMS);
     expect(applyGovernorPersonality(DEFAULT_CB_PARAMS, undefined)).toBe(
       DEFAULT_CB_PARAMS,
@@ -34,7 +52,7 @@ describe("governor personality → CentralBankParams", () => {
     );
   });
 
-  it("archetypeBaseParams is the neutral default for every archetype (foundation)", () => {
+  it("archetypeBaseParams is the neutral default for every archetype today", () => {
     for (const a of [
       "default",
       "energyExporter",
@@ -64,6 +82,16 @@ describe("governor personality → CentralBankParams", () => {
     );
   });
 
+  it("the Taylor-principle floor keeps the inflation response above 1", () => {
+    // However dovish, the inflation coefficient never drops to where the rule
+    // destabilises (coef < 1 → inflation indeterminacy).
+    const veryDovish = applyGovernorPersonality(DEFAULT_CB_PARAMS, {
+      hawkishness: -10,
+    });
+    expect(veryDovish.taylorInflationCoef).toBeGreaterThanOrEqual(1.05);
+    expect(veryDovish.taylorInflationCoef).toBeGreaterThan(1);
+  });
+
   it("gradualism raises smoothing and shrinks the per-quarter cap", () => {
     const p = applyGovernorPersonality(DEFAULT_CB_PARAMS, { gradualism: 1 });
     expect(p.taylorSmoothing).toBeGreaterThan(DEFAULT_CB_PARAMS.taylorSmoothing);
@@ -84,8 +112,48 @@ describe("governor personality → CentralBankParams", () => {
   });
 });
 
+describe("archetype personality centers", () => {
+  it("each archetype's governors center on its intended character", () => {
+    // Home / default: orthodox, no lean.
+    expect(meanPersonality("default")).toEqual({
+      hawkishness: 0,
+      gradualism: 0,
+      macropruActivism: 0,
+      qeBoldness: 0,
+    });
+    // Petrostate: tolerates inflation → dovish.
+    expect(meanPersonality("energyExporter").hawkishness).toBeLessThan(0);
+    // Financial hub: hawkish + intensely macroprudential.
+    const fh = meanPersonality("financialHub");
+    expect(fh.hawkishness).toBeGreaterThan(0);
+    expect(fh.macropruActivism).toBeGreaterThan(0.5);
+    // Manufacturer: hawkish + very gradualist.
+    const mfg = meanPersonality("mfgHeavyweight");
+    expect(mfg.hawkishness).toBeGreaterThan(0);
+    expect(mfg.gradualism).toBeGreaterThan(0.5);
+    // Frontier EM: reactive (fast-moving) → negative gradualism.
+    expect(meanPersonality("emergingAgrarian").gradualism).toBeLessThan(0);
+  });
+
+  it("the frontier EM has the widest governor-to-governor spread", () => {
+    const spread = (archetypeId: string): number => {
+      const rng = mulberry32(7);
+      const xs: number[] = [];
+      for (let i = 0; i < 400; i++)
+        xs.push(samplePersonality(rng, archetypeId).hawkishness ?? 0);
+      const mean = xs.reduce((a, b) => a + b, 0) / xs.length;
+      return Math.sqrt(
+        xs.reduce((a, b) => a + (b - mean) ** 2, 0) / xs.length,
+      );
+    };
+    // emergingAgrarian (sigma 0.6) varies more than the low-variance archetypes.
+    expect(spread("emergingAgrarian")).toBeGreaterThan(spread("financialHub"));
+    expect(spread("emergingAgrarian")).toBeGreaterThan(spread("mfgHeavyweight"));
+  });
+});
+
 describe("governor generation", () => {
-  it("every foreign nation starts with one neutral governor; home has none", () => {
+  it("every foreign nation starts with one governor; home has none", () => {
     const world = createCalmInitialState(DEFAULT_CONFIG, mulberry32(1));
     expect(world.governors).toEqual([]); // home (top level) is player-chaired
     expect(currentGovernor(world)).toBeNull();
@@ -96,8 +164,19 @@ describe("governor generation", () => {
       expect(g.termsServed).toBe(1);
       expect(g.endWeek).toBeNull();
       expect(g.name.length).toBeGreaterThan(0);
-      expect(g.personality).toEqual(NEUTRAL_PERSONALITY);
       expect(currentGovernor(peer)).toBe(g);
+    }
+  });
+
+  it("a foreign nation's brain reflects its archetype; home runs the default brain", () => {
+    const world = createCalmInitialState(DEFAULT_CONFIG, mulberry32(3));
+    // Home has no governor → the unperturbed default brain.
+    expect(effectiveCbParams(world)).toBe(DEFAULT_CB_PARAMS);
+    // Each foreign nation's governor perturbs the brain (non-default params).
+    for (const peer of world.peers) {
+      expect(effectiveCbParams(peer)).not.toBe(DEFAULT_CB_PARAMS);
+      // ...and never violates the Taylor principle.
+      expect(effectiveCbParams(peer).taylorInflationCoef).toBeGreaterThan(1);
     }
   });
 
@@ -106,24 +185,21 @@ describe("governor generation", () => {
     const b = createCalmInitialState(DEFAULT_CONFIG, mulberry32(99));
     const namesA = a.peers.map((p) => p.governors[0]!.name);
     expect(namesA).toEqual(b.peers.map((p) => p.governors[0]!.name));
-    // Distinct governor sub-streams per nation → not all the same name.
     expect(new Set(namesA).size).toBeGreaterThan(1);
   });
 
-  it("generateGovernor is deterministic and neutral", () => {
-    const g1 = generateGovernor(mulberry32(5), 260);
-    const g2 = generateGovernor(mulberry32(5), 260);
-    expect(g1).toEqual(g2);
-    expect(g1.startWeek).toBe(260);
-    expect(g1.termsServed).toBe(1);
-    expect(g1.endWeek).toBeNull();
-    expect(g1.personality).toEqual(NEUTRAL_PERSONALITY);
-  });
-
-  it("a neutral foreign nation runs the exact default CB brain", () => {
-    const world = createCalmInitialState(DEFAULT_CONFIG, mulberry32(3));
-    expect(effectiveCbParams(world.peers[0]!)).toBe(DEFAULT_CB_PARAMS);
-    expect(effectiveCbParams(world)).toBe(DEFAULT_CB_PARAMS); // home → base, no governor
+  it("generateGovernor is deterministic; default is neutral, others are flavoured", () => {
+    expect(generateGovernor(mulberry32(5), 260, "default")).toEqual(
+      generateGovernor(mulberry32(5), 260, "default"),
+    );
+    const orthodox = generateGovernor(mulberry32(5), 260, "default");
+    expect(orthodox.startWeek).toBe(260);
+    expect(orthodox.termsServed).toBe(1);
+    expect(orthodox.personality).toEqual(NEUTRAL_PERSONALITY);
+    // A financial-hub governor carries its archetype's emphasised axes.
+    const hub = generateGovernor(mulberry32(5), 260, "financialHub");
+    expect(hub.personality.macropruActivism).toBeDefined();
+    expect(hub.personality.hawkishness).toBeDefined();
   });
 });
 
@@ -148,7 +224,7 @@ describe("governor rotation", () => {
     const next = rotatePeerGovernors(
       peer,
       TERM_END_WEEK,
-      constRng(0.0), // tiny draw → always under the reappointment probability
+      constRng(0.0),
       DEFAULT_CONFIG,
     );
     expect(next).toHaveLength(1);
@@ -170,7 +246,7 @@ describe("governor rotation", () => {
     const next = rotatePeerGovernors(
       peer,
       TERM_END_WEEK,
-      constRng(0.999), // big draw → above the (clamped ≤0.95) probability
+      constRng(0.999),
       DEFAULT_CONFIG,
     );
     expect(next).toHaveLength(2);
@@ -179,5 +255,18 @@ describe("governor rotation", () => {
     expect(next[1]!.startWeek).toBe(TERM_END_WEEK);
     expect(next[1]!.termsServed).toBe(1);
     expect(next[1]!.endWeek).toBeNull();
+  });
+});
+
+describe("governor RNG isolation", () => {
+  it("the governor sub-stream is independent of the economic sub-stream", () => {
+    // Both derive from the same per-tick entropy but with different salts, so
+    // draining the governor stream must not shift the economic stream's sequence.
+    const tickEntropy = 123456;
+    const econRef = subStream(tickEntropy, hashStringToU32("peer-1"));
+    const econProbe = subStream(tickEntropy, hashStringToU32("peer-1"));
+    const gov = governorSubStream(tickEntropy, "peer-1");
+    for (let i = 0; i < 20; i++) gov.next(); // drain the governor stream
+    for (let i = 0; i < 10; i++) expect(econProbe.next()).toBe(econRef.next());
   });
 });

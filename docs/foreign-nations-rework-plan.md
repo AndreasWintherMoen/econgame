@@ -386,10 +386,26 @@ tab keeps "vs home" framing (peer-relative multilateral view is Phase 6). Origin
 >   home(chairmen) vs foreign(eco.governors + personality chips + reused `computeChairmanStats`),
 >   `EventsTab` reconstructs governor-appointment/reappointment milestones into the peer feed.
 >
-> **Remaining Phase 6 (still TODO, the genuinely subjective + other threads):** the per-archetype
-> `CentralBankParams` base values + per-archetype/per-governor personality *values* (collaborative —
-> all "Orthodox"/neutral today); the FX-intervention + reserve-ratio reaction RULES (below); the
-> commodity-cycle channel; multilateral/peer-relative trade+FX; the nation-picker.
+> **Thread A — personality VALUES: DONE 2026-06-02** (collaborative, user-approved sketch). Each
+> archetype now has an institutional character + a governor-to-governor spread in
+> **`src/sim/governorPersonality.ts` → `ARCHETYPE_PERSONALITY`** (the ONE table to re-tune later):
+> energyExporter dovish (Russia/Kazakhstan); emergingAgrarian dovish+reactive+HIGH variance
+> (Kenya/Pakistan); financialHub hawkish+gradualist+macropru-zealous, low variance
+> (Switzerland/Singapore); diversifiedEmerging mild dove+macropru (Mexico/Indonesia); mfgHeavyweight
+> hawkish+very-gradualist, low variance (Germany/South Korea); default/home neutral (player-driven).
+> Governors sample their personality around the archetype center on appointment, so rotation shifts
+> temperament. Safety rails: a Taylor-principle floor (effective inflation coef never < 1.05) + dial
+> clamps, so no tail-sampled governor destabilises. **Verified:** `foreign-nations.measure.test.ts`
+> (60-seed keepable + one-off 250-seed × 40y) — every nation's mean inflation sits on its target, no
+> cartoon inflation / pinned rates / runaway slump; worst tail is HOME's own −15.1% recessionary-bias
+> floor (the founder brain, not a personality), and every peer is within that envelope. 162 tests
+> green, home warmup distribution essentially unchanged, Playwright-verified (personality chips show
+> in the POV Chairman tab). **To re-tune after playtesting: edit `ARCHETYPE_PERSONALITY` only, then
+> re-run `foreign-nations.measure.test.ts`.**
+>
+> **Remaining Phase 6 (still TODO — other threads):** the **FX-intervention + reserve-ratio reaction
+> RULES** (below — needed for the EM/petrostate FX & RRR behaviours, which are NOT yet wired);
+> the commodity-cycle channel; multilateral/peer-relative trade+FX; the nation-picker.
 
 - Per-archetype **policy personalities** (hawkish/dovish, interventionist, macropru-active,
   inflation-tolerant) + structural calibration so nations feel distinct and realistic. Because

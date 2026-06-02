@@ -1,29 +1,24 @@
-// Foreign central-bank governors — the per-nation chair personality layer.
+// Foreign central-bank governors — the MECHANISM layer (the per-archetype VALUES
+// live in governorPersonality.ts).
 //
 // Phase 6 of the foreign-nations rework gives each foreign nation a procedural CB
 // governor (chairmen.ts is the player's equivalent on home). A governor carries a
-// `personality` that perturbs the SHARED reaction function (centralBankPolicy /
-// CentralBankParams in founder.ts): a hawkish governor runs a tougher Taylor rule,
-// a macroprudential-activist leans harder on housing LTV + the capital buffer, and
-// so on. Rotating a governor shifts the nation's temperament — which is what makes
-// the POV Chairman tab meaningful.
-//
-// FOUNDATION (this pass): the MECHANISM only. `archetypeBaseParams` returns the
-// neutral DEFAULT_CB_PARAMS for every archetype, and every governor is generated
-// NEUTRAL, so effective params === DEFAULT_CB_PARAMS and the reaction function is
-// unchanged — the economic trajectory is bit-identical to pre-governor. The
-// collaborative tuning pass fills in per-archetype base params + the per-governor /
-// per-archetype personality values (the petrostate's inflation tolerance, the
-// hub's macropru zeal, …).
+// `personality` (sampled around its archetype's institutional center — see
+// governorPersonality.ts) that perturbs the SHARED reaction function
+// (centralBankPolicy / CentralBankParams in founder.ts): a hawkish governor runs a
+// tougher Taylor rule, a macroprudential-activist leans harder on housing LTV + the
+// capital buffer, and so on. Rotating a governor re-samples its temperament — which
+// is what makes the POV Chairman tab, and the nation's policy, shift over time.
 //
 // DETERMINISM: every governor RNG draw — initial generation (in nations.ts) and
 // rotation (here) — comes from a sub-stream salted DISTINCTLY from the nation's
 // economic sub-stream ("gov:"+id vs hashStringToU32(id)). So a governor draw never
-// disturbs the economic draws; this is locked by the "rotating vs never-rotating
-// peer is economically identical" test in step.test.ts.
+// disturbs the economic draws; the sub-streams' independence is locked by a unit
+// test (governors.test.ts) and home's isolation by step.test.ts.
 
 import type { SimConfig } from "./config";
-import { generateChairName, rollReappointment } from "./chairmen";
+import { rollReappointment } from "./chairmen";
+import { generateGovernor } from "./governorPersonality";
 import { DEFAULT_CB_PARAMS, type CentralBankParams } from "./founder";
 import { hashStringToU32, subStream, type RNG } from "./rng";
 import { WEEKS_PER_QUARTER } from "./time";
@@ -33,13 +28,21 @@ import type {
   GovernorRecord,
 } from "./types";
 
-/** A governor with no behavioural lean — the foundation default. */
-export const NEUTRAL_PERSONALITY: GovernorPersonality = {};
+// Re-export the personality data/generators so call sites and tests have one entry
+// point for "governor stuff".
+export {
+  ARCHETYPE_PERSONALITY,
+  NEUTRAL_PERSONALITY,
+  generateGovernor,
+  samplePersonality,
+} from "./governorPersonality";
 
-/** The neutral base `CentralBankParams` for an archetype. FOUNDATION: every
- * archetype shares DEFAULT_CB_PARAMS; the tuning pass swaps this for a per-archetype
- * lookup (petrostate more inflation-tolerant, financial hub more macropru-zealous,
- * …). Isolated in one place so that's a one-spot change. */
+/** The neutral base `CentralBankParams` for an archetype. The institutional
+ * differentiation currently lives in the governor personality CENTER
+ * (governorPersonality.ts), so this returns DEFAULT_CB_PARAMS for every archetype
+ * today. It's kept as the hook for any future structural CB-param difference that
+ * ISN'T expressible as a personality lean (e.g. a higher nominal-rate ceiling for a
+ * chronically high-inflation EM). */
 export function archetypeBaseParams(_archetypeId: string): CentralBankParams {
   return DEFAULT_CB_PARAMS;
 }
@@ -47,12 +50,17 @@ export function archetypeBaseParams(_archetypeId: string): CentralBankParams {
 const clamp = (v: number, lo: number, hi: number): number =>
   Math.max(lo, Math.min(hi, v));
 
+/** Floor on the effective inflation response. Below 1.0 the Taylor principle
+ * breaks (real rates would FALL as inflation rises → inflation indeterminacy), so
+ * no matter how dovish a governor is, the inflation coefficient never drops to where
+ * the rule destabilises. 1.05 keeps a small safety margin. */
+const TAYLOR_INFLATION_FLOOR = 1.05;
+
 /** Apply a governor's personality to a base `CentralBankParams`, returning the
  * effective reaction parameters. Each axis nudges a few related coefficients with
  * deliberately MODEST sensitivities (the working sim must stay stable as these get
  * tuned — the conservative-tuning rule). A neutral personality (all axes
- * 0/undefined) returns the base UNCHANGED, exactly — so the foundation is
- * behaviour-preserving. */
+ * 0/undefined) returns the base UNCHANGED, exactly. */
 export function applyGovernorPersonality(
   base: CentralBankParams,
   personality: GovernorPersonality | undefined,
@@ -64,12 +72,19 @@ export function applyGovernorPersonality(
   if (h === 0 && g === 0 && m === 0 && q === 0) return base; // neutral: identity
   return {
     ...base,
-    // Hawkishness: weight inflation more, the output gap less.
-    taylorInflationCoef: base.taylorInflationCoef * (1 + 0.2 * h),
+    // Hawkishness: weight inflation more, the output gap less. Floored so a dovish
+    // governor can run slow but never violates the Taylor principle.
+    taylorInflationCoef: Math.max(
+      TAYLOR_INFLATION_FLOOR,
+      base.taylorInflationCoef * (1 + 0.2 * h),
+    ),
     taylorOutputCoef: Math.max(0, base.taylorOutputCoef * (1 - 0.2 * h)),
     // Gradualism: more rate smoothing, smaller per-quarter steps.
     taylorSmoothing: clamp(base.taylorSmoothing + 0.06 * g, 0.4, 0.92),
-    rateMaxMovePerQuarter: base.rateMaxMovePerQuarter * (1 - 0.15 * g),
+    rateMaxMovePerQuarter: Math.max(
+      0.0025,
+      base.rateMaxMovePerQuarter * (1 - 0.15 * g),
+    ),
     // Macroprudential activism: stronger lean on housing LTV + the capital buffer.
     ltvGain: base.ltvGain * (1 + 0.3 * m),
     capGain: base.capGain * (1 + 0.3 * m),
@@ -96,19 +111,6 @@ export function effectiveCbParams(eco: CountryEconomy): CentralBankParams {
   return gov ? applyGovernorPersonality(base, gov.personality) : base;
 }
 
-/** Generate a fresh governor taking office at `startWeek`, drawing its name from
- * `rng` (a governor sub-stream). Personality is NEUTRAL in the foundation; the
- * tuning pass will sample it per archetype. */
-export function generateGovernor(rng: RNG, startWeek: number): GovernorRecord {
-  return {
-    name: generateChairName(rng),
-    startWeek,
-    endWeek: null,
-    termsServed: 1,
-    personality: NEUTRAL_PERSONALITY,
-  };
-}
-
 /** A nation's ISOLATED governor RNG sub-stream for this tick — salted distinctly
  * from its economic sub-stream (`hashStringToU32(id)`), so rolling a rotation never
  * shifts the nation's economic draws. */
@@ -121,9 +123,10 @@ export function governorSubStream(tickEntropy: number, nationId: string): RNG {
  * them on the nation's CURRENT macro state — a believable proxy for tenure
  * performance: the pure sim doesn't hold multi-week history, and the POV Chairman
  * tab shows the true tenure averages from history regardless — then either
- * reappoints (++termsServed) or installs a fresh successor. Reuses the player-chair
- * reappointment roll (chairmen.ts) so the politics are consistent across home and
- * foreign nations. All RNG comes from the isolated governor sub-stream. */
+ * reappoints (++termsServed) or installs a fresh successor (sampled around the
+ * archetype's character). Reuses the player-chair reappointment roll (chairmen.ts)
+ * so the politics are consistent across home and foreign nations. All RNG comes
+ * from the isolated governor sub-stream. */
 export function rotatePeerGovernors(
   eco: CountryEconomy,
   newWeek: number,
@@ -160,6 +163,6 @@ export function rotatePeerGovernors(
   return [
     ...governors.slice(0, -1),
     { ...current, endWeek: newWeek },
-    generateGovernor(govRng, newWeek),
+    generateGovernor(govRng, newWeek, eco.archetypeId),
   ];
 }

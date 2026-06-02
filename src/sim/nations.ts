@@ -8,8 +8,8 @@
 // centralBankPolicy with DEFAULT_CB_PARAMS until Phase 6 differentiates them.
 
 import { COUNTRY_ARCHETYPES } from "./archetypes";
-import { generateChairName } from "./chairmen";
 import type { SimConfig } from "./config";
+import { generateGovernor } from "./governorPersonality";
 import {
   DEFAULT_TIER_PARAMS,
   computeDebtServiceRatio,
@@ -237,24 +237,19 @@ export function generateCountryEconomy(
   }));
 
   // Initial CB governor (foreign nations only — home's chair is the player,
-  // tracked in RunState.chairmen, so home leaves `governors` empty). Seed the
-  // governor's name from a sub-stream derived from the world-gen RNG's CURRENT
-  // state WITHOUT advancing it (getState, not next), salted per nation: this keeps
-  // the economic stepping stream byte-identical to pre-governor while still giving
-  // each nation/run its own distinct founding governor. Personality is neutral in
-  // the foundation; the tuning pass will sample it per archetype.
+  // tracked in RunState.chairmen, so home leaves `governors` empty). Seed it from a
+  // sub-stream derived from the world-gen RNG's CURRENT state WITHOUT advancing it
+  // (getState, not next), salted per nation: this keeps the economic stepping stream
+  // unshifted while still giving each nation/run its own distinct founding governor,
+  // sampled around its archetype's institutional character.
   const governors: readonly GovernorRecord[] = spec.isPlayer
     ? []
     : [
-        {
-          name: generateChairName(
-            subStream(rng.getState(), hashStringToU32("gov:" + spec.id)),
-          ),
-          startWeek: 0,
-          endWeek: null,
-          termsServed: 1,
-          personality: {},
-        },
+        generateGovernor(
+          subStream(rng.getState(), hashStringToU32("gov:" + spec.id)),
+          0,
+          spec.archetypeId,
+        ),
       ];
 
   const economy: CountryEconomy = {
