@@ -97,7 +97,6 @@ export function RunSetup() {
   const startNewRun = useGameStore((s) => s.startNewRun);
   const hasRun = useGameStore((s) => s.run !== null);
 
-  const [country, setCountry] = useState(defaults.countryName);
   const [chair, setChair] = useState(defaults.chairName);
   const [seed, setSeed] = useState<string>(String(defaults.seed));
   const [traits, setTraits] = useState<ChairTraitInstance[]>(
@@ -133,7 +132,7 @@ export function RunSetup() {
     setBusy(true);
     try {
       await startNewRun({
-        countryName: country.trim() || "Westoria",
+        countryName: "Westoria",
         chairName: chair.trim() || "Alex Kane",
         seed: seedNum,
         traits,
@@ -153,14 +152,12 @@ export function RunSetup() {
         </p>
 
         <div style={FIELD}>
-          <label style={LABEL}>Country</label>
-          <input
-            style={INPUT}
-            value={country}
-            onChange={(e) => setCountry(e.target.value)}
-            placeholder="Westoria"
-            maxLength={40}
-          />
+          <label style={LABEL}>Nation</label>
+          <div style={{ fontSize: 13, color: "var(--text-dim)", padding: "4px 0" }}>
+            <strong style={{ color: "var(--text)" }}>Westoria</strong> — a
+            diversified advanced-services economy. (Choosing which nation to run is
+            coming later; for now you helm Westoria.)
+          </div>
         </div>
 
         <div style={FIELD}>

@@ -3,7 +3,8 @@ import {
   type TimeSeriesAxisProps,
   useTimeSeriesAxis,
 } from "../charts/useTimeSeriesAxis";
-import { quarterLabel, useGameStore } from "../state/store";
+import { quarterLabel } from "../state/store";
+import { useViewedRun } from "./useViewed";
 import { DEFAULT_TIER_PARAMS } from "../sim/households";
 import { WEEKS_PER_YEAR } from "../sim/time";
 import { latestRelease, type PublishedStats } from "../sim/types";
@@ -105,7 +106,7 @@ const KPI_VALUE: React.CSSProperties = { fontSize: 18, fontVariantNumeric: "tabu
 const KPI_SUB: React.CSSProperties = { fontSize: 11, color: "var(--text-dim)" };
 
 export function HouseholdsTab() {
-  const run = useGameStore((s) => s.run);
+  const run = useViewedRun();
   const axis = useTimeSeriesAxis();
   if (!run) return null;
   // Everything on this tab is a PUBLISHED statistic: household credit and income

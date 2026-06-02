@@ -67,6 +67,17 @@ const TD_LEFT: React.CSSProperties = { ...TD, textAlign: "left" };
 
 const ROW_CLICKABLE: React.CSSProperties = { cursor: "pointer" };
 
+const VIEW_BTN: React.CSSProperties = {
+  background: "#1d3a5f",
+  color: "#cde0ff",
+  border: "1px solid #2d5a8f",
+  borderRadius: 4,
+  padding: "3px 8px",
+  cursor: "pointer",
+  fontSize: 11,
+  whiteSpace: "nowrap",
+};
+
 const BACK_BTN: React.CSSProperties = {
   background: "transparent",
   color: "var(--text-dim)",
@@ -129,6 +140,7 @@ function PeerOverview({
   cur: MacroState;
   onSelect: (id: string) => void;
 }) {
+  const setViewedCountry = useGameStore((s) => s.setViewedCountry);
   return (
     <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 12 }}>
       <div style={PANEL}>
@@ -139,10 +151,11 @@ function PeerOverview({
             marginBottom: 8,
           }}
         >
-          <h3 style={{ margin: 0, fontSize: 14 }}>Foreign peer countries</h3>
+          <h3 style={{ margin: 0, fontSize: 14 }}>Foreign nations</h3>
           <span style={{ fontSize: 12, color: "var(--text-dim)" }}>
             home FX index {cur.fxIndex.toFixed(3)} · global commodity shock{" "}
-            {(cur.commodityShock * 100).toFixed(1)} bp · click a row for details
+            {(cur.commodityShock * 100).toFixed(1)} bp · click a row to peek, or
+            “Enter view” to see the whole app from a nation’s seat
           </span>
         </div>
         <table style={TABLE}>
@@ -157,6 +170,7 @@ function PeerOverview({
               <th style={TH}>Policy rate</th>
               <th style={TH}>FX vs home</th>
               <th style={TH}>Openness</th>
+              <th style={TH}></th>
             </tr>
           </thead>
           <tbody>
@@ -188,6 +202,18 @@ function PeerOverview({
                   <td style={TD}>{p.fxVsHome.toFixed(3)}</td>
                   <td style={{ ...TD, color: "var(--text-dim)" }}>
                     {(p.profile.openness * 100).toFixed(0)}%
+                  </td>
+                  <td style={TD}>
+                    <button
+                      type="button"
+                      style={VIEW_BTN}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setViewedCountry(p.id);
+                      }}
+                    >
+                      Enter view →
+                    </button>
                   </td>
                 </tr>
               );

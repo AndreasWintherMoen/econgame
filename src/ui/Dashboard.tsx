@@ -6,6 +6,7 @@ import {
   monthLabel,
   useGameStore,
 } from "../state/store";
+import { useViewedRun } from "./useViewed";
 import {
   STANDARD_TENORS_MONTHS,
   type MacroState,
@@ -57,7 +58,7 @@ function sliceByWeek<T>(
 }
 
 export function Dashboard() {
-  const run = useGameStore((s) => s.run);
+  const run = useViewedRun();
   const range = useGameStore((s) => s.timeRange);
   const axis = useTimeSeriesAxis();
   if (!run) return null;

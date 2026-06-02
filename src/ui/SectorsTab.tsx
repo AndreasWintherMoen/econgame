@@ -4,7 +4,7 @@ import {
   type TimeSeriesAxisProps,
   useTimeSeriesAxis,
 } from "../charts/useTimeSeriesAxis";
-import { useGameStore } from "../state/store";
+import { useViewedRun } from "./useViewed";
 import { DEFAULT_SECTOR_PARAMS, paramsForSector, type SectorId } from "../sim/sectors";
 import {
   currentMacro,
@@ -113,7 +113,7 @@ const CARET: React.CSSProperties = {
 };
 
 export function SectorsTab() {
-  const run = useGameStore((s) => s.run);
+  const run = useViewedRun();
   const axis = useTimeSeriesAxis();
   // Accordion: at most one sector's detail panel is open at a time.
   const [expandedId, setExpandedId] = useState<SectorId | null>(null);

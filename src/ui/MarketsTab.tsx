@@ -4,6 +4,7 @@ import {
   useTimeSeriesAxis,
 } from "../charts/useTimeSeriesAxis";
 import { useGameStore } from "../state/store";
+import { useViewedRun } from "./useViewed";
 import { DEFAULT_TIER_PARAMS, paramsForTier } from "../sim/households";
 import {
   LONG_TENOR_MONTHS,
@@ -63,7 +64,7 @@ function aggregateReleasedYoY(
 }
 
 export function MarketsTab() {
-  const run = useGameStore((s) => s.run);
+  const run = useViewedRun();
   const axis = useTimeSeriesAxis();
   if (!run) return null;
   const cur = currentMacro(run);

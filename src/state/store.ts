@@ -79,6 +79,14 @@ interface GameStore {
   timeRange: TimeRange;
   setTimeRange: (r: TimeRange) => void;
 
+  /** Which nation the UI is currently viewing. "home" = the player's nation (full
+   * interactive game). Any peer id ("peer-1" …) puts the app in read-only observer
+   * mode (nation POV): every read-only tab renders that nation's economy + its own
+   * released stats, interactive controls + time advance are disabled, and a back
+   * button returns home. Session-only UI state (not serialized). */
+  viewedCountryId: string;
+  setViewedCountry: (id: string) => void;
+
   /** Per-chart legend visibility prefs: chartId → (series name → visible).
    * Persisted here so a user's show/hide choices survive chart remounts and
    * time-range changes. Session-only UI state — intentionally not part of the
@@ -133,6 +141,13 @@ function readSeedFromUrl(): number | null {
   if (!raw) return null;
   const n = Number.parseInt(raw, 10);
   return Number.isFinite(n) ? n : null;
+}
+
+/** The viewed-nation id from `?nation=…` (the lightweight nation-POV deep link). */
+function readViewedFromUrl(): string | null {
+  if (typeof window === "undefined") return null;
+  const raw = new URLSearchParams(window.location.search).get("nation");
+  return raw && raw.length > 0 ? raw : null;
 }
 
 function freshSeed(): number {
@@ -436,6 +451,20 @@ export const useGameStore = create<GameStore>((set, get) => ({
   timeRange: "5y",
   setTimeRange: (r) => set({ timeRange: r }),
 
+  viewedCountryId: readViewedFromUrl() ?? "home",
+  setViewedCountry: (id) => {
+    set({ viewedCountryId: id });
+    // Lightweight URL sync (no router): ?nation=peer-2, cleared for home.
+    try {
+      const url = new URL(window.location.href);
+      if (id === "home") url.searchParams.delete("nation");
+      else url.searchParams.set("nation", id);
+      window.history.replaceState(null, "", url.toString());
+    } catch {
+      /* non-browser env — ignore */
+    }
+  },
+
   chartLegends: {},
   setChartLegend: (id, selected) =>
     set((s) => ({ chartLegends: { ...s.chartLegends, [id]: selected } })),
@@ -555,7 +584,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
       pending: pendingFromMacro(currentMacro(run)),
       lastSavedAt: slot.savedAt,
       setupDefaults: opts,
+      viewedCountryId: "home", // a fresh run always starts in the player's seat
     }));
+    get().setViewedCountry("home"); // clear any ?nation= deep link
   },
 
   showSetup: () => {

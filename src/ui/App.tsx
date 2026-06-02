@@ -21,6 +21,7 @@ import { SavesPanel } from "./SavesPanel";
 import { SectorsTab } from "./SectorsTab";
 import { Tabs, type TabSpec } from "./Tabs";
 import { TopBar } from "./TopBar";
+import { useViewedNation } from "./useViewed";
 
 type TabId =
   | "policy"
@@ -84,6 +85,17 @@ const HEADER_BTN_INVALID: React.CSSProperties = {
   border: "1px solid #8a3a32",
 };
 
+// Observer-mode banner: a clear, persistent strip while viewing a foreign nation.
+const OBSERVER_BANNER: React.CSSProperties = {
+  background: "#3a2d12",
+  color: "#ffd9a0",
+  border: "1px solid #8a6a1f",
+  borderRadius: 6,
+  padding: "8px 14px",
+  marginBottom: 12,
+  fontSize: 13,
+};
+
 export function App() {
   const bootStatus = useGameStore((s) => s.bootStatus);
   const boot = useGameStore((s) => s.boot);
@@ -109,6 +121,19 @@ export function App() {
 
   const [tab, setTab] = useState<TabId>("policy");
   const [savesOpen, setSavesOpen] = useState(false);
+
+  // Nation-POV observer mode: when viewing a foreign nation, the read-only tabs
+  // render that nation, time advance is disabled, and home-only tabs are hidden.
+  const viewed = useViewedNation();
+  const observing = !viewed.isHome;
+  const setViewedCountry = useGameStore((s) => s.setViewedCountry);
+  const homeName = useGameStore((s) => s.run?.history.at(-1)?.name ?? "home");
+  const visibleTabs = observing
+    ? TABS.filter((t) => t.id !== "policy" && t.id !== "chairman")
+    : TABS;
+  // Policy/Chairman are home-only; fall back to Economy if we're on one while observing.
+  const activeTab: TabId =
+    observing && (tab === "policy" || tab === "chairman") ? "dashboard" : tab;
 
   // Intercept Next Quarter while the rate path is unresolved: send the player to the
   // Policy tab and flash the Rate Path instead of advancing.
@@ -158,7 +183,15 @@ export function App() {
           <button type="button" style={HEADER_BTN} onClick={showSetup}>
             new run
           </button>
-          {animating ? (
+          {observing ? (
+            <button
+              type="button"
+              style={HEADER_BTN_PRIMARY}
+              onClick={() => setViewedCountry("home")}
+            >
+              ← Back to {homeName}
+            </button>
+          ) : animating ? (
             <button
               type="button"
               style={HEADER_BTN_PRIMARY}
@@ -197,6 +230,13 @@ export function App() {
         </div>
       </header>
 
+      {observing && (
+        <div style={OBSERVER_BANNER}>
+          👁 Observing <strong>{viewed.name}</strong> — read-only nation view.
+          You're seeing this country's economy and its own released statistics;
+          your policy levers and time advance stay with your own nation.
+        </div>
+      )}
       <TopBar />
       <div
         style={{
@@ -210,16 +250,16 @@ export function App() {
         <UserInfo />
         <ActiveEventsBar />
       </div>
-      <Tabs<TabId> tabs={TABS} active={tab} onChange={setTab} />
-      {tab === "policy" && <PolicyPanel />}
-      {tab === "dashboard" && <Dashboard />}
-      {tab === "sectors" && <SectorsTab />}
-      {tab === "households" && <HouseholdsTab />}
-      {tab === "foreign" && <ForeignTab />}
-      {tab === "markets" && <MarketsTab />}
-      {tab === "history" && <HistoryTab />}
-      {tab === "events" && <EventsTab />}
-      {tab === "chairman" && <ChairmanTab />}
+      <Tabs<TabId> tabs={visibleTabs} active={activeTab} onChange={setTab} />
+      {activeTab === "policy" && <PolicyPanel />}
+      {activeTab === "dashboard" && <Dashboard />}
+      {activeTab === "sectors" && <SectorsTab />}
+      {activeTab === "households" && <HouseholdsTab />}
+      {activeTab === "foreign" && <ForeignTab />}
+      {activeTab === "markets" && <MarketsTab />}
+      {activeTab === "history" && <HistoryTab />}
+      {activeTab === "events" && <EventsTab />}
+      {activeTab === "chairman" && <ChairmanTab />}
 
       {savesOpen && <SavesPanel onClose={() => setSavesOpen(false)} />}
     </div>

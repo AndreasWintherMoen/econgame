@@ -1,4 +1,5 @@
-import { monthLabel, useGameStore } from "../state/store";
+import { monthLabel } from "../state/store";
+import { useViewedRun } from "./useViewed";
 import { pct } from "./format";
 
 const TABLE: React.CSSProperties = {
@@ -31,7 +32,7 @@ const TD_LEFT: React.CSSProperties = { ...TD, textAlign: "left" };
 const TD_DIM: React.CSSProperties = { ...TD, color: "var(--text-dim)" };
 
 export function HistoryTab() {
-  const run = useGameStore((s) => s.run);
+  const run = useViewedRun();
   if (!run) return null;
   const releases = run.releases;
 

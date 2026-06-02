@@ -1,4 +1,5 @@
-import { monthLabel, quarterLabel, useGameStore } from "../state/store";
+import { monthLabel, quarterLabel } from "../state/store";
+import { useViewedRun } from "./useViewed";
 import {
   LONG_TENOR_MONTHS,
   currentMacro,
@@ -54,7 +55,7 @@ function bp(delta: number): string {
 }
 
 export function TopBar() {
-  const run = useGameStore((s) => s.run);
+  const run = useViewedRun();
   if (!run) return null;
   const cur = currentMacro(run);
   const release = latestRelease(run);
