@@ -3,14 +3,20 @@ import { giniFromShares } from "./households";
 import { sampleNormal } from "./normal";
 import type { RNG } from "./rng";
 import { DEFAULT_SECTOR_PARAMS } from "./sectors";
+import type { SectorParams } from "./sectors";
 import { quarterFromWeek } from "./time";
 import type { MacroState, PublishedStats } from "./types";
 
 /** A sector's real output, reconstructed as the sim aggregates it: fixed output
  * share × potential GDP × (1 + the sector's output gap). Summed across sectors
- * this reproduces the domestic part of real GDP. */
-function sectorGDP(state: MacroState, i: number): number {
-  const w = DEFAULT_SECTOR_PARAMS[i]?.outputWeight ?? 0;
+ * this reproduces the domestic part of real GDP. `sectorParams` is the nation's
+ * composition (home = default; peers use their archetype's weights). */
+function sectorGDP(
+  state: MacroState,
+  i: number,
+  sectorParams: readonly SectorParams[],
+): number {
+  const w = sectorParams[i]?.outputWeight ?? 0;
   return w * state.potentialGDP * (1 + (state.sectors[i]?.outputGap ?? 0));
 }
 
@@ -131,6 +137,7 @@ export function publishQuarterlyStats(
   yearAgoTruth: MacroState | undefined,
   rng: RNG,
   config: SimConfig = DEFAULT_CONFIG,
+  sectorParams: readonly SectorParams[] = DEFAULT_SECTOR_PARAMS,
 ): PublishedStats {
   const base = publishInterimStats(truth, yearAgoTruth, rng, config);
   // Trailing-1y real GDP growth (YoY). 0 in the first warmup year, before a
@@ -150,7 +157,8 @@ export function publishQuarterlyStats(
   if (yearAgoTruth && yearAgoTruth.realGDP > 0) {
     sectorGdpContributions = truth.sectors.map((_, i) => {
       const contrib =
-        (sectorGDP(truth, i) - sectorGDP(yearAgoTruth, i)) / yearAgoTruth.realGDP;
+        (sectorGDP(truth, i, sectorParams) - sectorGDP(yearAgoTruth, i, sectorParams)) /
+        yearAgoTruth.realGDP;
       return contrib + sampleNormal(rng, 0, config.sectorContributionNoiseSigma);
     });
   }

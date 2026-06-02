@@ -58,6 +58,7 @@ export function createInitialRun(opts: InitialRunOptions): RunState {
     ],
     history: [initial],
     releases: [],
+    peerReleases: Object.fromEntries(initial.peers.map((p) => [p.id, []])),
     events: [],
     decisions: [],
     rng,

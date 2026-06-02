@@ -7,8 +7,9 @@ import {
 import { DEFAULT_CONFIG, type SimConfig } from "../sim/config";
 import { founderTaylorDecisions } from "../sim/founder";
 import { createInitialRun } from "../sim/init";
+import { sectorParamsFor } from "../sim/nations";
 import { publishInterimStats, publishQuarterlyStats } from "../sim/publish";
-import { mulberry32 } from "../sim/rng";
+import { hashStringToU32, mix32, mulberry32 } from "../sim/rng";
 import { step } from "../sim/step";
 import {
   WEEKS_PER_QUARTER,
@@ -181,6 +182,47 @@ function stateAtWeek(
   return history.find((s) => s.week === week);
 }
 
+/** Publish each foreign nation's released stats for the just-stepped week, on the
+ * same cadence as home. Each peer gets its own deterministic, per-nation
+ * measurement-noise stream (seeded from the run seed × nation id × week), so its
+ * releases are noisy/lagged like home's and independent across nations. The peer's
+ * truth is reconstructed as a MacroState-shaped view (its economy + the world
+ * clock/global shocks); its year-ago figures come from the matching peer in the
+ * stored history. Returns the updated per-nation release map. */
+function publishPeerReleases(
+  run: RunState,
+  newState: MacroState,
+  kind: "interim" | "quarterly",
+  config: SimConfig,
+): Record<string, readonly PublishedStats[]> {
+  const week = newState.week;
+  const yearAgo = stateAtWeek(run.history, week - WEEKS_PER_YEAR);
+  const out: Record<string, readonly PublishedStats[]> = { ...run.peerReleases };
+  const asState = (eco: MacroState["peers"][number], w: number): MacroState => ({
+    ...eco,
+    week: w,
+    commodityShock: 0,
+    levelShock: 0,
+    peers: [],
+    activeEvents: [],
+  });
+  for (const peer of newState.peers) {
+    const truth = asState(peer, week);
+    const yearAgoPeer = yearAgo?.peers.find((p) => p.id === peer.id);
+    const yearAgoTruth = yearAgoPeer ? asState(yearAgoPeer, yearAgo!.week) : undefined;
+    const noise = mulberry32(
+      mix32(mix32(run.seed >>> 0, hashStringToU32(peer.id)), week >>> 0),
+    );
+    const sectorParams = sectorParamsFor(peer.archetypeId);
+    const release =
+      kind === "quarterly"
+        ? publishQuarterlyStats(truth, yearAgoTruth, noise, config, sectorParams)
+        : publishInterimStats(truth, yearAgoTruth, noise, config);
+    out[peer.id] = [...(run.peerReleases[peer.id] ?? []), release];
+  }
+  return out;
+}
+
 /** Advance the run by a single weekly tick. Decisions are held constant; the
  * step function only emits decision-change events on the quarter boundary.
  *
@@ -200,6 +242,7 @@ function tickWeek(
   const stepped = step(prev, decisions, run.rng, config, mods);
   const events = [...run.events, ...stepped.events];
   let releases = run.releases;
+  let peerReleases = run.peerReleases;
   // Interim ("monthly") CPI/unemployment print on the mid-quarter release weeks.
   // The quarter-end print (with GDP) is emitted by finalizeQuarter. Noise is
   // drawn from the dedicated measurement stream so it never shifts the economy.
@@ -215,6 +258,7 @@ function tickWeek(
       config,
     );
     releases = [...releases, release];
+    peerReleases = publishPeerReleases(run, stepped.state, "interim", config);
     events.push({
       week: stepped.state.week,
       kind: "release",
@@ -225,6 +269,7 @@ function tickWeek(
     ...run,
     history: [...run.history, stepped.state],
     releases,
+    peerReleases,
     events,
   };
 }
@@ -246,6 +291,7 @@ function finalizeQuarter(
     run.noiseRng,
     config,
   );
+  const peerReleases = publishPeerReleases(run, endState, "quarterly", config);
   const releaseEvent: QuarterEvent = {
     week: endState.week,
     // Labelled by the quarter the report covers (releasedAtWeek − 1), e.g. a
@@ -292,6 +338,7 @@ function finalizeQuarter(
     history,
     decisions: [...run.decisions, decisions],
     releases: [...run.releases, release],
+    peerReleases,
     events: [...run.events, releaseEvent, ...transitionEvents],
   };
 }

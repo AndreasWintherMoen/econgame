@@ -279,6 +279,12 @@ export interface RunState {
   chairmen: readonly ChairmanRecord[];
   history: readonly MacroState[];
   releases: readonly PublishedStats[];
+  /** Per-foreign-nation released-stats streams, keyed by nation id ("peer-1" …).
+   * Each peer publishes its own noisy/lagged figures on the same cadence as home,
+   * so the nation-POV UI shows released stats (not true state) for every country —
+   * the same information the player has on home (immersion). Home's stream stays
+   * the top-level `releases`. */
+  peerReleases: Record<string, readonly PublishedStats[]>;
   events: readonly QuarterEvent[];
   decisions: readonly Decisions[];
   /** The economy's randomness: shocks, event rolls, reappointment dice. */

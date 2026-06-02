@@ -9,6 +9,10 @@ import type {
   RunState,
 } from "../sim/types";
 
+// Bumped to 29: per-nation released-stats streams (foreign-nations rework Phase 3).
+// RunState/SerializedRun gained peerReleases (each foreign nation's own noisy/lagged
+// release history, keyed by nation id), so the nation-POV UI shows released stats per
+// country. Old saves lack the field; rejected (no migration).
 // Bumped to 28: peers promoted to full economies (foreign-nations rework Phase 2).
 // MacroState.peers is now CountryEconomy[] (full economies: sectors, tiers, markets,
 // credit, credibility, bilateral FX) instead of the thin PeerCountry stub, and every
@@ -62,7 +66,7 @@ import type {
 // dead SectorState.employmentShare removed, dead aggregate config knobs dropped).
 // Saves are not migrated across schema versions — an incompatible save is
 // rejected and the app falls back to setup (see boot()).
-const SCHEMA_VERSION = 28;
+const SCHEMA_VERSION = 29;
 const KEY_PREFIX = "slot:";
 export const AUTOSAVE_ID = "autosave";
 
@@ -78,6 +82,8 @@ export interface SerializedRun {
   noiseRngState: number;
   history: MacroState[];
   releases: PublishedStats[];
+  /** Per-foreign-nation release streams, keyed by nation id. */
+  peerReleases: Record<string, PublishedStats[]>;
   events: QuarterEvent[];
   decisions: Decisions[];
 }
@@ -102,6 +108,9 @@ export function serializeRun(run: RunState): SerializedRun {
     noiseRngState: run.noiseRng.getState(),
     history: [...run.history],
     releases: [...run.releases],
+    peerReleases: Object.fromEntries(
+      Object.entries(run.peerReleases).map(([k, v]) => [k, [...v]]),
+    ),
     events: [...run.events],
     decisions: [...run.decisions],
   };
@@ -134,6 +143,7 @@ export function deserializeRun(s: SerializedRun): RunState {
     seed: s.seed,
     history: s.history,
     releases: s.releases,
+    peerReleases: s.peerReleases ?? {},
     events: s.events,
     decisions: s.decisions,
     rng,
