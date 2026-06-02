@@ -1164,12 +1164,32 @@ export function step(
       text: "FX reserves exhausted — currency defense can no longer be sustained",
     });
   }
-  const trade = computeHomeTrade(
-    peers,
-    prev.fxIndex,
-    fxInterventionEffect,
-    config,
-  );
+  // Route home's intervention through the BILATERAL rates (Phase 1). Home selling
+  // its own currency (effect > 0 ⇒ home weaker) raises every peer's fxVsHome by
+  // exp(effect) (each peer stronger vs home); buying (effect < 0) lowers them. This
+  // makes the intervention move the actual cross-rates — and home's index falls out
+  // of those moved rates — fixing the old disconnect where intervening cratered the
+  // FX index but left every cross-rate line frozen. RNG-free post-map transform on
+  // already-resolved peers (order/count-safe). Clamped to the same [0.2,5.0] band as
+  // stepFx, so it is algebraically index-neutral for home in the unclamped regime
+  // (exp(effect) factors straight back out of avg(1/fxVsHome)), with only a small,
+  // one-directional divergence when a peer is pinned at a band — which is MORE
+  // correct (a real bilateral rate can't exceed its band). The routed peers are what
+  // we STORE, so the cross-rate move persists and the peer CBs lean against it next
+  // tick (the currency-war channel, lagged). computeHomeTrade is then passed effect
+  // 0 — the move already lives in the peers (its own unit tests still exercise the
+  // internal exp(−effect) path directly).
+  const routedPeers =
+    fxInterventionEffect === 0
+      ? peers
+      : peers.map((p) => {
+          const routedFx = Math.max(
+            0.2,
+            Math.min(5.0, p.fxVsHome * Math.exp(fxInterventionEffect)),
+          );
+          return { ...p, fxVsHome: routedFx, fxIndex: routedFx };
+        });
+  const trade = computeHomeTrade(routedPeers, prev.fxIndex, 0, config);
   const fxIndex = trade.fxIndex * evHome.homeFxIndexMultiplier;
 
   // Step home's economy through the shared country engine with the resolved
@@ -1192,7 +1212,7 @@ export function step(
     fxReserves,
     fxFlowQuarterly: decisions.fxIntervention,
     activeEvents,
-    peers,
+    peers: routedPeers,
     sectorParams: sectorParamsFor(prev.archetypeId),
   };
   const { economy, events: countryEvents } = stepCountry(
@@ -1214,7 +1234,7 @@ export function step(
     worldDemandGap,
     levelShock,
     activeEvents,
-    peers,
+    peers: routedPeers,
   };
 
   // Emit order matches the old monolithic step: country decision/guidance events

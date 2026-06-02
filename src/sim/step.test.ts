@@ -649,11 +649,14 @@ describe("Phase 3 monetary tools", () => {
     expect(buy.fxReserves).toBeGreaterThan(0); // 40 spent < 100 on hand
   });
 
-  it("FX reserves are finite — a large sustained defense runs dry and the prop evaporates", () => {
-    // Buy home aggressively enough to burn the starting reserves within one
-    // quarter. Reserves floor at 0, a crisis event fires, and once the ammunition
-    // is gone the contemporaneous appreciation prop disappears — the index snaps
-    // back to (approximately) where no intervention would have left it.
+  it("FX reserves are finite — a large sustained defense runs dry, then the prop fades as the pushed rate mean-reverts", () => {
+    // Buy home aggressively enough to burn the starting reserves within one quarter.
+    // Reserves floor at 0 and a crisis event fires. Under the multilateral routing
+    // (Phase 1) the defense moves the STORED bilateral rates, so it PERSISTENTLY
+    // props home up (unlike the old flow-only model where the index snapped back the
+    // instant you stopped). Once the ammunition is gone the prop is no longer
+    // reinforced and MEAN-REVERTS back toward fair value over the following years —
+    // a currency sliding back, which is the more realistic currency-crisis dynamic.
     let s = createCalmInitialState(noShockConfig);
     const rng = mulberry32(5);
     let exhaustedEvent = false;
@@ -666,8 +669,20 @@ describe("Phase 3 monetary tools", () => {
     }
     expect(s.fxReserves).toBe(0);
     expect(exhaustedEvent).toBe(true);
-    const baseline = runFor(1, decisions(), 5);
-    expect(Math.abs(s.fxIndex - baseline.fxIndex)).toBeLessThan(0.005);
+    // Home was propped artificially STRONG while the defense lasted (buying home).
+    const propStrength = s.fxIndex - runFor(1, decisions(), 5).fxIndex;
+    expect(propStrength).toBeGreaterThan(0.01);
+    // With reserves gone, keep ordering the (now unfunded) defense: no new push
+    // lands, and PPP reversion fades the prop back toward where no intervention
+    // would have left it.
+    for (let q = 0; q < 60; q++) {
+      for (let i = 0; i < WEEKS_PER_QUARTER; i++) {
+        s = step(s, decisions({ fxIntervention: -200 }), rng, noShockConfig).state;
+      }
+    }
+    expect(Math.abs(s.fxIndex - runFor(61, decisions(), 5).fxIndex)).toBeLessThan(
+      propStrength * 0.5,
+    );
   });
 
   it("rate hike raises debt service ratio more for high-debt-service tiers", () => {
