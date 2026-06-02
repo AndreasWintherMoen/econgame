@@ -36,6 +36,7 @@ const DETERMINISTIC: SimConfig = {
   sectorShockMultiplier: 0,
   commodityShockSigma: 0,
   commodityCycleSigma: 0,
+  commodityWorldDemandGain: 0,
   peerInitGapSigma: 0,
   peerInitInflationSigma: 0,
   peerInitFxSigma: 0,

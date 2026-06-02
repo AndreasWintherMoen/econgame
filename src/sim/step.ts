@@ -1087,12 +1087,31 @@ export function step(
     arPersistWeekly(config.levelShockPersistence) * prev.levelShock +
     levelInnovation;
 
+  // World-demand proxy: GDP-weighted average output gap across ALL nations, from the
+  // PREV snapshot (one-tick lag → circularity-free). Weights are the frozen
+  // gdpShareVsHome (home = 1.0), so the average is independent of peer count/order.
+  // World-global; stored for telemetry and consumed by the commodity demand coupling
+  // just below (the shared aggregate the events overhaul's Issue 4 also needs).
+  let wdgWeight = prev.profile.gdpShareVsHome;
+  let wdgAcc = prev.profile.gdpShareVsHome * prev.outputGap;
+  for (const p of prev.peers) {
+    wdgWeight += p.profile.gdpShareVsHome;
+    wdgAcc += p.profile.gdpShareVsHome * p.outputGap;
+  }
+  const worldDemandGap = wdgWeight > 0 ? wdgAcc / wdgWeight : 0;
+
   // Commodity price gap = a SLOW multi-year supercycle + a FAST transitory part +
-  // event spikes. The slow cycle is the signal the player reads and trades around;
-  // the fast part is short-lived swings/noise. Both draw from the world stream
-  // (world-global, independent of any one nation's idiosyncratic draws). We store
-  // the slow cycle separately and recover the fast part as (shock − cycle), so the
-  // event spikes that landed on the fast AR(1) persist with the fast persistence.
+  // event spikes + a WORLD-DEMAND coupling. The slow cycle is the signal the player
+  // reads and trades around; the fast part is short-lived swings/noise; both draw
+  // from the world stream (world-global, independent of any one nation's
+  // idiosyncratic draws). The demand coupling (Phase 6) is a DIRECT additive term —
+  // commodityWorldDemandGain × the lagged worldDemandGap — so a global boom lifts
+  // prices and a global slump crashes them (the missing 2008/2020 dynamic). It is
+  // NOT in any AR(1), so it cannot amplify; and the loop it closes (price → each
+  // nation's gap via the commodity channel → worldDemandGap → price) is heavily
+  // damped because the world's GDP-weighted NET commodity exposure is ≈ 0 (exporters
+  // and importers offset), so the loop gain is ≪ 1. We store the slow cycle separately
+  // and recover the fast part as (shock − cycle − demand term).
   const commodityCycleInnovation = sampleNormal(
     worldRng,
     0,
@@ -1107,31 +1126,26 @@ export function step(
     0,
     arSigmaWeekly(config.commodityShockSigma, config.commodityShockPersistence),
   );
-  const prevCommodityFast = prev.commodityShock - prev.commodityCycle;
+  // Recover last tick's fast part: subtract the slow cycle AND the demand term that
+  // were folded into prev.commodityShock (prev.worldDemandGap is exactly the
+  // worldDemandGap used in it last tick).
+  const prevCommodityFast =
+    prev.commodityShock -
+    prev.commodityCycle -
+    config.commodityWorldDemandGain * prev.worldDemandGap;
   const commodityFast =
     arPersistWeekly(config.commodityShockPersistence) * prevCommodityFast +
     commodityFastInnovation +
     evHome.commodityShock;
 
-  const commodityShock = commodityCycle + commodityFast;
+  const commodityShock =
+    commodityCycle +
+    commodityFast +
+    config.commodityWorldDemandGain * worldDemandGap;
 
   // 3b. Peer evolution. Each foreign nation is a full economy stepped by the same
   //     engine as home (Phase 2), on its OWN sub-stream (salted by id) so its
   //     randomness is independent of home, the other peers, and the nation count.
-  // World-demand proxy: GDP-weighted average output gap across ALL nations, from
-  // the PREV snapshot (one-tick lag → circularity-free). Weights are the frozen
-  // gdpShareVsHome (home = 1.0), so the average is independent of peer count/order.
-  // World-global; stored for telemetry + the events-overhaul commodity demand
-  // coupling (Issue 4). NOT yet consumed by the economic pipeline — this is the
-  // Phase-0 scaffold of the multilateral-FX/trade rework (provably behaviour-neutral).
-  let wdgWeight = prev.profile.gdpShareVsHome;
-  let wdgAcc = prev.profile.gdpShareVsHome * prev.outputGap;
-  for (const p of prev.peers) {
-    wdgWeight += p.profile.gdpShareVsHome;
-    wdgAcc += p.profile.gdpShareVsHome * p.outputGap;
-  }
-  const worldDemandGap = wdgWeight > 0 ? wdgAcc / wdgWeight : 0;
-
   const peerWorld: PeerWorldContext = {
     newWeek,
     firstTickOfQuarter,

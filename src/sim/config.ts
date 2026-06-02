@@ -252,6 +252,13 @@ export interface SimConfig {
    * the price gap × this × DT, added to the bilateral-FX drift (leans against the
    * PPP reversion to park at a bounded deviation). */
   commodityFxElasticity: number;
+  /** World-demand → commodity-price coupling. The (lagged) GDP-weighted world output
+   * gap × this is added DIRECTLY to the commodity price gap, so a global boom lifts
+   * commodity prices and a global slump crashes them. Not in any AR(1) (cannot
+   * amplify); the loop it closes is heavily damped (the world's net commodity
+   * exposure is ≈0). Deliberately conservative — it feeds home's near-unstable
+   * deflation spiral (importer + cheap-commodity disinflation), so kept on the low end. */
+  commodityWorldDemandGain: number;
   /** σ for peer initial output-gap noise. */
   peerInitGapSigma: number;
   /** σ for peer initial inflation deviation from target. */
@@ -668,6 +675,10 @@ export const DEFAULT_CONFIG: SimConfig = {
   commodityOutputElasticity: 0.06,
   commodityCostPushElasticity: 0.06,
   commodityFxElasticity: 0.02,
+  // Conservative: a deep global recession (world gap ~ −10%) shaves ~5% off
+  // commodity prices. Verified not to fatten home's deflation tail; the events
+  // overhaul can tune it up alongside the downside commodity events.
+  commodityWorldDemandGain: 0.5,
   peerInitGapSigma: 0.005,
   peerInitInflationSigma: 0.005,
   peerInitFxSigma: 0.05,

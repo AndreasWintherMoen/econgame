@@ -143,6 +143,54 @@ describe("Phase 2 — peer FX feeds its own output (computeNationTrade)", () => 
   });
 });
 
+describe("Phase 6 — world-demand → commodity coupling", () => {
+  // Commodity noise off, the demand coupling ON (DEFAULT gain), so commodityShock
+  // moves only via the world-demand term.
+  const CFG: SimConfig = {
+    ...DEFAULT_CONFIG,
+    demandShockSigma: 0,
+    supplyShockSigma: 0,
+    equityNoiseSigma: 0,
+    tpShockSigma: 0,
+    levelShockSigma: 0,
+    sectorShockMultiplier: 0,
+    commodityShockSigma: 0,
+    commodityCycleSigma: 0,
+    peerInitGapSigma: 0,
+    peerInitInflationSigma: 0,
+    peerInitFxSigma: 0,
+    peerInitSizeSigma: 0,
+    eventTriggerMultiplier: 0,
+  };
+  const allGaps = (g: number): MacroState => {
+    const base = createCalmInitialState(CFG, mulberry32(5));
+    return { ...base, outputGap: g, peers: base.peers.map((p) => ({ ...p, outputGap: g })) };
+  };
+  const stepWeeks = (s: MacroState, weeks: number): MacroState => {
+    const rng = mulberry32(5 * 1_000_003);
+    let cur = s;
+    for (let w = 0; w < weeks; w++) cur = step(cur, decisions(0), rng, CFG, NEUTRAL_MODIFIERS).state;
+    return cur;
+  };
+
+  it("a global boom lifts commodity prices; a global slump crashes them", () => {
+    // One tick after the impulse, worldDemandGap still equals the injected gap.
+    const boom = stepWeeks(allGaps(0.05), 1);
+    const slump = stepWeeks(allGaps(-0.05), 1);
+    expect(boom.commodityShock).toBeGreaterThan(0);
+    expect(slump.commodityShock).toBeLessThan(0);
+    expect(boom.commodityShock).toBeGreaterThan(slump.commodityShock);
+  });
+
+  it("the demand→commodity loop DECAYS (no amplification/oscillation)", () => {
+    // A one-off global-gap impulse: as the gaps mean-revert the commodity-price
+    // response fades, it does not grow or oscillate (the loop gain is ≪ 1).
+    const early = stepWeeks(allGaps(0.05), 1).commodityShock;
+    const late = stepWeeks(allGaps(0.05), 200).commodityShock;
+    expect(Math.abs(late)).toBeLessThan(Math.abs(early));
+  });
+});
+
 describe("Phase 5 — currency war stays bounded", () => {
   // No-shock so we isolate the intervention/war dynamics.
   const CFG: SimConfig = {

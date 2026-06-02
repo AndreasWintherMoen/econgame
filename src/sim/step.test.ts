@@ -19,6 +19,7 @@ const noShockConfig = {
   sectorShockMultiplier: 0,
   commodityShockSigma: 0,
   commodityCycleSigma: 0,
+  commodityWorldDemandGain: 0,
   peerInitGapSigma: 0,
   peerInitInflationSigma: 0,
   peerInitFxSigma: 0,
@@ -170,14 +171,15 @@ describe("step (closed-economy macro core)", () => {
     // The per-country RNG sub-streams (salted by country id) make home's
     // randomness independent of how many peers exist, their order, or how much
     // they draw — the guarantee the foreign-nations rework relies on. With the
-    // event channel and trade coupling switched off (the only other home↔peer
-    // links), scrambling the peer set must leave home's economy byte-identical.
+    // event channel, trade coupling, and commodity-demand coupling switched off (the
+    // home↔peer economic links), scrambling the peer set must leave home byte-identical.
     // (fxIndex/peers/worldDemandGap are the peer-derived fields, so they're excluded.)
     const decoupled: SimConfig = {
       ...DEFAULT_CONFIG,
       eventTriggerMultiplier: 0,
       tradePeerGapElasticity: 0,
       tradeFxElasticity: 0,
+      commodityWorldDemandGain: 0, // the commodity demand coupling is a home↔peer link too
     };
     const runHome = (
       mutate: (p: MacroState["peers"]) => MacroState["peers"],
@@ -212,6 +214,7 @@ describe("step (closed-economy macro core)", () => {
       eventTriggerMultiplier: 0,
       tradePeerGapElasticity: 0,
       tradeFxElasticity: 0,
+      commodityWorldDemandGain: 0, // the commodity demand coupling is a home↔peer link too
     };
     const runWorld = (termLengthQuarters: number): MacroState => {
       const cfg: SimConfig = { ...decoupled, termLengthQuarters };
