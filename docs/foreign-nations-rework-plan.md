@@ -331,7 +331,21 @@ viable — no decimation needed, as planned. Original scope below.
 - **Acceptance:** a 40-year, 6-nation save writes, loads, and renders all nations' charts; size
   and load time sane.
 
-### Phase 5 — UI: nation POV + observer mode + routing
+### Phase 5 — UI: nation POV + observer mode + routing — DONE 2026-06-02 (commit 4a4ef12)
+**Done:** click a nation → the whole app renders from its seat, read-only. Store gains
+`viewedCountryId` + `setViewedCountry`, synced to a `?nation=<id>` deep link (lightweight, no
+router; resets to home on new run). `useViewedRun()` (src/ui/useViewed.ts) returns a SYNTHETIC
+`RunState` whose `history`/`releases` are swapped to the viewed nation's — so each read-only tab
+needed only a one-line change (`s.run` → `useViewedRun()`) and all its `currentMacro`/`run.history`/
+`run.releases` code renders the viewed nation unchanged. Economy/Sectors/Households/Markets/History/
+TopBar routed through it. Observer mode: a banner + "Back to <home>" button, Policy + Chairman tabs
+hidden, Next Quarter disabled (time advances from home only). ForeignTab gained an "Enter view →"
+button per nation. RunSetup's editable country-name field removed (home's name comes from its
+archetype; static "Westoria" note). Verified live (entered Zayambe's POV → its full economy renders,
+URL synced, Back restores the home game; home play untouched). 144 tests green. **Deferred polish
+(small):** AI-reasoning debug overlay (why the peer CB chose its last move — wants `centralBankPolicy`
+to emit a reasoning trace); UserInfo panel still shows the player's identity in a POV; the Foreign
+tab keeps "vs home" framing (peer-relative multilateral view is Phase 6). Original scope below.
 - Add **"viewed country"** state + `/nations/{id}` URL sync (lightweight hash/search-param
   router; avoid a heavy dep unless we want react-router). Default view = home.
 - Introduce `viewedEconomy/History/Releases` accessors; **route every tab through them** (the
