@@ -271,7 +271,23 @@ Split the scary refactor into TWO sub-steps with different, complementary safety
   pre/post) plus an adversarial "find where home diverged" pass.
 - Then SCHEMA bump + update call sites (founder/peer/UI/init/persistence) for the new shape; commit.
 
-### Phase 2 — Promote peers to full economies (sim)
+### Phase 2 — Promote peers to full economies (sim) — DONE 2026-06-02 (commit 7b2d89c)
+**Done:** `nations.ts` builds every nation (home + 5 peers) from its archetype sector composition
+(`archetypes.ts`, finally consumed) + a structural `NationProfile` (r*, target, trade weights, FX
+dynamics); home is the player-flagged `default` archetype and reproduces the old home seed.
+`CountryEconomy` gained id/name/archetypeId/profile + bilateral fxVsHome/fxAnchor/fxShock;
+`MacroState.peers` is now `CountryEconomy[]`. The world loop steps each peer through the SAME
+`stepCountry` as home (its CB = the shared `centralBankPolicy`, deciding quarterly, on its own RNG
+sub-stream + neutral-rate config + sector params), then evolves its bilateral FX (`stepFx`).
+`events.ts` `aggregateCountryEffects` unifies host (rich) vs target (thin) event effects so events
+drive every nation's full pipeline. SCHEMA 27→28. **Verified:** 144 tests green; a 30y×30-seed sweep
++ a live warmup show all 6 nations believable & distinct (EMs run hotter w/ weaker FX, advanced
+economies anchored ~2%) — no cartoon inflation/rates, none exploding; warmup 6 economies in ~113 ms.
+**Deferred to Phase 6 (by the user's "one brain, tune params per archetype" decision):** per-archetype
+CB *personality* (Taylor aggressiveness, crisis damper, managed-float FX), the continuous
+commodity-cycle channel, and multilateral (peer↔peer, peer←home) trade — peers are home-centric/closed
+to trade-in for now. Original scope notes below.
+
 - Build **one uniform nation generator** that turns an archetype into a full `CountryEconomy`
   — **finally consume the parked `archetypes.ts` sector compositions** (energy-heavy, agrarian,
   finance-heavy, …) plus the `ARCHETYPE_PROFILES` dynamics knobs. Households, sectors, yield
