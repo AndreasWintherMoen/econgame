@@ -15,27 +15,35 @@ This doc is the living roadmap. It supersedes the thin-stub peer model described
 **DONE:** Phases 0–5 (full peer economies + nation-POV UI). **Phase 6 Thread A** (per-archetype
 governor *personalities* + procedural governors) and **Thread B** (FX-intervention + reserve-ratio
 CB rules). Plus a round of **FX correctness fixes** (index orientation, the rate→FX carry sign, the
-extreme-intervention negative-index guard) — all committed, 169 tests green.
+extreme-intervention negative-index guard). **Commodity-cycle channel** (item 1 below): signed
+per-nation `commodityExposure` drives a terms-of-trade output swing + importer cost-push + a
+petrocurrency FX drift, all off a slow commodity *supercycle* + a fast/event component; new
+Markets-tab "Commodity price index" chart. 177 tests green; magnitude/health-sweep + 1000-seed
+tail-safety verified. All committed.
 
 **REMAINING work, in the agreed implementation ORDER (decided 2026-06-02 — sequenced to minimise
 rework):**
 
-1. **Commodity-cycle channel** ← **DO THIS NEXT.** Self-contained, no prerequisites; a good warm-up
-   that makes the petrostate/commodity nations visibly ride a continuous oil/commodity cycle. **Plan
-   first, then build** (it's a real feature, not a tweak — sketch the approach for Andreas's sign-off).
-2. **Multilateral-FX / trade rework** — the structural foundation: de-home-centrics FX/trade, lets a
-   peer's FX feed its OWN output, and folds in the home-intervention bilateral-routing + currency-war
-   spillover captured in the Phase-6 notes below. Design-heavy → plan-first.
+1. ~~**Commodity-cycle channel**~~ ✅ **DONE 2026-06-02.** Built, swept, committed. Known follow-up
+   captured in `docs/events-overhaul-plan.md` **Issue 4**: commodity *events* are all upward, so the
+   price carries a ~+1.7pp permanent tilt — fix via demand-coupling + downside events (or a stopgap
+   mean-offset); **recalibrate after the events overhaul**.
+2. **Multilateral-FX / trade rework** ← **DO THIS NEXT.** The structural foundation: de-home-centrics
+   FX/trade, lets a peer's FX feed its OWN output, and folds in the home-intervention bilateral-routing
+   + currency-war spillover captured in the Phase-6 notes below. Design-heavy → **plan-first**. Note the
+   cross-link: the **world-demand proxy** (GDP-weighted avg output gap across nations) this thread needs
+   is the same machinery `events-overhaul-plan.md` Issue 4 wants for commodity demand-coupling — build
+   once, share.
 3. **Events-system overhaul** — MUST come after #2 (its cross-nation event *spillover* should ride the
    multilateral trade/FX coupling, else rework). Plan in `docs/events-overhaul-plan.md` (symmetric
-   per-nation events; the phase-in/out envelopes in `docs/event-envelopes-plan.md`; chained boom→bust).
+   per-nation events; the phase-in/out envelopes in `docs/event-envelopes-plan.md`; chained boom→bust;
+   the commodity-event asymmetry = Issue 4).
 4. **Nation-picker** (+ batch the small polish here) — the CAPSTONE: do it LAST so "play as any
    archetype" inherits all the above for free with minimal rework. Small polish backlog: cap the
    FX-intervention lever; the observe-a-peer UserInfo identity leak; the TopBar/output-gap true-state peeks.
 
 *Why this order:* events-after-multilateral and nation-picker-last are the firm constraints; commodity
-is independent so it leads as a low-risk warm-up. (Swapping 1↔2 is acceptable if we'd rather do the big
-foundation first.)
+led as a low-risk warm-up and is now done.
 
 ---
 

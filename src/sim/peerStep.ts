@@ -14,6 +14,11 @@ export interface FxContext {
   homePolicyRate: number;
   /** Home's anchored expected inflation (prev tick). */
   homeInflationExpected: number;
+  /** Global commodity price gap this tick (the petrocurrency driver). */
+  commodityShock: number;
+  /** Home's signed commodityExposure — the FX drift is relative (peer − home), so
+   * an oil boom appreciates an exporter peer AGAINST a less-exposed/importer home. */
+  homeCommodityExposure: number;
 }
 
 /** Evolve a peer's bilateral exchange rate vs home for one week: a carry /
@@ -53,9 +58,19 @@ export function stepFx(
     config.fxPppReversion *
     ((prevEco.fxAnchor - prevEco.fxVsHome) / prevEco.fxVsHome) *
     DT;
+  // Petrocurrency drift: a commodity price rise appreciates the currency of the
+  // more commodity-exposed nation. The drift is RELATIVE (peer − home), so an oil
+  // boom (commodityShock > 0) pushes an exporter peer (high exposure) UP against a
+  // less-exposed or net-importer home, and a net-importer peer DOWN. Leans against
+  // the PPP reversion, parking the rate at a bounded deviation. × DT.
+  const commodityFxPull =
+    config.commodityFxElasticity *
+    (profile.commodityExposure - home.homeCommodityExposure) *
+    home.commodityShock *
+    DT;
   const fxShock =
     arPersistWeekly(profile.fxPersistence) * prevEco.fxShock + fxInnovation;
-  const fxTargetDelta = uipPull + fxReversion;
+  const fxTargetDelta = uipPull + fxReversion + commodityFxPull;
   const fxVsHomeRaw =
     prevEco.fxVsHome *
     (1 + fxTargetDelta + fxShock - prevEco.fxShock) *

@@ -70,7 +70,10 @@ import type {
 // snapshot gained `governors` (the foreign-nation succession list; home leaves it
 // empty), so the field rides inside each MacroState in `history` automatically —
 // no per-field serialization, just a version gate that rejects pre-30 saves.
-const SCHEMA_VERSION = 30;
+// v31: the commodity-cycle channel — each MacroState gained `commodityCycle` (the
+// slow supercycle component) and each NationProfile's `commoditySensitivity` became
+// the signed `commodityExposure`; both ride inside `history` automatically.
+const SCHEMA_VERSION = 31;
 const KEY_PREFIX = "slot:";
 export const AUTOSAVE_ID = "autosave";
 

@@ -77,9 +77,13 @@ export interface NationProfile {
   gdpShareVsHome: number;
   /** Bilateral-trade openness with home (share of GDP traded). */
   openness: number;
-  /** Loading on the global commodity shock (cost-push into inflation). Reserved
-   * for Phase 6 commodity-cycle tuning; 0 = no continuous commodity channel. */
-  commoditySensitivity: number;
+  /** SIGNED commodity terms-of-trade exposure. Positive = net commodity EXPORTER
+   * (a price rise is a windfall: output booms, currency strengthens); negative =
+   * net IMPORTER (a price rise is a squeeze: cost-push inflation + output drag =
+   * stagflation). Magnitude = how much commodities matter to the economy. Drives
+   * the commodity-cycle channel in stepCountry/stepFx (commodityOutputElasticity,
+   * commodityCostPushElasticity, commodityFxElasticity). 0 = commodity-neutral. */
+  commodityExposure: number;
   /** Persistence of the bilateral FX AR(1) shock. */
   fxPersistence: number;
   /** Stddev of quarterly bilateral-FX shock innovations (fraction of the rate). */
@@ -231,8 +235,16 @@ export interface CountryEconomy {
 export interface MacroState extends CountryEconomy {
   /** Weeks since week 0. There are 13 weeks per quarter. World-global (one clock). */
   week: number;
-  /** Global commodity-price shock (AR(1)). Drives peer supply via commoditySensitivity. */
+  /** Global commodity-price gap (1.0 baseline ⇒ stored as the deviation, 0 = baseline).
+   * The sum of the SLOW supercycle (commodityCycle) + a FAST transitory AR(1) +
+   * event spikes. Drives every nation's terms-of-trade/cost-push/FX via its signed
+   * `commodityExposure`. World-global: one world price all nations face. */
   commodityShock: number;
+  /** The SLOW supercycle component of the commodity price gap (AR(1), multi-year).
+   * Stored separately so the fast transitory part can be recovered as
+   * (commodityShock − commodityCycle) each tick, and so the UI can plot the
+   * underlying trend apart from the noise. World-global. */
+  commodityCycle: number;
   /** AR(1) level shock — parallel shift of every tenor (money-market jitter).
    * World-global: a single money-market level shock shared across nations. */
   levelShock: number;

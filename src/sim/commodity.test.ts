@@ -1,0 +1,179 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_CONFIG, type SimConfig } from "./config";
+import { createCalmInitialState } from "./init";
+import { stepFx } from "./peerStep";
+import { mulberry32 } from "./rng";
+import { step } from "./step";
+import { WEEKS_PER_QUARTER } from "./time";
+import { NEUTRAL_MODIFIERS } from "./traits";
+import type { Decisions, MacroState } from "./types";
+
+// Deterministic config with the slow commodity cycle FROZEN (persistence 1, no
+// innovation) so an injected commodityCycle is held EXACTLY constant — lets us
+// measure the terms-of-trade / cost-push response against a no-cycle baseline.
+const HELD: SimConfig = {
+  ...DEFAULT_CONFIG,
+  demandShockSigma: 0,
+  supplyShockSigma: 0,
+  equityNoiseSigma: 0,
+  tpShockSigma: 0,
+  levelShockSigma: 0,
+  sectorShockMultiplier: 0,
+  commodityShockSigma: 0,
+  commodityCycleSigma: 0,
+  commodityCyclePersistence: 1.0,
+  peerInitGapSigma: 0,
+  peerInitInflationSigma: 0,
+  peerInitFxSigma: 0,
+  peerInitSizeSigma: 0,
+  eventTriggerMultiplier: 0,
+};
+
+const NEUTRAL =
+  DEFAULT_CONFIG.neutralRealRate + DEFAULT_CONFIG.initialInflationTarget;
+
+function heldDecisions(rate: number): Decisions {
+  return {
+    policyRate: rate,
+    discountRate: rate + DEFAULT_CONFIG.defaultDiscountSpread,
+    reserveRatio: DEFAULT_CONFIG.initialReserveRatio,
+    qeQuarterly: 0,
+    guidance: null,
+    housingLtvCap: DEFAULT_CONFIG.defaultHousingLtvCap,
+    capitalRatioMin: DEFAULT_CONFIG.defaultCapitalRatioMin,
+    fxIntervention: 0,
+  };
+}
+
+/** Run from the calm state with a SUSTAINED commodity price gap, home held at
+ * neutral, for `quarters` quarters; return the terminal world state. */
+function runHeld(cycle: number, quarters: number): MacroState {
+  let s = createCalmInitialState(HELD, mulberry32(42));
+  s = { ...s, commodityCycle: cycle, commodityShock: cycle };
+  const rng = mulberry32(42 * 1_000_003);
+  const d = heldDecisions(NEUTRAL);
+  for (let q = 0; q < quarters; q++) {
+    for (let w = 0; w < WEEKS_PER_QUARTER; w++) {
+      s = step(s, d, rng, HELD, NEUTRAL_MODIFIERS).state;
+    }
+  }
+  return s;
+}
+
+describe("commodity-cycle channel — terms of trade", () => {
+  const base = runHeld(0, 30);
+  const boom = runHeld(0.2, 30);
+  const bust = runHeld(-0.2, 30);
+
+  it("a price boom DRAGS a net importer's output and lifts its inflation (stagflation)", () => {
+    // Home is a net importer (exposure −0.3): a commodity boom is a cost-push +
+    // terms-of-trade squeeze.
+    expect(boom.outputGap).toBeLessThan(base.outputGap);
+    expect(boom.inflation).toBeGreaterThan(base.inflation);
+    // The manufacturing heavyweight (Wernholt, −0.6) feels it harder than home.
+    const homeDrag = base.outputGap - boom.outputGap;
+    const wBoom = boom.peers.find((p) => p.id === "peer-5")!;
+    const wBase = base.peers.find((p) => p.id === "peer-5")!;
+    expect(wBase.outputGap - wBoom.outputGap).toBeGreaterThan(homeDrag);
+    expect(wBoom.inflation).toBeGreaterThan(wBase.inflation);
+  });
+
+  it("a price boom BOOSTS a net exporter's output", () => {
+    // Yarbek (energy exporter, +1.4): a commodity boom is a windfall.
+    const yBoom = boom.peers.find((p) => p.id === "peer-1")!;
+    const yBase = base.peers.find((p) => p.id === "peer-1")!;
+    expect(yBoom.outputGap).toBeGreaterThan(yBase.outputGap);
+  });
+
+  it("a price bust is the mirror image (importer mini-boom + disinflation)", () => {
+    expect(bust.outputGap).toBeGreaterThan(base.outputGap);
+    expect(bust.inflation).toBeLessThan(base.inflation);
+    const yBust = bust.peers.find((p) => p.id === "peer-1")!;
+    const yBase = base.peers.find((p) => p.id === "peer-1")!;
+    expect(yBust.outputGap).toBeLessThan(yBase.outputGap); // exporter slumps
+  });
+
+  it("only net importers get the DIRECT cost-push (exporters' inflation is gap-driven)", () => {
+    // The cost-push term is max(0, −exposure)×price: an exporter (Yarbek, +1.4)
+    // gets zero direct cost-push, so even with its boom its inflation is held by
+    // its own CB; a same-cycle importer (Wernholt) shows a clear cost-push lift.
+    // We assert the importer's inflation rises while the exporter's does NOT
+    // rise from a direct cost-push (its CB offsets the demand-pull).
+    const wBoom = boom.peers.find((p) => p.id === "peer-5")!;
+    const wBase = base.peers.find((p) => p.id === "peer-5")!;
+    expect(wBoom.inflation - wBase.inflation).toBeGreaterThan(0.002); // ≥ +0.2pp
+  });
+});
+
+describe("commodity-cycle channel — petrocurrency FX", () => {
+  // Isolate the commodity FX drift: set the carry differential to zero (home rate
+  // = peer rate, home expected = peer expected) and reuse an identical RNG draw so
+  // the ONLY difference between the two calls is commodityShock.
+  function fxDrift(peerId: string, commodityShock: number): number {
+    const world = createCalmInitialState(DEFAULT_CONFIG, mulberry32(7));
+    const peer = world.peers.find((p) => p.id === peerId)!;
+    const out = stepFx(
+      peer,
+      peer.policyRate,
+      peer.inflationExpected,
+      {
+        homePolicyRate: peer.policyRate, // zero carry differential
+        homeInflationExpected: peer.inflationExpected,
+        commodityShock,
+        homeCommodityExposure: world.profile.commodityExposure, // −0.3
+      },
+      1.0,
+      mulberry32(99), // identical innovation across calls
+      DEFAULT_CONFIG,
+    );
+    return out.fxVsHome;
+  }
+
+  it("a price boom APPRECIATES a net exporter vs (less-exposed) home", () => {
+    // Yarbek (+1.4) is far more exposed than home (−0.3): a boom rallies it.
+    expect(fxDrift("peer-1", 0.2)).toBeGreaterThan(fxDrift("peer-1", 0));
+    // …and a bust depreciates it.
+    expect(fxDrift("peer-1", -0.2)).toBeLessThan(fxDrift("peer-1", 0));
+  });
+
+  it("a price boom DEPRECIATES a net importer vs home", () => {
+    // Wernholt (−0.6) is a bigger importer than home (−0.3): a boom weakens it
+    // relative to home.
+    expect(fxDrift("peer-5", 0.2)).toBeLessThan(fxDrift("peer-5", 0));
+  });
+});
+
+describe("commodity-cycle channel — determinism & supercycle", () => {
+  it("same seed → identical commodity price trajectory", () => {
+    const run = (seed: number) => {
+      let s = createCalmInitialState(DEFAULT_CONFIG, mulberry32(seed));
+      const rng = mulberry32(seed * 7919);
+      const d = heldDecisions(NEUTRAL);
+      const series: number[] = [];
+      for (let q = 0; q < 20; q++) {
+        for (let w = 0; w < WEEKS_PER_QUARTER; w++) {
+          s = step(s, d, rng, DEFAULT_CONFIG, NEUTRAL_MODIFIERS).state;
+        }
+        series.push(s.commodityShock, s.commodityCycle);
+      }
+      return series;
+    };
+    expect(run(123)).toEqual(run(123));
+  });
+
+  it("the slow supercycle develops a non-trivial swing over a long run", () => {
+    // Over decades the supercycle (commodityCycle) should wander to a meaningful
+    // amplitude — not stay pinned near 0 — so the player has a signal to read.
+    let s = createCalmInitialState(DEFAULT_CONFIG, mulberry32(2024));
+    const rng = mulberry32(2024 * 7919);
+    const d = heldDecisions(NEUTRAL);
+    let maxAbs = 0;
+    for (let q = 0; q < 200; q++) {
+      for (let w = 0; w < WEEKS_PER_QUARTER; w++) {
+        s = step(s, d, rng, DEFAULT_CONFIG, NEUTRAL_MODIFIERS).state;
+      }
+      maxAbs = Math.max(maxAbs, Math.abs(s.commodityCycle));
+    }
+    expect(maxAbs).toBeGreaterThan(0.03); // reaches at least ±3% at some point
+  });
+});

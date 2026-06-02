@@ -57,7 +57,7 @@ const HOME_SPEC: NationSpec = {
     neutralRealRate: 0.0098,
     gdpShareVsHome: 1.0,
     openness: 0.15,
-    commoditySensitivity: 0.3,
+    commodityExposure: -0.3, // mild net importer (diversified advanced economy)
     fxPersistence: 0.88, // unused (home is the FX numeraire), kept for symmetry
     fxShockSigma: 0.01,
     fxUipStrength: 0.4,
@@ -78,7 +78,7 @@ const PEER_SPECS: NationSpec[] = [
       neutralRealRate: 0.012,
       gdpShareVsHome: 0.4,
       openness: 0.1,
-      commoditySensitivity: 1.4,
+      commodityExposure: 1.4, // big oil/gas exporter — commodities dominate
       fxPersistence: 0.88,
       fxShockSigma: 0.02,
       fxUipStrength: 0.3,
@@ -94,7 +94,7 @@ const PEER_SPECS: NationSpec[] = [
       neutralRealRate: 0.02,
       gdpShareVsHome: 0.2,
       openness: 0.08,
-      commoditySensitivity: 0.7,
+      commodityExposure: 0.7, // food/agri exporter
       fxPersistence: 0.8,
       fxShockSigma: 0.03,
       fxUipStrength: 0.25,
@@ -110,7 +110,7 @@ const PEER_SPECS: NationSpec[] = [
       neutralRealRate: 0.005,
       gdpShareVsHome: 0.25,
       openness: 0.2,
-      commoditySensitivity: 0.3,
+      commodityExposure: -0.2, // services/financial hub, small net importer
       fxPersistence: 0.9,
       fxShockSigma: 0.01,
       fxUipStrength: 0.5,
@@ -126,7 +126,7 @@ const PEER_SPECS: NationSpec[] = [
       neutralRealRate: 0.015,
       gdpShareVsHome: 0.45,
       openness: 0.12,
-      commoditySensitivity: 0.8,
+      commodityExposure: 0.2, // diversified emerging — slight net-exporter tilt
       fxPersistence: 0.83,
       fxShockSigma: 0.022,
       fxUipStrength: 0.3,
@@ -142,7 +142,7 @@ const PEER_SPECS: NationSpec[] = [
       neutralRealRate: 0.008,
       gdpShareVsHome: 0.55,
       openness: 0.18,
-      commoditySensitivity: 0.5,
+      commodityExposure: -0.6, // manufacturing heavyweight — imports raw inputs/energy
       fxPersistence: 0.88,
       fxShockSigma: 0.012,
       fxUipStrength: 0.45,
@@ -302,6 +302,7 @@ export function generateCountryEconomy(
     ...economy,
     week: 0,
     commodityShock: 0,
+    commodityCycle: 0,
     levelShock: 0,
     peers: [],
     activeEvents: [],

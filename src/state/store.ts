@@ -217,6 +217,7 @@ function publishPeerReleases(
     ...eco,
     week: w,
     commodityShock: 0,
+    commodityCycle: 0,
     levelShock: 0,
     peers: [],
     activeEvents: [],

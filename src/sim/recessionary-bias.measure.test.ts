@@ -28,6 +28,7 @@ const DETERMINISTIC: SimConfig = {
   levelShockSigma: 0,
   sectorShockMultiplier: 0,
   commodityShockSigma: 0,
+  commodityCycleSigma: 0,
   peerInitGapSigma: 0,
   peerInitInflationSigma: 0,
   peerInitFxSigma: 0,

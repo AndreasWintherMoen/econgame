@@ -115,9 +115,14 @@ export interface CountryStepContext {
   tpShock: number;
   /** New AR(1) money-market level shock (world-global; feeds the yield curve). */
   levelShock: number;
-  /** New global commodity shock. Not consumed by the country pipeline; carried so
-   * the markets-input state is well-formed. */
+  /** New global commodity price gap (slow cycle + fast + events). Consumed by the
+   * commodity-cycle channel below (terms-of-trade output + importer cost-push) via
+   * this nation's signed `commodityExposure`. */
   commodityShock: number;
+  /** The slow-supercycle component. Not consumed by the pipeline (the channel uses
+   * the total `commodityShock`); carried so the markets-input state is well-formed
+   * and the world loop / UI can store and plot it. */
+  commodityCycle: number;
   /** Net-export contribution to the output gap from the trade/FX coupling. */
   netExportsContribution: number;
   /** Trade-weighted FX index for this country (post-intervention, post-event). */
@@ -355,6 +360,29 @@ export function stepCountry(
   const fiscalCushionWeekly =
     config.fiscalStabilizerStrength * Math.max(0, -prev.outputGap) * DT;
 
+  // Commodity-cycle channel. The nation's signed commodityExposure × the global
+  // price gap (slow supercycle + fast + events) drives two effects:
+  //  • Terms-of-trade on OUTPUT (both signs): a price rise is a windfall for net
+  //    exporters (exposure > 0 → boom) and a squeeze for net importers (< 0 →
+  //    slump). Applied at the aggregate gap below as a LEVEL effect — a standing
+  //    income shift present at every tick, NOT a × DT flow (the trade channel's
+  //    × DT scaling makes it a gentle add for a fairly closed economy; a
+  //    commodity-dependent economy should feel its terms of trade at full force).
+  //  • Cost-push on INFLATION (importers only): a price rise lifts importers' input
+  //    costs → inflation, via max(0, −exposure). Exporters get nothing here; their
+  //    inflation arrives through the boom → Phillips curve instead. × DT (a weekly
+  //    flow into the persistent inflation process), so a sustained price gap
+  //    accumulates into an inflation plateau — and the two together give importers
+  //    genuine stagflation (output down + inflation up at once).
+  const commodityExposure = prev.profile.commodityExposure;
+  const commodityOutputContribution =
+    config.commodityOutputElasticity * commodityExposure * ctx.commodityShock;
+  const commodityCostPush =
+    config.commodityCostPushElasticity *
+    Math.max(0, -commodityExposure) *
+    ctx.commodityShock *
+    DT;
+
   const newSectors: SectorState[] = sectorParams.map((p, i) => {
     const prevSector = prev.sectors[i] ?? {
       id: p.id,
@@ -391,6 +419,7 @@ export function stepCountry(
       p.pcSlope * DT * prevSector.outputGap +
       commonSupplyShock +
       sectorSupply +
+      commodityCostPush +
       (evSectorShock?.supply ?? 0);
 
     const macropruModifier = macroprudentialModifier(p, decisions, config, mods);
@@ -455,7 +484,7 @@ export function stepCountry(
     return acc + w * s.outputGap;
   }, 0);
   const provisionalGap = softClamp(
-    sectoralGap + ctx.netExportsContribution,
+    sectoralGap + ctx.netExportsContribution + commodityOutputContribution,
     0.20,
     0.50,
   );
@@ -693,6 +722,7 @@ export function stepCountry(
     fxFlowQuarterly: ctx.fxFlowQuarterly,
     fxReserves: ctx.fxReserves,
     commodityShock: ctx.commodityShock,
+    commodityCycle: ctx.commodityCycle,
     tiers: newTiers,
     equityEMA: prev.equityEMA, // placeholder; updated from the new equity below
     activeEvents: ctx.activeEvents,
@@ -789,6 +819,7 @@ interface PeerWorldContext {
   newEvent: ActiveEvent | null;
   /** New global shocks this tick. */
   commodityShock: number;
+  commodityCycle: number;
   levelShock: number;
   activeEvents: readonly ActiveEvent[];
   tickEntropy: number;
@@ -849,6 +880,7 @@ function stepPeerNation(
     ...prevPeer,
     week: prevWorld.week,
     commodityShock: prevWorld.commodityShock,
+    commodityCycle: prevWorld.commodityCycle,
     levelShock: prevWorld.levelShock,
     peers: prevWorld.peers,
     activeEvents: prevWorld.activeEvents,
@@ -863,6 +895,7 @@ function stepPeerNation(
     tpShock,
     levelShock: w.levelShock,
     commodityShock: w.commodityShock,
+    commodityCycle: w.commodityCycle,
     netExportsContribution: 0, // home-centric: peers are closed in Phase 2
     fxIndex: prevPeer.fxVsHome, // placeholder, replaced after FX evolves
     fxReserves: prevPeer.fxReserves,
@@ -890,6 +923,8 @@ function stepPeerNation(
     {
       homePolicyRate: prevWorld.policyRate,
       homeInflationExpected: prevWorld.inflationExpected,
+      commodityShock: w.commodityShock,
+      homeCommodityExposure: prevWorld.profile.commodityExposure,
     },
     evPeer.homeFxIndexMultiplier,
     peerRng,
@@ -1023,18 +1058,33 @@ export function step(
     arPersistWeekly(config.levelShockPersistence) * prev.levelShock +
     levelInnovation;
 
-  const commodityInnovation = sampleNormal(
+  // Commodity price gap = a SLOW multi-year supercycle + a FAST transitory part +
+  // event spikes. The slow cycle is the signal the player reads and trades around;
+  // the fast part is short-lived swings/noise. Both draw from the world stream
+  // (world-global, independent of any one nation's idiosyncratic draws). We store
+  // the slow cycle separately and recover the fast part as (shock − cycle), so the
+  // event spikes that landed on the fast AR(1) persist with the fast persistence.
+  const commodityCycleInnovation = sampleNormal(
     worldRng,
     0,
-    arSigmaWeekly(
-      config.commodityShockSigma,
-      config.commodityShockPersistence,
-    ),
+    arSigmaWeekly(config.commodityCycleSigma, config.commodityCyclePersistence),
   );
-  const commodityShock =
-    arPersistWeekly(config.commodityShockPersistence) * prev.commodityShock +
-    commodityInnovation +
+  const commodityCycle =
+    arPersistWeekly(config.commodityCyclePersistence) * prev.commodityCycle +
+    commodityCycleInnovation;
+
+  const commodityFastInnovation = sampleNormal(
+    worldRng,
+    0,
+    arSigmaWeekly(config.commodityShockSigma, config.commodityShockPersistence),
+  );
+  const prevCommodityFast = prev.commodityShock - prev.commodityCycle;
+  const commodityFast =
+    arPersistWeekly(config.commodityShockPersistence) * prevCommodityFast +
+    commodityFastInnovation +
     evHome.commodityShock;
+
+  const commodityShock = commodityCycle + commodityFast;
 
   // 3b. Peer evolution. Each foreign nation is a full economy stepped by the same
   //     engine as home (Phase 2), on its OWN sub-stream (salted by id) so its
@@ -1045,6 +1095,7 @@ export function step(
     survivingEvents,
     newEvent,
     commodityShock,
+    commodityCycle,
     levelShock,
     activeEvents,
     tickEntropy,
@@ -1110,6 +1161,7 @@ export function step(
     tpShock,
     levelShock,
     commodityShock,
+    commodityCycle,
     netExportsContribution: trade.netExportsContribution,
     fxIndex,
     fxReserves,
@@ -1133,6 +1185,7 @@ export function step(
     ...economy,
     week: newWeek,
     commodityShock,
+    commodityCycle,
     levelShock,
     activeEvents,
     peers,

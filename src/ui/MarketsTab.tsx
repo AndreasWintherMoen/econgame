@@ -112,6 +112,17 @@ export function MarketsTab() {
     return [s.week, ((long ?? s.policyRate) - (short ?? s.policyRate)) * 100] as const;
   });
 
+  // 7b. Commodity price index. Global (one world price all nations face), so it's
+  //     POV-independent. The price gap is stored as a deviation from baseline;
+  //     show it as an index (100 = baseline) with the slow supercycle trend split
+  //     out from the full price (which also carries fast swings + event spikes).
+  const commodityPrice = visible.map(
+    (s) => [s.week, (1 + s.commodityShock) * 100] as const,
+  );
+  const commodityTrend = visible.map(
+    (s) => [s.week, (1 + s.commodityCycle) * 100] as const,
+  );
+
   // 7. Aggregate real income vs consumption YoY (income-share weighted), from
   //    the monthly released growth figures.
   const aggIncomeYoY = aggregateReleasedYoY(relVisible, (r) => r.tierIncomeYoY);
@@ -194,6 +205,21 @@ export function MarketsTab() {
         </div>
         <div style={PANEL}>
           <FxIndexChart axis={axis} />
+        </div>
+        <div style={PANEL}>
+          <LineChart
+            title="Commodity price index"
+            yName="index"
+            yFormatter={(v) => v.toFixed(1)}
+            series={[
+              { name: "price", data: commodityPrice, color: "#e3b341" },
+              { name: "supercycle", data: commodityTrend, color: "#6e7681" },
+            ]}
+            refLines={[{ value: 100, label: "baseline" }]}
+            height={220}
+            yScale
+            {...axis}
+          />
         </div>
 
         <div style={PANEL}>

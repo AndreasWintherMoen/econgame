@@ -223,10 +223,35 @@ export interface SimConfig {
    * pulls it back, so a persistent real-rate gap parks the rate at a bounded
    * deviation instead of an unbounded slide. ~0.08/q ⇒ a ~2y half-life toward PPP. */
   fxPppReversion: number;
-  /** Common global commodity-price shock σ (per quarter). */
+  /** Common global commodity-price shock σ (per quarter). This is the FAST,
+   * transitory component of the commodity price gap (event spikes + short-lived
+   * swings); the slow multi-year supercycle is a separate component below. */
   commodityShockSigma: number;
-  /** Persistence of the global commodity shock (AR(1)). */
+  /** Persistence of the FAST global commodity shock (AR(1), per quarter). */
   commodityShockPersistence: number;
+  /** Persistence of the SLOW commodity supercycle (AR(1), per quarter). Near 1 ⇒
+   * multi-year boom/bust swings the player can read off the chart and trade around.
+   * ~0.97/q ⇒ a ~6-year half-life. */
+  commodityCyclePersistence: number;
+  /** Innovation σ of the slow supercycle (per quarter). With the persistence above
+   * this sets the cycle's amplitude (stationary std ≈ σ / √(1−ρ²)). */
+  commodityCycleSigma: number;
+  /** Terms-of-trade → output-gap elasticity. The signed commodityExposure × the
+   * commodity price gap shifts a nation's output gap by this much (a LEVEL effect,
+   * not × DT — a standing income windfall/squeeze present at every tick). Exporters
+   * (exposure > 0) boom when prices are high; importers (exposure < 0) slump. */
+  commodityOutputElasticity: number;
+  /** Cost-push → inflation elasticity for net IMPORTERS. A commodity price rise
+   * raises importers' input costs → inflation; scaled by max(0, −exposure) so only
+   * importers get the direct cost-push (exporters' inflation comes via the boom →
+   * Phillips curve instead). × DT (a per-week flow into the persistent inflation
+   * process), so a sustained price gap accumulates into an inflation plateau. */
+  commodityCostPushElasticity: number;
+  /** Petrocurrency FX drift. A commodity price rise appreciates a net exporter's
+   * currency and depreciates a net importer's, by (peerExposure − homeExposure) ×
+   * the price gap × this × DT, added to the bilateral-FX drift (leans against the
+   * PPP reversion to park at a bounded deviation). */
+  commodityFxElasticity: number;
   /** σ for peer initial output-gap noise. */
   peerInitGapSigma: number;
   /** σ for peer initial inflation deviation from target. */
@@ -633,6 +658,16 @@ export const DEFAULT_CONFIG: SimConfig = {
   fxPppReversion: 0.08,
   commodityShockSigma: 0.008,
   commodityShockPersistence: 0.85,
+  // Slow supercycle: ρ=0.97/q (~6y half-life), σ=0.018/q ⇒ stationary std ≈ 7.4%,
+  // so cycles typically swing ±7% and reach ±15-20% at extremes (conservative vs
+  // real oil supercycles of ±50%+). Starts at 0 and the 10y warmup populates it.
+  commodityCyclePersistence: 0.97,
+  commodityCycleSigma: 0.018,
+  // Transmission elasticities — deliberately conservative starting points, tuned
+  // against a controlled commodity scenario + the 60-seed health sweep.
+  commodityOutputElasticity: 0.06,
+  commodityCostPushElasticity: 0.06,
+  commodityFxElasticity: 0.02,
   peerInitGapSigma: 0.005,
   peerInitInflationSigma: 0.005,
   peerInitFxSigma: 0.05,

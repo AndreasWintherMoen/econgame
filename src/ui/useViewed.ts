@@ -26,6 +26,7 @@ export function useViewedRun(): RunState | null {
         ...p,
         week: s.week,
         commodityShock: s.commodityShock,
+        commodityCycle: s.commodityCycle,
         levelShock: s.levelShock,
         peers: s.peers,
         activeEvents: s.activeEvents,
