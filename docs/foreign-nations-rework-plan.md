@@ -425,6 +425,23 @@ tab keeps "vs home" framing (peer-relative multilateral view is Phase 6). Origin
 > **Remaining Phase 6 (still TODO — other threads):** the commodity-cycle channel; multilateral/
 > peer-relative trade+FX (would also let a peer's FX feed back into its OWN output — today it's
 > home-centric); the nation-picker at startup.
+>
+> **Multilateral-FX thread — captured items (found 2026-06-02 during FX bug-testing):**
+> - **Home FX intervention only moves the AGGREGATE index, not the bilateral rates.** Home is the
+>   FX numeraire (its own rate is pinned at 1.0), so there's no single "home rate" to move; today
+>   `computeHomeTrade` applies the intervention multiplier to the trade-weighted `fxIndex` directly,
+>   leaving every peer's `fxVsHome` untouched. Visible symptom: intervening craters the "Westoria FX
+>   index" chart but the "FX vs Westoria" cross-rate lines don't budge. NOT a correctness bug (the
+>   economic effect still lands via index → net-exports), just a chart/model inconsistency.
+> - **Fix sketch:** route home's intervention through the bilateral rates — when home sells, multiply
+>   every peer's `fxVsHome` by `exp(homeInterventionEffect)` (clamped to [0.2,5.0]) in the world loop
+>   *after* the peer step, and drop the separate `exp(−effect)` multiplier from `computeHomeTrade`.
+>   The math is identical for the index (`exp(−e)` factors out of `avg(1/peerFx)`), but it now also
+>   moves the cross-rates — both charts react consistently.
+> - **Bonus dynamic this unlocks: currency war.** Once home's intervention pushes peers' `fxVsHome`
+>   up, a managed-float peer sees its currency "appreciate" and its own `cbFxIntervention` leans
+>   against it (sells its currency, accumulates reserves). Design this coherently with the full
+>   multilateral matrix rather than bolting it on — it's the reason to do this here, not piecemeal.
 
 - Per-archetype **policy personalities** (hawkish/dovish, interventionist, macropru-active,
   inflation-tolerant) + structural calibration so nations feel distinct and realistic. Because
