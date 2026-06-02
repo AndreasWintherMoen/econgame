@@ -1195,10 +1195,22 @@ export function step(
   // (exp(effect) factors straight back out of avg(1/fxVsHome)), with only a small,
   // one-directional divergence when a peer is pinned at a band — which is MORE
   // correct (a real bilateral rate can't exceed its band). The routed peers are what
-  // we STORE, so the cross-rate move persists and the peer CBs lean against it next
-  // tick (the currency-war channel, lagged). computeHomeTrade is then passed effect
-  // 0 — the move already lives in the peers (its own unit tests still exercise the
-  // internal exp(−effect) path directly).
+  // we STORE, so the cross-rate move persists and the managed-float peer CBs lean
+  // against it next tick (the currency-war channel, lagged). computeNationTrade
+  // (home) then reads the routed peers directly.
+  //
+  // Currency-war safety (stress-tested in multilateral.test.ts): this is a positive
+  // cross-nation loop with no intrinsic damper; its brakes are (i) PPP reversion
+  // toward fxAnchor remaining the dominant restoring force, (ii) reserves as the
+  // buy-side ammunition constraint, (iii) the quarterly/deadbanded/capped peer
+  // cbFxIntervention. Even under absurd sustained intervention the rates only pin at
+  // the [0.2,5.0] band and mean-revert once it stops — bounded, never divergent.
+  // KNOWN coarse edge (flagged for a later realism pass): fxAnchor is frozen at
+  // generation, so a peer pushed persistently off it keeps intervening at full lean
+  // (the deviation never decays) — a slow anchor crawl would soften that ratchet.
+  // NOTE the home routing is OPEN-LOOP (a fixed player flow), so sustained
+  // intervention moves rates much more than the peers' self-limiting managed floats;
+  // fxInterventionElasticity is the dial if that feel needs softening.
   const routedPeers =
     fxInterventionEffect === 0
       ? peers

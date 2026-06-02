@@ -143,6 +143,59 @@ describe("Phase 2 — peer FX feeds its own output (computeNationTrade)", () => 
   });
 });
 
+describe("Phase 5 — currency war stays bounded", () => {
+  // No-shock so we isolate the intervention/war dynamics.
+  const CFG: SimConfig = {
+    ...DEFAULT_CONFIG,
+    demandShockSigma: 0,
+    supplyShockSigma: 0,
+    equityNoiseSigma: 0,
+    tpShockSigma: 0,
+    levelShockSigma: 0,
+    sectorShockMultiplier: 0,
+    commodityShockSigma: 0,
+    commodityCycleSigma: 0,
+    peerInitGapSigma: 0,
+    peerInitInflationSigma: 0,
+    peerInitFxSigma: 0,
+    peerInitSizeSigma: 0,
+    eventTriggerMultiplier: 0,
+  };
+  const maxDev = (s: MacroState) =>
+    Math.max(...s.peers.map((p) => Math.abs(p.fxVsHome - p.fxAnchor) / p.fxAnchor));
+
+  it("absurd sustained intervention pins the clamp without breaking the sim, then mean-reverts", () => {
+    let s = createCalmInitialState(CFG, mulberry32(3));
+    const rng = mulberry32(3 * 1_000_003);
+    // Home sells its own currency relentlessly for 40 quarters — managed-float peers
+    // fight back via their own (lagged, capped) intervention: a currency war.
+    for (let q = 0; q < 40; q++) {
+      for (let w = 0; w < WEEKS_PER_QUARTER; w++) {
+        s = step(s, decisions(80), rng, CFG, NEUTRAL_MODIFIERS).state;
+      }
+    }
+    // Even when cross-rates pin at the [0.2,5.0] band, the sim stays HEALTHY and
+    // finite — PPP + reserves + the clamp keep the positive war loop bounded.
+    for (const p of s.peers) {
+      expect(Number.isFinite(p.fxVsHome)).toBe(true);
+      expect(p.fxVsHome).toBeGreaterThanOrEqual(0.2);
+      expect(p.fxVsHome).toBeLessThanOrEqual(5.0);
+      expect(p.inflation).toBeLessThan(0.15); // no cartoon inflation
+      expect(p.outputGap).toBeGreaterThan(-0.2); // no runaway slump
+      expect(p.fxReserves).toBeLessThan(2000); // reserves don't ratchet away
+    }
+    const warEndDev = maxDev(s);
+    expect(warEndDev).toBeGreaterThan(0.1); // the war DID move the rates
+    // Stop intervening: the pushed cross-rates mean-revert back toward anchor.
+    for (let q = 0; q < 40; q++) {
+      for (let w = 0; w < WEEKS_PER_QUARTER; w++) {
+        s = step(s, decisions(0), rng, CFG, NEUTRAL_MODIFIERS).state;
+      }
+    }
+    expect(maxDev(s)).toBeLessThan(warEndDev * 0.5); // faded substantially
+  });
+});
+
 describe("Phase 2 — FX↔commodity interaction (no perverse double-count)", () => {
   // Commodity frozen so an injected boom is held constant (cf. commodity.test.ts).
   const HELD: SimConfig = {
