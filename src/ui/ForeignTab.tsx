@@ -247,7 +247,7 @@ function PeerDetail({
   const unemploymentSeries = series.map(
     ({ week, p }) => [week, peerUnemployment(p.outputGap, config) * 100] as const,
   );
-  const equitySeries = series.map(({ week, p }) => [week, p.equityIndex] as const);
+  const equitySeries = series.map(({ week, p }) => [week, p.markets.equityIndex] as const);
 
   return (
     <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 12 }}>
@@ -307,7 +307,7 @@ function PeerDetail({
               <span style={FACT_LABEL}>FX vs home</span>
               <span>{peer.fxVsHome.toFixed(3)}</span>
               <span style={FACT_LABEL}>Stock market</span>
-              <span>{peer.equityIndex.toFixed(1)}</span>
+              <span>{peer.markets.equityIndex.toFixed(1)}</span>
               <span style={FACT_LABEL}>GDP vs home</span>
               <span>{(peer.profile.gdpShareVsHome * 100).toFixed(0)}%</span>
               <span style={FACT_LABEL}>Openness</span>

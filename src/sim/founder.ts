@@ -1,4 +1,4 @@
-import { DEFAULT_SECTOR_PARAMS } from "./sectors";
+import { sectorParamsFor } from "./nations";
 import type { SimConfig } from "./config";
 import type { Decisions, MacroState, CountryEconomy } from "./types";
 
@@ -202,7 +202,8 @@ function cbMacroprudential(
   config: SimConfig,
   p: CentralBankParams,
 ): { housingLtvCap: number; capitalRatioMin: number } {
-  const housingParams = DEFAULT_SECTOR_PARAMS.find((s) => s.id === "housing");
+  const sectorParams = sectorParamsFor(eco.archetypeId);
+  const housingParams = sectorParams.find((s) => s.id === "housing");
   const housingSector = eco.sectors.find((s) => s.id === "housing");
   let housingLtvCap = config.defaultHousingLtvCap;
   if (housingParams && housingSector) {
@@ -221,7 +222,7 @@ function cbMacroprudential(
   let levDevSum = 0;
   let n = 0;
   for (let i = 0; i < eco.sectors.length; i++) {
-    const init = DEFAULT_SECTOR_PARAMS[i]?.initialLeverage;
+    const init = sectorParams[i]?.initialLeverage;
     if (init && init > 0) {
       levDevSum += (eco.sectors[i]!.leverage - init) / init;
       n += 1;

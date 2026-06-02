@@ -2,24 +2,25 @@ import { softClamp, softFloor } from "./clamp";
 import { DEFAULT_CONFIG, type SimConfig } from "./config";
 import {
   type ActiveEvent,
-  type AggregatedHomeEffects,
-  aggregateHomeEffects,
+  type AggregatedCountryEffects,
+  aggregateCountryEffects,
   cullExpired,
   rollEvent,
   templateById,
 } from "./events";
+import { DEFAULT_CB_PARAMS, centralBankPolicy } from "./founder";
 import { DEFAULT_TIER_PARAMS, stepTiers, tierGapContribution } from "./households";
 import { computeMarkets, longTermNominalRate } from "./markets";
+import { sectorParamsFor } from "./nations";
 import { sampleNormal } from "./normal";
-import type { PeerCountry } from "./peers";
-import { computeHomeTrade, stepPeer } from "./peerStep";
+import { computeHomeTrade, stepFx } from "./peerStep";
 import {
   hashStringToU32,
   nextU32,
   type RNG,
   subStream,
 } from "./rng";
-import { DEFAULT_SECTOR_PARAMS, type SectorParams } from "./sectors";
+import { type SectorParams } from "./sectors";
 import {
   DT,
   QUARTERS_PER_YEAR,
@@ -99,8 +100,8 @@ export interface CountryStepContext {
   newWeek: number;
   /** True on the first weekly tick of a quarter (decision/guidance cadence). */
   firstTickOfQuarter: boolean;
-  /** Aggregated home event effects for this tick. */
-  evHome: AggregatedHomeEffects;
+  /** Aggregated event effects on THIS nation for this tick. */
+  evHome: AggregatedCountryEffects;
   /** Common (aggregate) demand/supply shocks for this tick, event-adjusted and
    * already weekly-scaled (drawn in the world loop in 1a). */
   commonDemandShock: number;
@@ -122,7 +123,9 @@ export interface CountryStepContext {
   fxFlowQuarterly: number;
   /** New world event list + peer states — for the markets-input state shape. */
   activeEvents: readonly ActiveEvent[];
-  peers: readonly PeerCountry[];
+  peers: readonly CountryEconomy[];
+  /** This nation's sector composition (from its archetype). Home = default. */
+  sectorParams: readonly SectorParams[];
 }
 
 export interface CountryStepResult {
@@ -145,7 +148,14 @@ export function stepCountry(
   mods: ChairModifiers = NEUTRAL_MODIFIERS,
 ): CountryStepResult {
   const events: QuarterEvent[] = [];
-  const { newWeek, firstTickOfQuarter, evHome, commonDemandShock, commonSupplyShock } = ctx;
+  const {
+    newWeek,
+    firstTickOfQuarter,
+    evHome,
+    commonDemandShock,
+    commonSupplyShock,
+    sectorParams,
+  } = ctx;
 
   // 1. Apply decisions. Rates are constant within a quarter, so the
   //    decision-change events fire automatically only on the first tick when
@@ -340,7 +350,7 @@ export function stepCountry(
   const fiscalCushionWeekly =
     config.fiscalStabilizerStrength * Math.max(0, -prev.outputGap) * DT;
 
-  const newSectors: SectorState[] = DEFAULT_SECTOR_PARAMS.map((p, i) => {
+  const newSectors: SectorState[] = sectorParams.map((p, i) => {
     const prevSector = prev.sectors[i] ?? {
       id: p.id,
       outputGap: 0,
@@ -436,7 +446,7 @@ export function stepCountry(
 
   // 6. Aggregate rollup
   const sectoralGap = newSectors.reduce((acc, s, i) => {
-    const w = DEFAULT_SECTOR_PARAMS[i]!.outputWeight;
+    const w = sectorParams[i]!.outputWeight;
     return acc + w * s.outputGap;
   }, 0);
   const provisionalGap = softClamp(
@@ -444,7 +454,7 @@ export function stepCountry(
     0.20,
     0.50,
   );
-  const housingParams = DEFAULT_SECTOR_PARAMS.find((p) => p.id === "housing")!;
+  const housingParams = sectorParams.find((p) => p.id === "housing")!;
   const housingSector = newSectors.find((s) => s.id === "housing")!;
   const housingLeverageDeviation =
     (housingSector.leverage - housingParams.initialLeverage) /
@@ -499,7 +509,7 @@ export function stepCountry(
     0.50,
   );
   const aggInflation = newSectors.reduce((acc, s, i) => {
-    const w = DEFAULT_SECTOR_PARAMS[i]!.cpiWeight;
+    const w = sectorParams[i]!.cpiWeight;
     return acc + w * s.inflation;
   }, 0);
   const inflation = softClamp(aggInflation, 0.25, 0.50);
@@ -508,7 +518,7 @@ export function stepCountry(
   //     moves and on weighted micro-stress. Already feeds back into next tick's
   //     effectiveRealRate via stressSpread (above), using prev.financialStress.
   const sectorStressAvg = newSectors.reduce((acc, s, i) => {
-    const w = DEFAULT_SECTOR_PARAMS[i]!.outputWeight;
+    const w = sectorParams[i]!.outputWeight;
     return acc + w * s.stress;
   }, 0);
   const householdStressAvg = newTiers.reduce((acc, t, i) => {
@@ -642,6 +652,13 @@ export function stepCountry(
   //     globals from ctx) so the curve/equity pricing reads exactly what the old
   //     monolithic step fed it. markets + equityEMA are patched in afterwards.
   const newStateForMarkets: MacroState = {
+    id: prev.id,
+    name: prev.name,
+    archetypeId: prev.archetypeId,
+    profile: prev.profile,
+    fxVsHome: prev.fxVsHome,
+    fxAnchor: prev.fxAnchor,
+    fxShock: prev.fxShock,
     week: newWeek,
     policyRate,
     discountRate,
@@ -699,6 +716,15 @@ export function stepCountry(
       (markets.equityIndex - prev.equityEMA);
 
   const economy: CountryEconomy = {
+    // Identity + bilateral-FX state carry through from prev; for a peer the world
+    // loop overwrites fxVsHome/fxAnchor/fxShock after the FX evolution step.
+    id: prev.id,
+    name: prev.name,
+    archetypeId: prev.archetypeId,
+    profile: prev.profile,
+    fxVsHome: prev.fxVsHome,
+    fxAnchor: prev.fxAnchor,
+    fxShock: prev.fxShock,
     policyRate,
     discountRate,
     reserveRatio,
@@ -732,6 +758,143 @@ export function stepCountry(
   return { economy, events };
 }
 
+/** A nation's held (unchanged) policy stance, read off its economy — used between
+ * quarter boundaries when its CB isn't re-deciding. */
+function heldDecisions(eco: CountryEconomy): Decisions {
+  return {
+    policyRate: eco.policyRate,
+    discountRate: eco.discountRate,
+    reserveRatio: eco.reserveRatio,
+    qeQuarterly: eco.qeFlowQuarterly,
+    guidance: null,
+    housingLtvCap: eco.housingLtvCap,
+    capitalRatioMin: eco.capitalRatioMin,
+    fxIntervention: eco.fxFlowQuarterly,
+  };
+}
+
+interface PeerWorldContext {
+  newWeek: number;
+  firstTickOfQuarter: boolean;
+  survivingEvents: readonly ActiveEvent[];
+  newEvent: ActiveEvent | null;
+  /** New global shocks this tick. */
+  commodityShock: number;
+  levelShock: number;
+  activeEvents: readonly ActiveEvent[];
+  tickEntropy: number;
+}
+
+/** Step one foreign nation for a week: its central bank decides (quarterly,
+ * holding its stance between), its economy advances through the SAME stepCountry
+ * engine as home, and its bilateral exchange rate vs home evolves. Peers are
+ * home-centric in Phase 2 (closed to trade-in from home; multilateral trade is a
+ * Phase 6 item). Returns the peer's new CountryEconomy. */
+function stepPeerNation(
+  prevPeer: CountryEconomy,
+  prevWorld: MacroState,
+  w: PeerWorldContext,
+  config: SimConfig,
+): CountryEconomy {
+  const peerRng = subStream(w.tickEntropy, hashStringToU32(prevPeer.id));
+  const peerConfig: SimConfig = {
+    ...config,
+    neutralRealRate: prevPeer.profile.neutralRealRate,
+  };
+  const evPeer = aggregateCountryEffects(
+    w.survivingEvents,
+    w.newEvent,
+    prevPeer.id,
+    false,
+    w.newWeek,
+  );
+
+  // CB decides on quarter boundaries; holds its stance between (the player's
+  // quarterly cadence). centralBankPolicy reads the peer's TRUE state in Phase 2;
+  // Phase 3 switches it to the peer's own released stats.
+  const decisions: Decisions = w.firstTickOfQuarter
+    ? centralBankPolicy(prevPeer, peerConfig, DEFAULT_CB_PARAMS)
+    : heldDecisions(prevPeer);
+
+  // Peer idiosyncratic background shocks (its own demand/supply/term-premium) +
+  // event flow, drawn on the peer's sub-stream.
+  const demand =
+    sampleNormal(peerRng, 0, noiseSigmaWeekly(config.demandShockSigma)) +
+    evPeer.demandShock;
+  const supply =
+    sampleNormal(peerRng, 0, noiseSigmaWeekly(config.supplyShockSigma)) +
+    evPeer.supplyShock;
+  const tpShock =
+    arPersistWeekly(config.tpShockPersistence) * prevPeer.tpShock +
+    sampleNormal(
+      peerRng,
+      0,
+      arSigmaWeekly(config.tpShockSigma, config.tpShockPersistence),
+    ) +
+    evPeer.termPremiumDelta;
+
+  // stepCountry needs a MacroState-shaped prev for its market pricing (it reads
+  // prev.week + prev.levelShock); build one from the peer economy + the world's
+  // prev globals.
+  const prevPeerState: MacroState = {
+    ...prevPeer,
+    week: prevWorld.week,
+    commodityShock: prevWorld.commodityShock,
+    levelShock: prevWorld.levelShock,
+    peers: prevWorld.peers,
+    activeEvents: prevWorld.activeEvents,
+  };
+
+  const ctx: CountryStepContext = {
+    newWeek: w.newWeek,
+    firstTickOfQuarter: w.firstTickOfQuarter,
+    evHome: evPeer,
+    commonDemandShock: demand,
+    commonSupplyShock: supply,
+    tpShock,
+    levelShock: w.levelShock,
+    commodityShock: w.commodityShock,
+    netExportsContribution: 0, // home-centric: peers are closed in Phase 2
+    fxIndex: prevPeer.fxVsHome, // placeholder, replaced after FX evolves
+    fxReserves: prevPeer.fxReserves,
+    fxFlowQuarterly: 0,
+    activeEvents: w.activeEvents,
+    peers: [],
+    sectorParams: sectorParamsFor(prevPeer.archetypeId),
+  };
+  const { economy } = stepCountry(
+    prevPeerState,
+    decisions,
+    ctx,
+    peerRng,
+    peerConfig,
+    NEUTRAL_MODIFIERS,
+  );
+
+  // Evolve the bilateral FX vs home (UIP carry + PPP reversion + AR(1) shock +
+  // event multiplier), using the peer's NEW rate and home's PREV rate (one-tick
+  // lag, no same-tick circularity).
+  const fx = stepFx(
+    prevPeer,
+    economy.policyRate,
+    economy.inflationExpected,
+    {
+      homePolicyRate: prevWorld.policyRate,
+      homeInflationExpected: prevWorld.inflationExpected,
+    },
+    evPeer.homeFxIndexMultiplier,
+    peerRng,
+    peerConfig,
+  );
+  return {
+    ...economy,
+    fxVsHome: fx.fxVsHome,
+    fxShock: fx.fxShock,
+    fxAnchor: prevPeer.fxAnchor,
+    fxIndex: fx.fxVsHome,
+  };
+}
+
 export function step(
   prev: MacroState,
   decisions: Decisions,
@@ -755,8 +918,7 @@ export function step(
   // master therefore advances by exactly one draw per tick regardless of how
   // much any sub-stream consumes — so a country's randomness no longer shifts
   // when an event fires, when a peer draws more/fewer numbers, or when the
-  // number/order of nations changes. (Breaks bit-identity vs. the single-stream
-  // 1a runs; behavioral equivalence is the bar — see the plan's Phase 1b.)
+  // number/order of nations changes.
   const tickEntropy = nextU32(rng);
   const worldRng = subStream(tickEntropy, WORLD_SALT);
   const homeRng = subStream(tickEntropy, HOME_SALT);
@@ -783,7 +945,7 @@ export function step(
       text: `${tmpl?.name ?? "Event"}: ${newEvent.flavorText}`,
     });
   }
-  const evHome = aggregateHomeEffects(survivingEvents, newEvent);
+  const evHome = aggregateCountryEffects(survivingEvents, newEvent, "home", true, newWeek);
 
   // 4. Background shocks. AR(1) processes use weekly-scaled persistence and
   //    innovation; pure noise scales as σ × √dt. HOME-idiosyncratic shocks
@@ -829,27 +991,20 @@ export function step(
     commodityInnovation +
     evHome.commodityShock;
 
-  // 3b. Peer evolution. Each peer steps on its OWN sub-stream (salted by its id),
-  //     so a peer's randomness is independent of home, of the other peers, and of
-  //     how many peers exist / their order.
-  const peers = prev.peers.map((p) =>
-    stepPeer(
-      p,
-      {
-        policyRate: prev.policyRate,
-        inflationExpected: prev.inflationExpected,
-        commodityShock,
-        firstTickOfQuarter,
-      },
-      subStream(tickEntropy, hashStringToU32(p.id)),
-      config,
-      {
-        activeEvents: survivingEvents,
-        newEvent,
-        currentWeek: newWeek,
-      },
-    ),
-  );
+  // 3b. Peer evolution. Each foreign nation is a full economy stepped by the same
+  //     engine as home (Phase 2), on its OWN sub-stream (salted by id) so its
+  //     randomness is independent of home, the other peers, and the nation count.
+  const peerWorld: PeerWorldContext = {
+    newWeek,
+    firstTickOfQuarter,
+    survivingEvents,
+    newEvent,
+    commodityShock,
+    levelShock,
+    activeEvents,
+    tickEntropy,
+  };
+  const peers = prev.peers.map((p) => stepPeerNation(p, prev, peerWorld, config));
 
   // 3c. FX intervention + trade-weighted FX index. The intervention is a STANDING
   //     order (units/quarter), held until the player changes it — same stickiness
@@ -916,6 +1071,7 @@ export function step(
     fxFlowQuarterly: decisions.fxIntervention,
     activeEvents,
     peers,
+    sectorParams: sectorParamsFor(prev.archetypeId),
   };
   const { economy, events: countryEvents } = stepCountry(
     prev,

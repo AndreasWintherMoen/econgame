@@ -490,38 +490,53 @@ describe("Phase 3 monetary tools", () => {
     expect(s.outputGap - sectoralGap).toBeLessThan(0.01);
   });
 
-  it("peer Taylor rule reacts to peer inflation", () => {
-    const cfg = { ...DEFAULT_CONFIG, commodityShockSigma: 0.02 };
-    let s = createCalmInitialState(cfg);
-    const rng = mulberry32(80);
-    const startRates = s.peers.map((p) => p.policyRate);
-    for (let i = 0; i < 12 * WEEKS_PER_QUARTER; i++) {
-      s = step(s, decisions(), rng, cfg).state;
-    }
-    let anyMoved = false;
-    s.peers.forEach((p, idx) => {
-      if (Math.abs(p.policyRate - (startRates[idx] ?? 0)) > 0.005) anyMoved = true;
-    });
-    expect(anyMoved).toBe(true);
-  });
-
-  it("peer in deep deflation cuts aggressively (smoothing crisis damper)", () => {
-    // Force a peer into catastrophic deflation by hand, then run a few
-    // quarters and verify it actually cuts. Without the smoothing crisis
-    // damper, heavy default smoothing + the 50 bp inertia threshold would
-    // pin the peer at its starting rate while the desired Taylor target was
-    // 100s of bp lower.
+  it("a peer running hot hikes its policy rate (shared CB brain, per peer)", () => {
+    // Each peer is now a full economy whose central bank runs the shared
+    // centralBankPolicy on the peer's own state. Force one peer well above its
+    // inflation target (aggregate + every sector), run a few quarters, and verify
+    // its CB hikes in response — the Taylor leg of the shared brain, per nation.
     const initial = createCalmInitialState(noShockConfig);
-    const targetPeerIdx = 0;
-    const startingRate = 0.06; // 6% — well above neutral
-    const stressedPeers = initial.peers.map((p, i) =>
-      i === targetPeerIdx
+    const idx = 0;
+    const startRate = initial.peers[idx]!.policyRate;
+    const hot = initial.peers[idx]!.inflationTarget + 0.05; // 5 pp above target
+    const hotPeers = initial.peers.map((p, i) =>
+      i === idx
         ? {
             ...p,
-            inflation: -0.20, // -20% inflation, hyperdeflation
-            inflationExpected: -0.15,
-            outputGap: -0.40, // depression
+            inflation: hot,
+            inflationExpected: hot,
+            sectors: p.sectors.map((s) => ({ ...s, inflation: hot })),
+          }
+        : p,
+    );
+    let s: MacroState = { ...initial, peers: hotPeers };
+    const rng = mulberry32(80);
+    for (let i = 0; i < 6 * WEEKS_PER_QUARTER; i++) {
+      s = step(s, decisions(), rng, noShockConfig).state;
+    }
+    // The overheating peer hiked; the other (calm) peers barely moved — the brain
+    // reacts to each nation's own conditions.
+    expect(s.peers[idx]!.policyRate).toBeGreaterThan(startRate + 0.005);
+    expect(Math.abs(s.peers[1]!.policyRate - initial.peers[1]!.policyRate)).toBeLessThan(0.01);
+  });
+
+  it("a peer in deep deflation eases toward the floor", () => {
+    // Force a peer into a deflationary depression by hand, then run several
+    // quarters and verify its central bank eases (gradually — the shared brain
+    // has no crisis damper; that aggressiveness is a Phase 6 personality knob).
+    const initial = createCalmInitialState(noShockConfig);
+    const idx = 0;
+    const startingRate = 0.06; // 6% — well above neutral
+    const stressedPeers = initial.peers.map((p, i) =>
+      i === idx
+        ? {
+            ...p,
+            inflation: -0.05,
+            inflationExpected: -0.03,
+            outputGap: -0.08,
             policyRate: startingRate,
+            discountRate: startingRate + DEFAULT_CONFIG.defaultDiscountSpread,
+            sectors: p.sectors.map((s) => ({ ...s, inflation: -0.05 })),
           }
         : p,
     );
@@ -530,10 +545,9 @@ describe("Phase 3 monetary tools", () => {
     for (let i = 0; i < 6 * WEEKS_PER_QUARTER; i++) {
       s = step(s, decisions(), rng, noShockConfig).state;
     }
-    const peerAfter = s.peers[targetPeerIdx]!;
-    // Should have cut multiple times — 6 quarters × 100 bp/q cap = up to 6 pp.
-    // Conservative assertion: at least 3 pp of cuts (300 bp) over 6 quarters.
-    expect(startingRate - peerAfter.policyRate).toBeGreaterThan(0.03);
+    const peerAfter = s.peers[idx]!;
+    // Eased materially toward neutral/the floor (gradual, smoothed).
+    expect(startingRate - peerAfter.policyRate).toBeGreaterThan(0.01);
   });
 
   it("home rate hike strengthens home FX (peer FX vs home rises)", () => {

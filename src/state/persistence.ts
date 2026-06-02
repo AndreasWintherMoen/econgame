@@ -9,6 +9,11 @@ import type {
   RunState,
 } from "../sim/types";
 
+// Bumped to 28: peers promoted to full economies (foreign-nations rework Phase 2).
+// MacroState.peers is now CountryEconomy[] (full economies: sectors, tiers, markets,
+// credit, credibility, bilateral FX) instead of the thin PeerCountry stub, and every
+// CountryEconomy gained id/name/archetypeId/profile + fxVsHome/fxAnchor/fxShock. Old
+// saves' peer objects have the wrong shape, so they're rejected (no migration).
 // Bumped to 27: per-country RNG sub-streams (foreign-nations rework Phase 1b).
 // The economy stream now draws ONE entropy value per tick and derives salted,
 // independent sub-streams (world events, home, each peer) from it — so a run's
@@ -57,7 +62,7 @@ import type {
 // dead SectorState.employmentShare removed, dead aggregate config knobs dropped).
 // Saves are not migrated across schema versions — an incompatible save is
 // rejected and the app falls back to setup (see boot()).
-const SCHEMA_VERSION = 27;
+const SCHEMA_VERSION = 28;
 const KEY_PREFIX = "slot:";
 export const AUTOSAVE_ID = "autosave";
 

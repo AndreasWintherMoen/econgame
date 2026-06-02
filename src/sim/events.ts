@@ -8,10 +8,10 @@
 // player infers severity from the words ("local", "major", "systemic", etc.)
 // and from observable downstream effects on the dashboard.
 
-import type { PeerCountry } from "./peers";
 import type { RNG } from "./rng";
 import type { SectorId } from "./sectors";
 import { DT, WEEKS_PER_QUARTER } from "./time";
+import type { CountryEconomy } from "./types";
 
 export type EventTier = 1 | 2 | 3;
 
@@ -1242,7 +1242,7 @@ function pickWeighted<T>(
 /** Roll a new event for this week. Returns null if no event fires. */
 export function rollEvent(
   rng: RNG,
-  peers: readonly PeerCountry[],
+  peers: readonly CountryEconomy[],
   currentWeek: number,
   triggerMultiplier = 1,
   activeEvents: readonly ActiveEvent[] = [],
@@ -1335,7 +1335,15 @@ export function cullExpired(
   return events.filter((e) => isActive(e, atWeek));
 }
 
-export interface AggregatedHomeEffects {
+/** The per-tick event effects on ONE nation's economy. A nation that HOSTS an
+ * event (home for a home-hosted event, the targeted peer for a peer-hosted one)
+ * gets the full rich effects (sector/credit shocks, equity/credibility/FX/term-
+ * premium nudges); a nation merely TARGETED by another's event gets a thinner
+ * spillover (an aggregate demand/supply hit + equity/FX nudge). `fxMultiplier`
+ * is this nation's FX multiplier — applied to home's fxIndex or a peer's fxVsHome
+ * by the world loop. (Formerly two functions: aggregateHomeEffects /
+ * aggregatePeerEffects.) */
+export interface AggregatedCountryEffects {
   demandShock: number;
   supplyShock: number;
   commodityShock: number;
@@ -1344,11 +1352,15 @@ export interface AggregatedHomeEffects {
   // Trigger effects (already-applied separately, kept here for accounting)
   equityShockMultiplier: number;
   credibilityDelta: number;
+  /** Multiplier on THIS nation's FX (home → fxIndex, peer → fxVsHome). */
   homeFxIndexMultiplier: number;
   termPremiumDelta: number;
 }
 
-const NEUTRAL_HOME: AggregatedHomeEffects = {
+/** @deprecated name kept for the back-compat wrapper; use AggregatedCountryEffects. */
+export type AggregatedHomeEffects = AggregatedCountryEffects;
+
+const NEUTRAL_HOME: AggregatedCountryEffects = {
   demandShock: 0,
   supplyShock: 0,
   commodityShock: 0,
@@ -1379,26 +1391,42 @@ function scaleMul(spec: number, severity: number): number {
   return 1 + (spec - 1) * severity;
 }
 
-/** Combine home effects for this week from active events plus the trigger
- * effects of any newly-fired event.
+/** Combine this tick's event effects for ONE nation. The nation gets RICH effects
+ * (sector/credit shocks, equity/credibility/FX/term-premium nudges) from events it
+ * HOSTS, and THIN spillover (an aggregate demand/supply hit + equity/FX nudge)
+ * from another nation's events that merely target it.
  *
- * Per-quarter flow specs (`perQuarter.demandShock`, `perQuarter.supplyShock`,
- * etc.) are scaled by `DT` so 13 weekly applications sum to the original
- * quarterly amount. `creditGrowthMultiplier` is unitless and applied as-is.
- * Trigger effects fire once at the moment of impact and aren't scaled. */
-export function aggregateHomeEffects(
+ * Hosting: a home-hosted event is hosted by home; a peer-hosted event is hosted by
+ * the single peer in `peerTargets`. A home-hosted event also *spills* to the peers
+ * it lists in `peerTargets` (globalScope / peerTargetCount), who get the thin
+ * effects. Per-quarter flow specs are `× DT × severity`; one-shot triggers fire on
+ * the event's start week and aren't DT-scaled.
+ *
+ * Replaces the old aggregateHomeEffects (home only) + aggregatePeerEffects (thin
+ * peer); home is the special case `aggregateCountryEffects(…, "home", true, …)`. */
+export function aggregateCountryEffects(
   activeEvents: readonly ActiveEvent[],
   newEvent: ActiveEvent | null,
-): AggregatedHomeEffects {
-  const acc: AggregatedHomeEffects = {
+  nationId: string,
+  isHome: boolean,
+  currentWeek: number,
+): AggregatedCountryEffects {
+  const acc: AggregatedCountryEffects = {
     ...NEUTRAL_HOME,
     sectorShocks: new Map(),
   };
 
-  // Trigger effects from new event — skipped if the event is peer-hosted
-  // (the locus is abroad; home effects don't apply). All numeric magnitudes
-  // are scaled by the event's sampled severity.
-  if (newEvent && newEvent.hostKind === "home") {
+  // This nation HOSTS event e? (home-hosted → home; peer-hosted → the peer in
+  // peerTargets.) This nation is a non-host TARGET of e? (only home-hosted events
+  // spill to peers.)
+  const isHost = (e: ActiveEvent): boolean =>
+    e.hostKind === "home" ? isHome : e.peerTargets.includes(nationId);
+  const isTarget = (e: ActiveEvent): boolean =>
+    e.hostKind === "home" && !isHome && e.peerTargets.includes(nationId);
+
+  // --- Rich effects: events this nation hosts. ---
+  // One-shot trigger from the just-fired event.
+  if (newEvent && isHost(newEvent)) {
     const tier = tierSpecOf(newEvent);
     const sev = newEvent.severity;
     if (tier?.trigger) {
@@ -1413,23 +1441,19 @@ export function aggregateHomeEffects(
         acc.termPremiumDelta += t.termPremiumDelta * sev;
     }
   }
-
-  // Per-week effects: per-quarter spec values scaled by DT and severity.
-  // Peer-hosted events apply only to the host peer, not home.
-  const allActive: readonly ActiveEvent[] =
+  // Per-week flow from every active hosted event.
+  const hostFlowEvents: readonly ActiveEvent[] =
     newEvent && newEvent.durationWeeks > 0
       ? [...activeEvents, newEvent]
       : activeEvents;
-  for (const ev of allActive) {
-    if (ev.hostKind === "peer") continue;
+  for (const ev of hostFlowEvents) {
+    if (!isHost(ev)) continue;
     const tier = tierSpecOf(ev);
     if (!tier?.perQuarter) continue;
     const p = tier.perQuarter;
     const sev = ev.severity;
-    if (p.demandShock !== undefined)
-      acc.demandShock += p.demandShock * DT * sev;
-    if (p.supplyShock !== undefined)
-      acc.supplyShock += p.supplyShock * DT * sev;
+    if (p.demandShock !== undefined) acc.demandShock += p.demandShock * DT * sev;
+    if (p.supplyShock !== undefined) acc.supplyShock += p.supplyShock * DT * sev;
     if (p.commodityShock !== undefined)
       acc.commodityShock += p.commodityShock * DT * sev;
     if (p.creditGrowthMultiplier !== undefined)
@@ -1451,74 +1475,45 @@ export function aggregateHomeEffects(
     }
   }
 
-  return acc;
-}
-
-export interface AggregatedPeerEffects {
-  /** One-time trigger effects (apply once when first encountered). */
-  fxVsHomeMultiplier: number;
-  equityShockMultiplier: number;
-  triggerOutputGapShock: number;
-  triggerInflationShock: number;
-  /** Per-quarter effects this quarter. */
-  perQuarterOutputGapShock: number;
-  perQuarterInflationShock: number;
-}
-
-const NEUTRAL_PEER: AggregatedPeerEffects = {
-  fxVsHomeMultiplier: 1,
-  equityShockMultiplier: 1,
-  triggerOutputGapShock: 0,
-  triggerInflationShock: 0,
-  perQuarterOutputGapShock: 0,
-  perQuarterInflationShock: 0,
-};
-
-/** Aggregate effects targeting a specific peer this week.
- * Trigger effects fire only on the event's startWeek. Per-quarter peer flow
- * specs are scaled by DT so they sum across 13 weeks to the original total. */
-export function aggregatePeerEffects(
-  activeEvents: readonly ActiveEvent[],
-  newEvent: ActiveEvent | null,
-  peerId: string,
-  currentWeek: number,
-): AggregatedPeerEffects {
-  const acc: AggregatedPeerEffects = { ...NEUTRAL_PEER };
-
-  const allActive: readonly ActiveEvent[] = newEvent
+  // --- Thin spillover: another nation's events that target this one. The peer
+  // gap/inflation shocks map onto the aggregate demand/supply channels; the FX
+  // multiplier onto this nation's FX. ---
+  const targetEvents: readonly ActiveEvent[] = newEvent
     ? [...activeEvents, newEvent]
     : activeEvents;
-
-  for (const ev of allActive) {
-    if (!ev.peerTargets.includes(peerId)) continue;
+  for (const ev of targetEvents) {
+    if (!isTarget(ev)) continue;
     const tier = tierSpecOf(ev);
     if (!tier) continue;
-
     const sev = ev.severity;
+    // One-shot peer trigger, on the event's start week.
     if (ev.startWeek === currentWeek && tier.peerTrigger) {
       const t = tier.peerTrigger;
-      if (t.fxVsHomeMultiplier !== undefined)
-        acc.fxVsHomeMultiplier *= scaleMul(t.fxVsHomeMultiplier, sev);
       if (t.equityShockMultiplier !== undefined)
         acc.equityShockMultiplier *= scaleMul(t.equityShockMultiplier, sev);
-      if (t.outputGapShock !== undefined)
-        acc.triggerOutputGapShock += t.outputGapShock * sev;
-      if (t.inflationShock !== undefined)
-        acc.triggerInflationShock += t.inflationShock * sev;
+      if (t.fxVsHomeMultiplier !== undefined)
+        acc.homeFxIndexMultiplier *= scaleMul(t.fxVsHomeMultiplier, sev);
+      if (t.outputGapShock !== undefined) acc.demandShock += t.outputGapShock * sev;
+      if (t.inflationShock !== undefined) acc.supplyShock += t.inflationShock * sev;
     }
-
-    // Guard duration > 0 so a freshly-fired one-shot (durationWeeks === 0) event
-    // contributes no per-quarter flow on its trigger week, mirroring the home
-    // side (which excludes a 0-duration newEvent from its per-week loop). The
-    // peerTrigger above still fires once via startWeek === currentWeek.
+    // Per-quarter peer flow (guard duration > 0, mirroring the host side).
     if (tier.peerPerQuarter && ev.durationWeeks > 0) {
       const p = tier.peerPerQuarter;
       if (p.outputGapShock !== undefined)
-        acc.perQuarterOutputGapShock += p.outputGapShock * DT * sev;
+        acc.demandShock += p.outputGapShock * DT * sev;
       if (p.inflationShock !== undefined)
-        acc.perQuarterInflationShock += p.inflationShock * DT * sev;
+        acc.supplyShock += p.inflationShock * DT * sev;
     }
   }
 
   return acc;
+}
+
+/** Home's event effects — the `aggregateCountryEffects` special case for the
+ * player nation. (Home is never a thin target, so `currentWeek` is irrelevant.) */
+export function aggregateHomeEffects(
+  activeEvents: readonly ActiveEvent[],
+  newEvent: ActiveEvent | null,
+): AggregatedHomeEffects {
+  return aggregateCountryEffects(activeEvents, newEvent, "home", true, 0);
 }

@@ -1,7 +1,6 @@
 import type { ChairmanRecord } from "./chairmen";
 import type { ActiveEvent } from "./events";
 import type { TierState } from "./households";
-import type { PeerCountry } from "./peers";
 import type { RNG } from "./rng";
 import type { SectorId } from "./sectors";
 
@@ -65,14 +64,47 @@ export interface SectorState {
   stress: number;
 }
 
+/** Static structural parameters that distinguish one nation from another but do
+ * NOT evolve — the country's "physics constants". Sector composition lives
+ * separately (in the archetype's sector params); this carries the macro-level
+ * structural knobs the engine and the trade/FX coupling read. Stored on the
+ * economy (it's small and constant) so each nation is self-describing. Per-nation
+ * *behavioural* CB tuning lives in CentralBankParams (founder.ts), not here. */
+export interface NationProfile {
+  /** Neutral real rate (r*) the economy gravitates to / the Taylor rule targets. */
+  neutralRealRate: number;
+  /** GDP relative to home (1.0 = same size) — trade weighting. */
+  gdpShareVsHome: number;
+  /** Bilateral-trade openness with home (share of GDP traded). */
+  openness: number;
+  /** Loading on the global commodity shock (cost-push into inflation). Reserved
+   * for Phase 6 commodity-cycle tuning; 0 = no continuous commodity channel. */
+  commoditySensitivity: number;
+  /** Persistence of the bilateral FX AR(1) shock. */
+  fxPersistence: number;
+  /** Stddev of quarterly bilateral-FX shock innovations (fraction of the rate). */
+  fxShockSigma: number;
+  /** UIP carry-drift strength (per-quarter response to the real-rate differential). */
+  fxUipStrength: number;
+}
+
 /** One country's COMPLETE economy — every field that exists per-nation. Home sits
- * at the top level of `MacroState`; each foreign peer will become one of these in
- * the foreign-nations rework (Phase 2). The five world-global fields (`week`,
- * `commodityShock`, `levelShock`, `activeEvents`, `peers`) live only on
- * `MacroState`, never here, so a `CountryEconomy` carries no world state and there
- * is no recursion (peers don't contain peers). `stepCountry` is the engine that
- * advances one of these. */
+ * at the top level of `MacroState`; each foreign peer is one of these too (the
+ * foreign-nations rework Phase 2 promoted them from a mean-field stub). The five
+ * world-global fields (`week`, `commodityShock`, `levelShock`, `activeEvents`,
+ * `peers`) live only on `MacroState`, never here, so a `CountryEconomy` carries no
+ * world state and there is no recursion (peers don't contain peers). `stepCountry`
+ * is the engine that advances one of these. */
 export interface CountryEconomy {
+  /** Stable id (home = "home"; peers = "peer-1" … "peer-5"). Salts the nation's
+   * RNG sub-stream and keys trade/FX/event lookups. */
+  id: string;
+  /** Display name (from the archetype). */
+  name: string;
+  /** Which archetype this nation was generated from. */
+  archetypeId: string;
+  /** Static structural parameters (see NationProfile). */
+  profile: NationProfile;
   policyRate: number;
   discountRate: number;
   reserveRatio: number;
@@ -106,7 +138,18 @@ export interface CountryEconomy {
   tpShock: number;
   markets: MarketsState;
   sectors: readonly SectorState[];
-  /** Trade-weighted FX index for home (1.0 = baseline; >1 means home stronger). */
+  /** Bilateral exchange rate vs the home numeraire (home itself = 1.0, fixed).
+   * For a peer, this is its currency vs home; >1 means the peer is stronger.
+   * Evolves via UIP carry + PPP reversion + an AR(1) shock in the world loop. */
+  fxVsHome: number;
+  /** Long-run PPP fair value `fxVsHome` mean-reverts toward (set at generation). */
+  fxAnchor: number;
+  /** Latent AR(1) bilateral-FX shock. */
+  fxShock: number;
+  /** Trade-weighted FX index for this nation (1.0 = baseline; >1 = stronger).
+   * For home this is the meaningful FX reading (woven from peers' fxVsHome via
+   * the trade weights + any intervention); for a peer it currently tracks its
+   * fxVsHome (a home-centric proxy until multilateral trade lands in Phase 6). */
   fxIndex: number;
   /** Sticky FX-intervention stance: signed flow (units/quarter) applied to the FX
    * market each quarter until the player changes it. >0 = sell home / buy foreign
@@ -142,10 +185,11 @@ export interface MacroState extends CountryEconomy {
   /** Global commodity-price shock (AR(1)). Drives peer supply via commoditySensitivity. */
   commodityShock: number;
   /** AR(1) level shock — parallel shift of every tenor (money-market jitter).
-   * World-global (provisionally): only home prices a yield curve today, so there is
-   * one level shock; per-country curves arrive with full peers (Phase 2/3). */
+   * World-global: a single money-market level shock shared across nations. */
   levelShock: number;
-  peers: readonly PeerCountry[];
+  /** The foreign nations — each a full economy (Phase 2), stepped by the same
+   * engine as home. */
+  peers: readonly CountryEconomy[];
   /** Currently-running world events (their effects apply each tick). */
   activeEvents: readonly ActiveEvent[];
 }
