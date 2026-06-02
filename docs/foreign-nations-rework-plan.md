@@ -303,7 +303,22 @@ to trade-in for now. Original scope notes below.
 - **Acceptance:** peer histories look believable (no cartoon inflation/rates); home still sane;
   spiral floor unchanged; multi-decade sweep shows peers cycling, not exploding or flatlining.
 
-### Phase 3 — Per-country published-stats streams + peer AI on releases
+### Phase 3 — Per-country published-stats streams + peer AI on releases — STREAMS DONE 2026-06-02 (commit 74a1e84)
+**Done:** every foreign nation publishes its own noisy/lagged release stream (`RunState.peerReleases`,
+keyed by nation id) on the same cadence as home, via the store (`publishPeerReleases`), drawing
+per-(nation×week) measurement noise that's independent across nations and never perturbs the economy.
+`publishQuarterlyStats` takes the nation's `sectorParams`. SCHEMA 28→29. Verified live (5 streams,
+120 releases each, released CPI noisily ≠ true). **Deferred:** the second half — each peer's CB acting
+on its OWN released stats (info handicap) — peer CBs stay on true quarterly state for now; the clean
+version wants the store to drive every CB (releases live at the store layer, not the pure sim), a
+larger refactor with small behavioral upside. Original scope below.
+
+### Phase 4 — History/memory verification — DONE 2026-06-02 (no code; measurement only)
+**Done:** measured a 6-nation save — ~17.7 MB at 10y → ~70 MB extrapolated for a 40-year run (the
+full weekly history is the bulk, ~34 KB/week; per-nation releases add <1 MB/10y). Within IndexedDB
+limits; write 36 ms; the full write→IndexedDB→read→deserialize→boot round-trip works (autosave reload
+restored 521 weeks + all 5 peer release streams, schema 29). Weekly snapshots for all six confirmed
+viable — no decimation needed, as planned. Original scope below.
 - Give every country its own noisy/lagged **releases** stream (generalize `publish.ts`).
 - Have each peer CB act on its **own releases** (the same information handicap the player has on
   home) — the honest parity version, and it keeps the debugger truthful.
