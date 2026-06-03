@@ -37,16 +37,39 @@ type ArchetypeOverride = Partial<
  * union instead of bare `string` so the affinity / CB-params / personality tables and the
  * catalog are type-checked against typos and a missing archetype is a compile error. */
 export type ArchetypeId =
+  /** Diversified advanced economy: services / tech / manufacturing, deep capital markets,
+   * a credible free-floating central bank. The Westoria / home baseline. Real-world
+   * analogues: USA, UK, France, the EU core. */
   | "advancedServices"
+  /** Oil & gas dominate output and exports; large public sector; budget and currency swing
+   * with commodity prices; actively manages its float. Real-world: Russia, Saudi Arabia,
+   * Kazakhstan, the Gulf states. */
   | "energyExporter"
+  /** Agriculture / food-export-dependent emerging market; thin FX reserves, high volatility,
+   * crisis-prone (currency & sovereign); the heaviest FX + reserve-ratio manager. Real-world:
+   * Kenya, Pakistan, Argentina, Nigeria. */
   | "emergingAgrarian"
+  /** Small, finance / services-dominated open economy with an outsized, highly-leveraged
+   * banking sector; an SNB-style FX manager; prone to asset bubbles and banking crises.
+   * Real-world: Switzerland, Singapore, Hong Kong, Luxembourg. */
   | "financialHub"
+  /** Broad-based emerging market — a balanced mix of commodities, manufacturing and a growing
+   * services sector; moderate FX / reserve-ratio management. Real-world: Mexico, Indonesia,
+   * Brazil, India. */
   | "diversifiedEmerging"
+  /** Export-driven manufacturing powerhouse that imports raw inputs and energy; a hawkish,
+   * very gradualist central bank on a free float. Real-world: Germany, South Korea, China,
+   * Japan. */
   | "mfgHeavyweight";
 
 export interface CountryArchetype {
   id: ArchetypeId;
+  /** The archetype's type label (e.g. "Energy exporter"). */
   name: string;
+  /** The default display name of the nation built from this archetype (e.g. "Yarbek").
+   * One name per archetype today (nations map 1:1 to archetypes); the home nation's name
+   * is overridable at run setup via RunState.countryName. */
+  countryName: string;
   description: string;
   params: readonly SectorParams[];
 }
@@ -146,43 +169,49 @@ export const COUNTRY_ARCHETYPES: Readonly<Record<ArchetypeId, CountryArchetype>>
   advancedServices: {
     id: "advancedServices",
     name: "Advanced services",
+    countryName: "Westoria",
     description:
-      "Diversified advanced economy with services, tech, manufacturing, and modest agriculture (US / EU baseline).",
+      "Diversified advanced economy with services, tech, manufacturing, and modest agriculture; deep capital markets and a credible free-floating central bank (US / EU baseline). Real-world analogues: USA, UK, France, the EU core.",
     params: DEFAULT_SECTOR_PARAMS,
   },
   energyExporter: {
     id: "energyExporter",
     name: "Energy exporter",
+    countryName: "Yarbek",
     description:
-      "Oil/gas dominates output. Big public sector. Inflation tracks energy and food.",
+      "Oil/gas dominates output and exports. Big public sector. Budget and currency swing with commodity prices; the central bank manages its float. Inflation tracks energy and food. Real-world analogues: Russia, Saudi Arabia, Kazakhstan, the Gulf states.",
     params: ENERGY_EXPORTER_PARAMS,
   },
   emergingAgrarian: {
     id: "emergingAgrarian",
     name: "Emerging agrarian",
+    countryName: "Zayambe",
     description:
-      "Agriculture is the largest employer. Food, textiles, and housing dominate CPI. Credit markets are shallow — leverage and rate transmission via credit are weaker.",
+      "Agriculture/food export is the largest employer. Food, textiles, and housing dominate CPI. Credit markets are shallow — leverage and rate transmission via credit are weaker. Thin FX reserves, high volatility, and crisis-prone (currency & sovereign). Real-world analogues: Kenya, Pakistan, Argentina, Nigeria.",
     params: EMERGING_AGRARIAN_PARAMS,
   },
   financialHub: {
     id: "financialHub",
     name: "Financial hub",
+    countryName: "Linbourg",
     description:
-      "Banking is oversized and highly leveraged. Housing is expensive (large CPI share, high LTV mortgages). Tiny manufacturing and agriculture.",
+      "Banking is oversized and highly leveraged. Housing is expensive (large CPI share, high LTV mortgages). Tiny manufacturing and agriculture. An SNB-style FX manager, prone to asset bubbles and banking crises. Real-world analogues: Switzerland, Singapore, Hong Kong, Luxembourg.",
     params: FINANCIAL_HUB_PARAMS,
   },
   diversifiedEmerging: {
     id: "diversifiedEmerging",
     name: "Diversified emerging market",
+    countryName: "Joglat",
     description:
-      "Mid-stage development with meaningful agriculture, manufacturing, and a growing services sector. Credit markets deeper than purely agrarian.",
+      "Mid-stage development with a balanced mix of agriculture, manufacturing, and a growing services sector. Credit markets deeper than purely agrarian; moderate FX/reserve-ratio management. Real-world analogues: Mexico, Indonesia, Brazil, India.",
     params: DIVERSIFIED_EMERGING_PARAMS,
   },
   mfgHeavyweight: {
     id: "mfgHeavyweight",
     name: "Manufacturing heavyweight",
+    countryName: "Wernholt",
     description:
-      "Durable manufacturing dominates output and exports. Big industrial employment. Inflation has a notable goods-price component.",
+      "Export-driven durable manufacturing dominates output and exports; imports raw inputs and energy. Big industrial employment. Inflation has a notable goods-price component; a hawkish, very gradualist central bank on a free float. Real-world analogues: Germany, South Korea, China, Japan.",
     params: MANUFACTURING_HEAVYWEIGHT_PARAMS,
   },
 };

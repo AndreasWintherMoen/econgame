@@ -35,43 +35,42 @@ import type {
 export interface NationSpec {
   id: string;
   archetypeId: ArchetypeId;
-  name: string;
-  /** Whether this is the player's nation (home). Home uses the game-start initial
-   * conditions and no random perturbation; peers start at their own neutral with
-   * a little run-to-run noise. */
+  /** Whether this is the player's nation. The player's nation uses the game-start initial
+   * conditions and no random perturbation; the others start at their own neutral with a
+   * little run-to-run noise. Exactly one spec is the player's (today always "home"; a
+   * future nation-picker just flips which spec carries the flag). */
   isPlayer: boolean;
   inflationTarget: number;
   profile: NationProfile;
+  // The nation's display NAME is not here — it comes from its archetype
+  // (COUNTRY_ARCHETYPES[archetypeId].countryName), so identity lives in one place.
 }
 
-/** Home (the player-flagged `default` archetype). Its structural knobs reproduce
- * the values the engine has always used for home, so home is behaviourally
- * unchanged by the generator. */
-const HOME_SPEC: NationSpec = {
-  id: "home",
-  archetypeId: "advancedServices",
-  name: "Westoria",
-  isPlayer: true,
-  inflationTarget: 0.02,
-  profile: {
-    neutralRealRate: 0.0098,
-    gdpShareVsHome: 1.0,
-    openness: 0.15,
-    commodityExposure: -0.3, // mild net importer (diversified advanced economy)
-    fxPersistence: 0.88, // unused (home is the FX numeraire), kept for symmetry
-    fxShockSigma: 0.01,
-    fxUipStrength: 0.4,
+/** The world's nations — a SINGLE symmetric list (no privileged "home" const). Exactly one
+ * spec is the player's (`isPlayer`), today always the advanced-services nation (id "home");
+ * a future nation-picker just moves the flag to play as, say, the petrostate. Structural
+ * macro knobs only (sector composition + personality live in the archetype). Order is
+ * load-bearing for determinism: the player's nation is generated first, then the rest in
+ * list order — keep the player's spec first. Display names come from the archetypes. */
+const NATION_SPECS: NationSpec[] = [
+  {
+    id: "home",
+    archetypeId: "advancedServices",
+    isPlayer: true,
+    inflationTarget: 0.02,
+    profile: {
+      neutralRealRate: 0.0098,
+      gdpShareVsHome: 1.0,
+      openness: 0.15,
+      commodityExposure: -0.3, // mild net importer (diversified advanced economy)
+      fxPersistence: 0.88, // unused (home is the FX numeraire), kept for symmetry
+      fxShockSigma: 0.01,
+      fxUipStrength: 0.4,
+    },
   },
-};
-
-/** The five foreign nations. Macro knobs mirror the old peer ARCHETYPE_PROFILES
- * (peers.ts) — these are structural, not personality. Ids/names are stable so the
- * player recognises each nation across runs. */
-const PEER_SPECS: NationSpec[] = [
   {
     id: "peer-1",
     archetypeId: "energyExporter",
-    name: "Yarbek",
     isPlayer: false,
     inflationTarget: 0.03,
     profile: {
@@ -87,7 +86,6 @@ const PEER_SPECS: NationSpec[] = [
   {
     id: "peer-2",
     archetypeId: "emergingAgrarian",
-    name: "Zayambe",
     isPlayer: false,
     inflationTarget: 0.04,
     profile: {
@@ -103,7 +101,6 @@ const PEER_SPECS: NationSpec[] = [
   {
     id: "peer-3",
     archetypeId: "financialHub",
-    name: "Linbourg",
     isPlayer: false,
     inflationTarget: 0.02,
     profile: {
@@ -119,7 +116,6 @@ const PEER_SPECS: NationSpec[] = [
   {
     id: "peer-4",
     archetypeId: "diversifiedEmerging",
-    name: "Joglat",
     isPlayer: false,
     inflationTarget: 0.035,
     profile: {
@@ -135,7 +131,6 @@ const PEER_SPECS: NationSpec[] = [
   {
     id: "peer-5",
     archetypeId: "mfgHeavyweight",
-    name: "Wernholt",
     isPlayer: false,
     inflationTarget: 0.02,
     profile: {
@@ -253,7 +248,7 @@ export function generateCountryEconomy(
 
   const economy: CountryEconomy = {
     id: spec.id,
-    name: spec.name,
+    name: COUNTRY_ARCHETYPES[spec.archetypeId].countryName,
     archetypeId: spec.archetypeId,
     profile: { ...spec.profile, gdpShareVsHome },
     policyRate: startRate,
@@ -324,8 +319,13 @@ export function generateWorld(
   rng: RNG,
   homeTraits: readonly ChairTraitInstance[] = [],
 ): { home: CountryEconomy; peers: CountryEconomy[] } {
-  const home = generateCountryEconomy(HOME_SPEC, config, rng, homeTraits);
-  const peers = PEER_SPECS.map((spec) =>
+  // The player's nation is generated FIRST (it draws no perturbation RNG), then the rest in
+  // list order — same draw sequence as before, so swapping which spec is the player's never
+  // shifts another nation's seed.
+  const homeSpec = NATION_SPECS.find((s) => s.isPlayer);
+  if (!homeSpec) throw new Error("no player nation flagged in NATION_SPECS");
+  const home = generateCountryEconomy(homeSpec, config, rng, homeTraits);
+  const peers = NATION_SPECS.filter((s) => !s.isPlayer).map((spec) =>
     generateCountryEconomy(spec, config, rng),
   );
   return { home, peers };
