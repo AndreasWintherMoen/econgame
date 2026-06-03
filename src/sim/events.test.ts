@@ -13,6 +13,7 @@ import {
   cullExpired,
   flowEnvelope,
   isActive,
+  rollChainSuccessors,
   rollDomesticEvent,
 } from "./events";
 import { mulberry32 } from "./rng";
@@ -385,5 +386,87 @@ describe("events — flow envelopes (Phase 4)", () => {
     expect(mid).toBeGreaterThan(0); // creditBoom adds demand
     expect(early).toBeLessThan(mid); // slopes up, not an instant step
     expect(late).toBeLessThan(mid); // slopes back down before expiry
+  });
+});
+
+describe("events — chaining (Phase 6)", () => {
+  // probabilityScale 100 forces every eligible chain to fire (effProb > 1); scale 0
+  // disables it. maxChainDepth 2 throughout.
+  const FORCE = 100;
+
+  it("a significant expiring parent spawns its successor, inheriting owner/severity/tier/depth", () => {
+    const parent = mkEvent({
+      templateId: "creditBoom",
+      tier: 3,
+      ownerId: "peer-2",
+      severity: 1.1,
+      durationWeeks: 130,
+    });
+    const kids = rollChainSuccessors(mulberry32(1), parent, 200, 2, FORCE, []);
+    expect(kids).toHaveLength(1);
+    const c = kids[0]!;
+    expect(c.templateId).toBe("creditCrunch");
+    expect(c.ownerId).toBe("peer-2"); // same owner
+    expect(c.severity).toBe(1.1); // inherited
+    expect(c.tier).toBe(3); // inherited
+    expect(c.parentTemplateId).toBe("creditBoom");
+    expect(c.chainDepth).toBe(1);
+    expect(c.scope).toBe("domestic");
+    expect(c.startWeek).toBe(200);
+    expect(c.durationWeeks).toBeGreaterThan(0);
+  });
+
+  it("tier-1 parents never chain — only significant (tier ≥ 2) events cascade", () => {
+    const p1 = mkEvent({ templateId: "creditBoom", tier: 1, ownerId: "home", durationWeeks: 78 });
+    expect(rollChainSuccessors(mulberry32(1), p1, 100, 2, FORCE, [])).toHaveLength(0);
+  });
+
+  it("a parent at maxChainDepth cannot chain further (cascade is bounded)", () => {
+    const deep = mkEvent({
+      templateId: "bankFailure",
+      tier: 3,
+      ownerId: "home",
+      durationWeeks: 130,
+      chainDepth: 2,
+    });
+    expect(rollChainSuccessors(mulberry32(1), deep, 100, 2, FORCE, [])).toHaveLength(0);
+  });
+
+  it("does not spawn a successor already active for the owner (dedup)", () => {
+    const parent = mkEvent({ templateId: "creditBoom", tier: 3, ownerId: "home", durationWeeks: 130 });
+    const existing = [
+      mkEvent({ templateId: "creditCrunch", tier: 2, ownerId: "home", durationWeeks: 50 }),
+    ];
+    expect(rollChainSuccessors(mulberry32(1), parent, 100, 2, FORCE, existing)).toHaveLength(0);
+    // ...but a DIFFERENT owner already having one doesn't block this owner's chain.
+    const elsewhere = [
+      mkEvent({ templateId: "creditCrunch", tier: 2, ownerId: "peer-1", durationWeeks: 50 }),
+    ];
+    expect(rollChainSuccessors(mulberry32(1), parent, 100, 2, FORCE, elsewhere)).toHaveLength(1);
+  });
+
+  it("a template with no successors is terminal", () => {
+    const terminal = mkEvent({ templateId: "creditCrunch", tier: 3, ownerId: "home", durationWeeks: 130 });
+    expect(rollChainSuccessors(mulberry32(1), terminal, 100, 2, FORCE, [])).toHaveLength(0);
+  });
+
+  it("scale 0 disables chaining; identical inputs are deterministic", () => {
+    const parent = mkEvent({ templateId: "creditBoom", tier: 3, ownerId: "home", durationWeeks: 130 });
+    expect(rollChainSuccessors(mulberry32(1), parent, 100, 2, 0, [])).toHaveLength(0);
+    const a = rollChainSuccessors(mulberry32(7), parent, 100, 2, 1, []);
+    const b = rollChainSuccessors(mulberry32(7), parent, 100, 2, 1, []);
+    expect(a.map((k) => k.templateId)).toEqual(b.map((k) => k.templateId));
+  });
+
+  it("tier-3 parents chain more often than tier-2 (tier-scaled odds)", () => {
+    let t2 = 0;
+    let t3 = 0;
+    for (let s = 1; s <= 400; s++) {
+      const p2 = mkEvent({ templateId: "creditBoom", tier: 2, ownerId: "home", durationWeeks: 130 });
+      const p3 = mkEvent({ templateId: "creditBoom", tier: 3, ownerId: "home", durationWeeks: 130 });
+      if (rollChainSuccessors(mulberry32(s), p2, 100, 2, 1, []).length) t2++;
+      if (rollChainSuccessors(mulberry32(s * 3 + 1), p3, 100, 2, 1, []).length) t3++;
+    }
+    expect(t3).toBeGreaterThan(t2); // CHAIN_TIER_WEIGHT: tier-3 = 1.0 vs tier-2 = 0.5
   });
 });

@@ -175,6 +175,48 @@ describe("events ON: the two-layer roll is peer-order-independent", () => {
       expect(r.inflation).toBeCloseTo(p.inflation, 9);
     }
   });
+
+  it("amplified CHAINING stays peer-order-invariant, incl. multi-same-owner expiry ticks (Phase 6)", () => {
+    // The default gate above runs short at default rates and may never hit a tick where TWO
+    // of the same owner's events expire together — the exact case exercising the shared
+    // per-owner chain stream across multiple parents. Crank event throughput, chain odds, and
+    // depth so cascades + simultaneous same-owner expiries are common, run long, and assert
+    // reversing the peer array still leaves every nation byte-identical.
+    const AMPLIFIED: SimConfig = {
+      ...DEFAULT_CONFIG,
+      eventTriggerMultiplier: 6,
+      domesticEventBudgetPerQuarter: DEFAULT_CONFIG.domesticEventBudgetPerQuarter * 4,
+      chainProbabilityScale: 50, // FORCE every eligible chain → max-stress the chain code path
+      maxChainDepth: 3,
+    };
+    const stepWorld = (reverse: boolean): { s: MacroState; maxDepthSeen: number } => {
+      const base = createCalmInitialState(AMPLIFIED, mulberry32(73));
+      let s: MacroState = reverse ? { ...base, peers: [...base.peers].reverse() } : base;
+      const rng = mulberry32(73 * 1_000_003);
+      let maxDepthSeen = 0;
+      for (let q = 0; q < 30; q++) {
+        for (let w = 0; w < WEEKS_PER_QUARTER; w++) {
+          s = step(s, decisions(0), rng, AMPLIFIED, NEUTRAL_MODIFIERS).state;
+          for (const e of s.activeEvents)
+            maxDepthSeen = Math.max(maxDepthSeen, e.chainDepth ?? 0);
+        }
+      }
+      return { s, maxDepthSeen };
+    };
+    const normal = stepWorld(false);
+    const reversed = stepWorld(true);
+    // Non-vacuous: the amplified config actually produced chained (depth ≥ 1) events.
+    expect(normal.maxDepthSeen).toBeGreaterThanOrEqual(1);
+    expect(reversed.s.outputGap).toBeCloseTo(normal.s.outputGap, 9);
+    expect(reversed.s.inflation).toBeCloseTo(normal.s.inflation, 9);
+    expect(reversed.s.worldDemandGap).toBeCloseTo(normal.s.worldDemandGap, 9);
+    for (const p of normal.s.peers) {
+      const r = reversed.s.peers.find((q) => q.id === p.id)!;
+      expect(r.outputGap).toBeCloseTo(p.outputGap, 9);
+      expect(r.inflation).toBeCloseTo(p.inflation, 9);
+      expect(r.fxVsHome).toBeCloseTo(p.fxVsHome, 9);
+    }
+  });
 });
 
 describe("Phase 6 — world-demand → commodity coupling", () => {

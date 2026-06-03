@@ -447,6 +447,49 @@ describe("Phase 3 monetary tools", () => {
     expect(finHit).toBeGreaterThan(heaHit * 3);
   });
 
+  it("Phase 6: a forced boom→bust cascade chains on expiry, stays depth-capped at 2, and the anchor bounds it", () => {
+    // Force every chain (scale 50 → effProb > 1) and silence all OTHER events (noShockConfig
+    // has eventTriggerMultiplier 0 → no background rolls), so the ONLY events are the injected
+    // seed and its cascade. Inject a severe, short-lived home asset-bubble pop; on expiry the
+    // pre-pass must chain bubblePop → bankFailure (depth 1) → sovereignCrisis (depth 2), then
+    // STOP (depth cap + sovereignCrisis is terminal). The deepest possible domestic cascade.
+    const cfg = { ...noShockConfig, chainProbabilityScale: 50 };
+    const base = createCalmInitialState(cfg);
+    const seed: ActiveEvent = {
+      templateId: "bubblePop",
+      tier: 3,
+      startWeek: base.week,
+      durationWeeks: 13, // short, so it expires fast and the cascade gets going
+      flavorText: "",
+      targets: [],
+      ownerId: "home",
+      scope: "domestic",
+      severity: 1.25,
+    };
+    let s: MacroState = { ...base, activeEvents: [seed] };
+    const rng = mulberry32(99);
+    let maxDepth = 0;
+    let minGap = 0;
+    let sawBankFromBubble = false;
+    let sawSovFromBank = false;
+    for (let w = 0; w < 440; w++) {
+      s = step(s, decisions(), rng, cfg).state;
+      for (const e of s.activeEvents) {
+        maxDepth = Math.max(maxDepth, e.chainDepth ?? 0);
+        if (e.templateId === "bankFailure" && e.parentTemplateId === "bubblePop")
+          sawBankFromBubble = true;
+        if (e.templateId === "sovereignCrisis" && e.parentTemplateId === "bankFailure")
+          sawSovFromBank = true;
+      }
+      minGap = Math.min(minGap, s.outputGap);
+    }
+    expect(sawBankFromBubble).toBe(true); // depth-1 chain fired (bubblePop → bankFailure)
+    expect(sawSovFromBank).toBe(true); // depth-2 chain fired (bankFailure → sovereignCrisis)
+    expect(maxDepth).toBe(2); // the depth cap held — never a depth-3 event
+    expect(minGap).toBeGreaterThan(-0.5); // anchor bounds the cascade — no runaway
+    expect(s.outputGap).toBeGreaterThan(minGap + 0.03); // and it recovers off the trough
+  });
+
   it("a sector running hot attracts more credit than a slumping one (procyclical credit)", () => {
     // Same calm state, same RNG, no shocks/events — the only difference is the
     // sector's own (prev) output gap, which the procyclical term keys off.

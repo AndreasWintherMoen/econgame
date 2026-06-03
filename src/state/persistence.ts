@@ -80,7 +80,9 @@ import type {
 // `history` automatically.
 // v34: the home archetype id "default" was renamed "advancedServices" (no privileged home
 // type; ArchetypeId is now a literal union) — the persisted archetypeId value changed.
-const SCHEMA_VERSION = 34;
+// v35: event chaining (Phase 6) — ActiveEvent gained an optional `chainDepth`, and a new
+// `creditCrunch` template id can appear in saved activeEvents.
+const SCHEMA_VERSION = 35;
 const KEY_PREFIX = "slot:";
 export const AUTOSAVE_ID = "autosave";
 

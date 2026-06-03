@@ -114,6 +114,14 @@ export interface SimConfig {
   /** Per-quarter probability of an INTERNATIONAL or GLOBAL event — one roll on the world
    * stream (wars, coups, sovereign cascades, pandemics, global trade wars). Rare + big. */
   intlEventPerQuarterProb: number;
+  /** Event chaining (Phase 6) — max chain depth: a naturally-rolled ORIGIN event is depth 0
+   * and can spawn a successor (depth 1), which can spawn one more (depth 2); depth 2 is
+   * terminal. So a cascade is bounded at `maxChainDepth` chained events after the origin. */
+  maxChainDepth: number;
+  /** Global multiplier on every chain's spawn probability (Phase 6). 1.0 = the declared
+   * per-successor probabilities (× the parent-tier weight). The single knob to dial all
+   * boom→bust chaining up or down; kept conservative so cascades don't fatten the tail. */
+  chainProbabilityScale: number;
   // Vulnerability gate (Phase 3) — endogenous crisis odds (currencyCrisis, sovereignCrisis)
   // scale with a nation's OWN fragility: P(crisis) ∝ vulnerabilityFactor(state), the SAME
   // function for every nation (home included, no special case). Continuous (no cliff): a
@@ -677,6 +685,8 @@ export const DEFAULT_CONFIG: SimConfig = {
   domesticEventBudgetPerQuarter: 0.28,
   homeDomesticBudgetShare: 0.45,
   intlEventPerQuarterProb: 0.06,
+  maxChainDepth: 2,
+  chainProbabilityScale: 0.35,
   // Vulnerability gate: healthy (cred ~0.9, leverage at baseline) → ~floor 0.3× crisis
   // odds; baseline (cred ~0.8, +20% leverage) → ~1×; fragile (cred 0.55, +50% leverage)
   // → ~2.5×; basket case capped at 4×. Same function for all nations. Re-measured Phase 8.

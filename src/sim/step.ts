@@ -5,6 +5,8 @@ import {
   type AggregatedCountryEffects,
   aggregateCountryEffects,
   cullExpired,
+  isActive,
+  rollChainSuccessors,
   rollDomesticEvent,
   rollInternationalEvent,
   templateById,
@@ -1118,6 +1120,36 @@ export function step(
     survivingEvents,
   );
   if (intlEvt) newEvents.push(intlEvt);
+
+  // Chain successors (Phase 6): an expiring SIGNIFICANT event can spawn a boom→bust
+  // successor on its OWNER's chain stream — rolled here in the pre-pass (before any economy
+  // steps) so cascades stay order-independent like every other event. Expiring events are
+  // grouped by owner (id-sorted) with ONE chain stream per owner, advanced across that
+  // owner's expiring events so draws never collide; the dedup target grows as children are
+  // pushed (two same-owner parents can't both spawn the same successor this tick).
+  const expiring = prev.activeEvents.filter((e) => !isActive(e, newWeek));
+  if (expiring.length > 0 && config.maxChainDepth > 0) {
+    const expiringByOwner = new Map<string, ActiveEvent[]>();
+    for (const e of expiring) {
+      const arr = expiringByOwner.get(e.ownerId) ?? [];
+      arr.push(e);
+      expiringByOwner.set(e.ownerId, arr);
+    }
+    for (const ownerId of [...expiringByOwner.keys()].sort()) {
+      const chainRng = subStream(tickEntropy, hashStringToU32("chain:" + ownerId));
+      for (const parent of expiringByOwner.get(ownerId)!) {
+        const kids = rollChainSuccessors(
+          chainRng,
+          parent,
+          newWeek,
+          config.maxChainDepth,
+          config.chainProbabilityScale,
+          [...survivingEvents, ...newEvents],
+        );
+        for (const k of kids) newEvents.push(k);
+      }
+    }
+  }
 
   const activeEvents: readonly ActiveEvent[] = [
     ...survivingEvents,

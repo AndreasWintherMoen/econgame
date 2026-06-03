@@ -37,7 +37,8 @@ export type EventTemplateId =
   | "currencyCrisis"
   | "cropFailure"
   | "fiscalAusterity"
-  | "cyberAttack";
+  | "cyberAttack"
+  | "creditCrunch";
 
 export type EventTier = 1 | 2 | 3;
 
@@ -137,12 +138,28 @@ export interface EventTierSpec {
   peerPerQuarter?: PeerPerQuarterEffects;
 }
 
+/** A declarative boom→bust chain link (Phase 6). When a SIGNIFICANT (tier ≥ 2) event of
+ * the parent template EXPIRES, each successor is rolled on the owner's chain stream: with
+ * probability `probability × CHAIN_TIER_WEIGHT[parentTier] × config.chainProbabilityScale`
+ * a child of `templateId` is spawned for the same owner (inheriting its severity + tier),
+ * modelling a causal sequel — a credit boom that unwinds into a crunch, an asset crash that
+ * topples banks, a banking crisis that stresses the sovereign. Capped by maxChainDepth. */
+export interface ChainSuccessor {
+  templateId: EventTemplateId;
+  /** Base spawn probability for a tier-3 parent (lower tiers scale down via
+   * CHAIN_TIER_WEIGHT). The realized odds also fold in config.chainProbabilityScale. */
+  probability: number;
+}
+
 export interface EventTemplate {
   id: EventTemplateId;
   name: string;
   /** Probability weight to be picked when an event fires. Higher = more common. */
   baseWeight: number;
   tiers: readonly EventTierSpec[];
+  /** Boom→bust sequels: events this one can spawn on EXPIRY (Phase 6). Omitted = terminal
+   * (no chain). Never list self (no self-chain). */
+  successors?: readonly ChainSuccessor[];
 }
 
 /** Geographic reach of an event. Drives news/UI labelling; Phase 2 also gives
@@ -168,6 +185,10 @@ export interface ActiveEvent {
   scope: EventScope;
   /** Set when a chain spawned this event (Phase 6): the parent's template id. */
   parentTemplateId?: EventTemplateId;
+  /** Chain depth (Phase 6): 0 (or absent) = a naturally-rolled ORIGIN event; a successor
+   * gets parent.chainDepth + 1. An event can spawn successors only while chainDepth <
+   * config.maxChainDepth, bounding a cascade (origin → child → grandchild stops). */
+  chainDepth?: number;
   /** Sampled at roll time; scales every numeric effect of this event. Sampled
    * around 1.0 so a "tier-3 pandemic" can land mild or severe — and likewise
    * its duration. Lets repeats of the same template feel different. */
@@ -263,6 +284,9 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         },
       },
     ],
+    // Bank-sovereign doom loop: a banking crisis (bailouts, guarantees, a tanking
+    // economy) can stress the sovereign into a debt crisis. Rarest chain (a tail cascade).
+    successors: [{ templateId: "sovereignCrisis", probability: 0.25 }],
   },
 
   // 2. Oil supply shock
@@ -471,6 +495,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         },
       },
     ],
+    // An asset crash can topple over-exposed lenders (the 2008 sequence).
+    successors: [{ templateId: "bankFailure", probability: 0.35 }],
   },
 
   // 5. War between peer countries
@@ -1019,6 +1045,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         },
       },
     ],
+    // The leverage a boom builds has to unwind: a credit boom can roll over into a crunch.
+    successors: [{ templateId: "creditCrunch", probability: 0.5 }],
   },
 
   // 13. Currency crisis (a confidence shock centred on the OWNING nation). The one
@@ -1277,6 +1305,78 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
             finance: { demand: -0.018, credit: -0.020 },
             tech: { demand: -0.010 },
             energy: { supply: 0.006 },
+          },
+        },
+      },
+    ],
+  },
+
+  // 17. Credit crunch — the bust counterpart to a credit boom (Phase 6 chaining target,
+  //     also independently rollable). Where bankFailure is a banking-SYSTEM failure, this
+  //     is the cycle turning: lending standards snap back, leverage unwinds, and housing/
+  //     finance credit contracts. Build-and-unwind (enveloped). The natural sequel to
+  //     creditBoom — the leverage a boom piled on has to come back off.
+  {
+    id: "creditCrunch",
+    name: "Credit crunch",
+    baseWeight: 5,
+    tiers: [
+      {
+        tier: 1,
+        weight: 50,
+        durationQuarters: 5,
+        rampInQuarters: 1,
+        rampOutQuarters: 2,
+        flavorText:
+          "Lending standards tighten sharply; credit growth stalls and marginal borrowers are shut out.",
+        perQuarter: {
+          demandShock: -0.003,
+          creditGrowthMultiplier: 0.85,
+          sectorShocks: {
+            housing: { demand: -0.004, credit: -0.018 },
+            finance: { credit: -0.012 },
+          },
+        },
+      },
+      {
+        tier: 2,
+        weight: 35,
+        durationQuarters: 8,
+        rampInQuarters: 2,
+        rampOutQuarters: 3,
+        flavorText:
+          "Credit conditions seize up as the cycle turns; deleveraging spreads across housing and finance.",
+        trigger: {
+          equityShockMultiplier: 0.96,
+          credibilityDelta: -0.005,
+        },
+        perQuarter: {
+          demandShock: -0.007,
+          creditGrowthMultiplier: 0.6,
+          sectorShocks: {
+            housing: { demand: -0.010, credit: -0.035 },
+            finance: { demand: -0.006, credit: -0.025 },
+          },
+        },
+      },
+      {
+        tier: 3,
+        weight: 15,
+        durationQuarters: 12,
+        rampInQuarters: 2,
+        rampOutQuarters: 4,
+        flavorText:
+          "A full-blown credit bust: leverage unwinds violently, asset prices slide, and lending all but freezes.",
+        trigger: {
+          equityShockMultiplier: 0.88,
+          credibilityDelta: -0.01,
+        },
+        perQuarter: {
+          demandShock: -0.013,
+          creditGrowthMultiplier: 0.45,
+          sectorShocks: {
+            housing: { demand: -0.020, credit: -0.055 },
+            finance: { demand: -0.012, credit: -0.045 },
           },
         },
       },
@@ -1546,6 +1646,92 @@ export function rollInternationalEvent(
     scope,
     severity,
   };
+}
+
+/** Chain spawn-weight by the PARENT's tier (Phase 6): tier-1 events (minor / one-shot)
+ * never cascade; tier-2 chain at half the declared probability; tier-3 at full. So a
+ * frothy tier-3 boom busts far more readily than a mild tier-2 one — "big booms beget big
+ * busts, and more often." */
+const CHAIN_TIER_WEIGHT: Record<EventTier, number> = { 1: 0, 2: 0.5, 3: 1.0 };
+
+/** Inherit the parent's tier into the child, but only a tier the child actually defines and
+ * NEVER higher than the parent (the "big boom → big bust, small → small" contract — a child
+ * must never be born at a higher tier than its parent). Returns the highest child tier
+ * at-or-below the parent; only if the child's LOWEST tier still exceeds the parent (a sparse
+ * future template) does it fall back to that lowest, the sole available option. Callers
+ * guarantee parentTier ≥ 2 (CHAIN_TIER_WEIGHT zeroes tier-1), and every current
+ * chain-successor template exposes tiers 1–3, so the at-or-below match always fires today. */
+function inheritedChildTier(template: EventTemplate, parentTier: EventTier): EventTier {
+  const tiers = template.tiers.map((t) => t.tier).sort((a, b) => a - b);
+  const atOrBelow = tiers.filter((t) => t <= parentTier);
+  return (atOrBelow.length ? atOrBelow[atOrBelow.length - 1] : tiers[0]) as EventTier;
+}
+
+/** Roll the boom→bust SUCCESSORS of one EXPIRING event on its owner's chain stream (Phase
+ * 6). Returns the child events spawned this expiry (0+). Gates: only SIGNIFICANT parents
+ * cascade (tier ≥ 2 — CHAIN_TIER_WEIGHT zeroes tier-1), only while `chainDepth <
+ * maxChainDepth` (bounds the cascade), and never a template already active for the owner
+ * (dedup) nor itself (no self-chain). Each successor draws once; on success a child is
+ * spawned for the SAME owner, inheriting its severity + tier (a fresh duration draw), with
+ * chainDepth = parent + 1 and parentTemplateId set. The caller supplies an owner-salted
+ * rng ("chain:"+ownerId) and advances it across that owner's expiring events, so chains are
+ * order-independent (peer-map order can't shift them). */
+export function rollChainSuccessors(
+  rng: RNG,
+  parent: ActiveEvent,
+  currentWeek: number,
+  maxChainDepth: number,
+  probabilityScale: number,
+  activeEvents: readonly ActiveEvent[],
+): ActiveEvent[] {
+  const depth = parent.chainDepth ?? 0;
+  if (depth >= maxChainDepth) return [];
+  // A one-shot is an instantaneous stock nudge, not a boom that builds-and-busts, so it
+  // never seeds a successor — regardless of tier. (Today the only one-shot tiers are tier-1,
+  // which CHAIN_TIER_WEIGHT already zeroes; this makes the invariant explicit + future-proof.
+  // Returns before any rng draw, so it consumes no chain randomness.)
+  if (parent.durationWeeks <= 0) return [];
+  const tierWeight = CHAIN_TIER_WEIGHT[parent.tier];
+  if (tierWeight <= 0) return [];
+  const template = templateById(parent.templateId);
+  if (!template?.successors?.length) return [];
+  const activeForOwner = new Set(
+    activeEvents.filter((e) => e.ownerId === parent.ownerId).map((e) => e.templateId),
+  );
+  const SPREAD = 0.25;
+  const children: ActiveEvent[] = [];
+  for (const succ of template.successors) {
+    const roll = rng.next(); // one draw per successor (per-tick disposable stream)
+    if (succ.templateId === parent.templateId) continue; // no self-chain (defensive)
+    if (activeForOwner.has(succ.templateId)) continue; // already active for this owner
+    const effProb = succ.probability * tierWeight * probabilityScale;
+    if (roll >= effProb) continue;
+    const childTemplate = templateById(succ.templateId);
+    if (!childTemplate) continue;
+    const childTier = inheritedChildTier(childTemplate, parent.tier);
+    const tierSpec = childTemplate.tiers.find((t) => t.tier === childTier);
+    if (!tierSpec) continue;
+    // Inherit the parent's severity; sample a fresh duration factor for the child's tier.
+    const durationFactor = 1 - SPREAD + rng.next() * 2 * SPREAD;
+    const baseWeeks = tierSpec.durationQuarters * WEEKS_PER_QUARTER;
+    const durationWeeks =
+      baseWeeks > 0 ? Math.max(1, Math.round(baseWeeks * durationFactor)) : 0;
+    children.push({
+      templateId: childTemplate.id,
+      tier: tierSpec.tier,
+      startWeek: currentWeek,
+      durationWeeks,
+      flavorText: tierSpec.flavorText,
+      targets: [],
+      ownerId: parent.ownerId,
+      scope: "domestic",
+      severity: parent.severity,
+      parentTemplateId: parent.templateId,
+      chainDepth: depth + 1,
+    });
+    activeForOwner.add(succ.templateId); // one child per template per expiry
+  }
+  return children;
 }
 
 /** True if the event is still active at the given week. */
