@@ -1406,7 +1406,6 @@ function scaleMul(spec: number, severity: number): number {
  * peer); home is the special case `aggregateCountryEffects(…, "home", true, …)`. */
 export function aggregateCountryEffects(
   activeEvents: readonly ActiveEvent[],
-  newEvent: ActiveEvent | null,
   nationId: string,
   isHome: boolean,
   currentWeek: number,
@@ -1425,10 +1424,15 @@ export function aggregateCountryEffects(
     e.hostKind === "home" && !isHome && e.peerTargets.includes(nationId);
 
   // --- Rich effects: events this nation hosts. ---
-  // One-shot trigger from the just-fired event.
-  if (newEvent && isHost(newEvent)) {
-    const tier = tierSpecOf(newEvent);
-    const sev = newEvent.severity;
+  // One-shot triggers fire on the tick the event starts (startWeek === currentWeek).
+  // With every nation's events frozen into one activeEvents set per tick, this loop
+  // replaces the old single-`newEvent` special case and stays correct when several
+  // events fire on the same tick — only the just-started ones trigger. (Surviving
+  // events always have startWeek < currentWeek, so they never re-fire.)
+  for (const ev of activeEvents) {
+    if (ev.startWeek !== currentWeek || !isHost(ev)) continue;
+    const tier = tierSpecOf(ev);
+    const sev = ev.severity;
     if (tier?.trigger) {
       const t = tier.trigger;
       if (t.equityShockMultiplier !== undefined)
@@ -1441,13 +1445,10 @@ export function aggregateCountryEffects(
         acc.termPremiumDelta += t.termPremiumDelta * sev;
     }
   }
-  // Per-week flow from every active hosted event.
-  const hostFlowEvents: readonly ActiveEvent[] =
-    newEvent && newEvent.durationWeeks > 0
-      ? [...activeEvents, newEvent]
-      : activeEvents;
-  for (const ev of hostFlowEvents) {
-    if (!isHost(ev)) continue;
+  // Per-week flow from every active hosted event (one-shots have durationWeeks 0 and
+  // contribute no flow).
+  for (const ev of activeEvents) {
+    if (ev.durationWeeks <= 0 || !isHost(ev)) continue;
     const tier = tierSpecOf(ev);
     if (!tier?.perQuarter) continue;
     const p = tier.perQuarter;
@@ -1478,10 +1479,7 @@ export function aggregateCountryEffects(
   // --- Thin spillover: another nation's events that target this one. The peer
   // gap/inflation shocks map onto the aggregate demand/supply channels; the FX
   // multiplier onto this nation's FX. ---
-  const targetEvents: readonly ActiveEvent[] = newEvent
-    ? [...activeEvents, newEvent]
-    : activeEvents;
-  for (const ev of targetEvents) {
+  for (const ev of activeEvents) {
     if (!isTarget(ev)) continue;
     const tier = tierSpecOf(ev);
     if (!tier) continue;
@@ -1515,5 +1513,15 @@ export function aggregateHomeEffects(
   activeEvents: readonly ActiveEvent[],
   newEvent: ActiveEvent | null,
 ): AggregatedHomeEffects {
-  return aggregateCountryEffects(activeEvents, newEvent, "home", true, 0);
+  // Test-compat shim over the unified aggregator: merge the just-fired event into the
+  // set and evaluate at its startWeek (so its trigger fires this tick), with surviving
+  // events assumed to have started earlier — the −1 sentinel when nothing fires keeps
+  // any surviving trigger from re-firing. The world loop calls aggregateCountryEffects
+  // directly with the already-merged activeEvents.
+  const merged =
+    newEvent && !activeEvents.includes(newEvent)
+      ? [...activeEvents, newEvent]
+      : activeEvents;
+  const currentWeek = newEvent ? newEvent.startWeek : -1;
+  return aggregateCountryEffects(merged, "home", true, currentWeek);
 }

@@ -820,8 +820,9 @@ function heldDecisions(eco: CountryEconomy): Decisions {
 interface PeerWorldContext {
   newWeek: number;
   firstTickOfQuarter: boolean;
-  survivingEvents: readonly ActiveEvent[];
-  newEvent: ActiveEvent | null;
+  /** Per-peer aggregated event effects, precomputed in the world-loop pre-pass from
+   * the single frozen activeEvents set (keyed by peer id). */
+  evByPeerId: Map<string, AggregatedCountryEffects>;
   /** New global shocks this tick. */
   commodityShock: number;
   commodityCycle: number;
@@ -848,13 +849,9 @@ function stepPeerNation(
     ...config,
     neutralRealRate: prevPeer.profile.neutralRealRate,
   };
-  const evPeer = aggregateCountryEffects(
-    w.survivingEvents,
-    w.newEvent,
-    prevPeer.id,
-    false,
-    w.newWeek,
-  );
+  // Aggregated event effects for this peer, precomputed in the world-loop pre-pass
+  // from the frozen event set (always present — the map is built over prev.peers).
+  const evPeer = w.evByPeerId.get(prevPeer.id)!;
 
   // CB decides on quarter boundaries; holds its stance between (the player's
   // quarterly cadence). centralBankPolicy reads the peer's TRUE state in Phase 2;
@@ -1054,7 +1051,27 @@ export function step(
       text: `${tmpl?.name ?? "Event"}: ${newEvent.flavorText}`,
     });
   }
-  const evHome = aggregateCountryEffects(survivingEvents, newEvent, "home", true, newWeek);
+  // Event effect PRE-PASS: with the frozen activeEvents set assembled, compute every
+  // nation's aggregated effects up front — home and each peer — BEFORE any economy is
+  // stepped. Freezing the event set before stepping is what keeps the world
+  // order-independent once events become per-nation (Phase 2): a nation's effects can
+  // never depend on where in the peer map another nation's roll landed. Aggregation is
+  // pure over (frozen events, nationId), so this is RNG-free and position-free.
+  const evHome = aggregateCountryEffects(activeEvents, "home", true, newWeek);
+  const evByPeerId = new Map<string, AggregatedCountryEffects>(
+    prev.peers.map((p) => [
+      p.id,
+      aggregateCountryEffects(activeEvents, p.id, false, newWeek),
+    ]),
+  );
+  // World commodity injection from events = the sum over ALL nations' commodity events
+  // (home + every peer), not just home's. (Bug fix: a peer-hosted commodity event used
+  // to be computed into its evPeer.commodityShock and then DROPPED — only home's reached
+  // the world price. Today no peer can host a commodity event, so this sum equals
+  // evHome.commodityShock exactly; it becomes load-bearing in Phase 2 when a petrostate
+  // peer can originate an oil/crop shock.)
+  let eventCommodityShock = evHome.commodityShock;
+  for (const ev of evByPeerId.values()) eventCommodityShock += ev.commodityShock;
 
   // 4. Background shocks. AR(1) processes use weekly-scaled persistence and
   //    innovation; pure noise scales as σ × √dt. HOME-idiosyncratic shocks
@@ -1136,7 +1153,7 @@ export function step(
   const commodityFast =
     arPersistWeekly(config.commodityShockPersistence) * prevCommodityFast +
     commodityFastInnovation +
-    evHome.commodityShock;
+    eventCommodityShock;
 
   const commodityShock =
     commodityCycle +
@@ -1149,8 +1166,7 @@ export function step(
   const peerWorld: PeerWorldContext = {
     newWeek,
     firstTickOfQuarter,
-    survivingEvents,
-    newEvent,
+    evByPeerId,
     commodityShock,
     commodityCycle,
     levelShock,
