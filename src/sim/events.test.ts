@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_CONFIG } from "./config";
 import {
   EVENT_TEMPLATES,
   type ActiveEvent,
@@ -176,7 +177,7 @@ describe("events — rollDomesticEvent dedup (no concurrent clones per owner)", 
     ];
     let fired = 0;
     for (let seed = 1; seed <= 4000; seed++) {
-      const ev = rollDomesticEvent(mulberry32(seed), "home", 100, 1, active);
+      const ev = rollDomesticEvent(mulberry32(seed), "home", "default", 1, 100, 1, active);
       if (ev) {
         fired++;
         expect(ev.templateId).not.toBe(FIRST.id);
@@ -191,7 +192,7 @@ describe("events — rollDomesticEvent dedup (no concurrent clones per owner)", 
     ];
     let peerGotIt = false;
     for (let seed = 1; seed <= 4000 && !peerGotIt; seed++) {
-      const ev = rollDomesticEvent(mulberry32(seed), "peer-1", 100, 1, homeActive);
+      const ev = rollDomesticEvent(mulberry32(seed), "peer-1", "default", 1, 100, 1, homeActive);
       if (ev?.templateId === FIRST.id) peerGotIt = true;
     }
     expect(peerGotIt).toBe(true);
@@ -202,16 +203,83 @@ describe("events — rollDomesticEvent dedup (no concurrent clones per owner)", 
       mkEvent({ templateId: t.id, tier: t.tiers[0]!.tier, ownerId: "home" }),
     );
     for (let seed = 1; seed <= 200; seed++) {
-      expect(rollDomesticEvent(mulberry32(seed), "home", 100, 1, allActive)).toBeNull();
+      expect(
+        rollDomesticEvent(mulberry32(seed), "home", "default", 1, 100, 1, allActive),
+      ).toBeNull();
     }
   });
 
   it("a template becomes eligible again once its instance expires (sequential repeats OK)", () => {
     const ids = new Set<string>();
     for (let seed = 1; seed <= 4000; seed++) {
-      const ev = rollDomesticEvent(mulberry32(seed), "home", 100, 1, []);
+      const ev = rollDomesticEvent(mulberry32(seed), "home", "default", 1, 100, 1, []);
       if (ev) ids.add(ev.templateId);
     }
     expect(ids.has(FIRST.id)).toBe(true);
+  });
+});
+
+describe("events — archetype affinity (mix not count) + vulnerability gate", () => {
+  // Share of a given template among all fired domestic events for an archetype.
+  const templateShare = (arch: string, vuln: number, pred: (id: string) => boolean) => {
+    let fires = 0;
+    let hit = 0;
+    for (let seed = 1; seed <= 8000; seed++) {
+      const ev = rollDomesticEvent(mulberry32(seed), "x", arch, vuln, 100, 1, []);
+      if (ev) {
+        fires++;
+        if (pred(ev.templateId)) hit++;
+      }
+    }
+    return hit / fires;
+  };
+
+  it("fire RATE is archetype-independent (affinity changes the mix, not the count)", () => {
+    // The gate (weeklyProb) decides COUNT before any weighting, so for the same seeds the
+    // number of events that fire must be identical across archetypes.
+    const countFires = (arch: string, vuln: number) => {
+      let n = 0;
+      for (let seed = 1; seed <= 4000; seed++) {
+        if (rollDomesticEvent(mulberry32(seed), "x", arch, vuln, 100, 0.3, [])) n++;
+      }
+      return n;
+    };
+    const base = countFires("default", 1);
+    expect(countFires("energyExporter", 1)).toBe(base);
+    expect(countFires("financialHub", 1)).toBe(base);
+    expect(countFires("default", 4)).toBe(base); // vulnerability also only shifts the mix
+  });
+
+  it("archetype tilts the template mix (petrostate → oil, financial hub → bank failures)", () => {
+    expect(templateShare("energyExporter", 1, (id) => id === "oilShock")).toBeGreaterThan(
+      templateShare("default", 1, (id) => id === "oilShock") * 2,
+    );
+    expect(templateShare("financialHub", 1, (id) => id === "bankFailure")).toBeGreaterThan(
+      templateShare("default", 1, (id) => id === "bankFailure") * 1.5,
+    );
+  });
+
+  it("no archetype concentrates >40% of its events in one template", () => {
+    for (const arch of ["default", "energyExporter", "emergingAgrarian", "financialHub", "diversifiedEmerging", "mfgHeavyweight"]) {
+      const tally = new Map<string, number>();
+      let fires = 0;
+      for (let seed = 1; seed <= 6000; seed++) {
+        const ev = rollDomesticEvent(mulberry32(seed), "x", arch, 1, 100, 1, []);
+        if (ev) {
+          fires++;
+          tally.set(ev.templateId, (tally.get(ev.templateId) ?? 0) + 1);
+        }
+      }
+      const maxShare = Math.max(...[...tally.values()].map((c) => c / fires));
+      expect(maxShare).toBeLessThan(0.4);
+    }
+  });
+
+  it("a fragile nation rolls crises more than a healthy one — but never zero (floor)", () => {
+    const isCrisis = (id: string) => id === "currencyCrisis" || id === "sovereignCrisis";
+    const healthy = templateShare("default", DEFAULT_CONFIG.crisisVulnFloor, isCrisis);
+    const fragile = templateShare("default", DEFAULT_CONFIG.crisisVulnCap, isCrisis);
+    expect(fragile).toBeGreaterThan(healthy * 3); // fragility raises crisis odds sharply
+    expect(healthy).toBeGreaterThan(0); // tail risk is never zero, even when pristine
   });
 });

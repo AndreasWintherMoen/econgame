@@ -1003,6 +1003,32 @@ function stepPeerNation(
   };
 }
 
+/** Per-nation crisis-vulnerability multiplier (Phase 3): scales the odds of the gated
+ * crisis events (currency / sovereign) by the nation's OWN fragility — low credibility and
+ * high average sector leverage (build vs the nation's structural baseline). The SAME
+ * function for every nation, home included (no special case). Continuous (no cliff),
+ * floored so a pristine economy keeps a small non-zero chance, and capped. */
+export function crisisVulnerability(nation: CountryEconomy, config: SimConfig): number {
+  const params = sectorParamsFor(nation.archetypeId);
+  let levDevSum = 0;
+  let n = 0;
+  for (let i = 0; i < nation.sectors.length; i++) {
+    const init = params[i]?.initialLeverage;
+    if (init && init > 0) {
+      levDevSum += (nation.sectors[i]!.leverage - init) / init;
+      n++;
+    }
+  }
+  const levDev = n > 0 ? levDevSum / n : 0;
+  const score =
+    config.crisisCredGain * (config.crisisCredRef - nation.credibility) +
+    config.crisisLevGain * (levDev - config.crisisLevRef);
+  return Math.max(
+    config.crisisVulnFloor,
+    Math.min(config.crisisVulnCap, 1 + score),
+  );
+}
+
 export function step(
   prev: MacroState,
   decisions: Decisions,
@@ -1061,6 +1087,8 @@ export function step(
   const homeEvt = rollDomesticEvent(
     subStream(tickEntropy, hashStringToU32("evt:home")),
     "home",
+    prev.archetypeId,
+    crisisVulnerability(prev, config),
     newWeek,
     homeDomesticWeekly,
     survivingEvents,
@@ -1070,6 +1098,8 @@ export function step(
     const pe = rollDomesticEvent(
       subStream(tickEntropy, hashStringToU32("evt:" + p.id)),
       p.id,
+      p.archetypeId,
+      crisisVulnerability(p, config),
       newWeek,
       peerDomesticWeekly,
       survivingEvents,

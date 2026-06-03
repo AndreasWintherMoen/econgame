@@ -684,7 +684,13 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
     ],
   },
 
-  // 9. Sovereign debt crisis (peer-driven)
+  // 9. Sovereign debt crisis — DOMESTIC (the nation defaults on its OWN debt; the owner
+  //    suffers the full crisis). Endogenous & vulnerability-gated: a nation's odds scale
+  //    with its own fragility (low credibility / high leverage). Contagion to other
+  //    nations rides the trade/FX engine (its currency crash + recession drag partners) —
+  //    no hand-authored teleported bond-market spillover. The owner's bonds spike
+  //    (termPremium), its currency crashes (homeFxIndexMultiplier < 1), output collapses
+  //    and import-cost inflation rises (stagflationary). Bigger than a currency crisis.
   {
     id: "sovereignCrisis",
     name: "Sovereign debt crisis",
@@ -695,14 +701,15 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         weight: 55,
         durationQuarters: 3,
         flavorText:
-          "Small foreign economy threatens default; bond spreads widen modestly.",
+          "Government bond spreads blow out as investors price in default risk.",
         trigger: {
-          termPremiumDelta: 0.001,
+          homeFxIndexMultiplier: 0.94,
+          termPremiumDelta: 0.005,
+          credibilityDelta: -0.015,
         },
-        peerTargetCount: 1,
-        peerTrigger: {
-          fxVsHomeMultiplier: 0.92,
-          outputGapShock: -0.005,
+        perQuarter: {
+          demandShock: -0.005,
+          supplyShock: 0.003,
         },
       },
       {
@@ -710,26 +717,20 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         weight: 30,
         durationQuarters: 6,
         flavorText:
-          "Major peer threatens default; rating agencies downgrade sharply.",
+          "Sovereign downgraded to junk; a default looks imminent and capital flees.",
         trigger: {
-          equityShockMultiplier: 0.94,
-          termPremiumDelta: 0.004,
-          homeFxIndexMultiplier: 1.03,
+          homeFxIndexMultiplier: 0.82,
+          termPremiumDelta: 0.010,
+          credibilityDelta: -0.03,
+          equityShockMultiplier: 0.90,
         },
         perQuarter: {
-          // Domestic banks marking down sovereign exposure pull back lending.
+          demandShock: -0.010,
+          supplyShock: 0.007,
+          // The banking system, stuffed with its own government's bonds, freezes lending.
           sectorShocks: {
-            finance: { demand: -0.005, credit: -0.020 },
+            finance: { demand: -0.008, credit: -0.030 },
           },
-        },
-        peerTargetCount: 1,
-        peerTrigger: {
-          fxVsHomeMultiplier: 0.78,
-          outputGapShock: -0.020,
-          inflationShock: 0.015,
-        },
-        peerPerQuarter: {
-          outputGapShock: -0.005,
         },
       },
       {
@@ -737,29 +738,19 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         weight: 15,
         durationQuarters: 10,
         flavorText:
-          "Sovereign debt panic: multiple economies see capital flight as crisis cascades.",
+          "Sovereign default: the government misses payments, the currency collapses, and confidence evaporates.",
         trigger: {
-          equityShockMultiplier: 0.85,
-          termPremiumDelta: 0.008,
-          homeFxIndexMultiplier: 1.06,
-          credibilityDelta: -0.005,
+          homeFxIndexMultiplier: 0.68,
+          termPremiumDelta: 0.018,
+          credibilityDelta: -0.05,
+          equityShockMultiplier: 0.78,
         },
         perQuarter: {
-          demandShock: -0.003,
-          // Capital flight cascades through the financial core at home too.
+          demandShock: -0.018,
+          supplyShock: 0.012,
           sectorShocks: {
-            finance: { demand: -0.010, credit: -0.035 },
+            finance: { demand: -0.014, credit: -0.045 },
           },
-        },
-        peerTargetCount: 2,
-        peerTrigger: {
-          fxVsHomeMultiplier: 0.65,
-          outputGapShock: -0.030,
-          inflationShock: 0.025,
-        },
-        peerPerQuarter: {
-          outputGapShock: -0.008,
-          inflationShock: 0.005,
         },
       },
     ],
@@ -1286,6 +1277,74 @@ export const INTERNATIONAL_TEMPLATES: readonly EventTemplate[] = EVENT_TEMPLATES
   (t) => t.tiers.some((ti) => tierScope(ti) !== "domestic"),
 );
 
+// Per-archetype event AFFINITY — sparse multipliers on a template's baseWeight (default
+// 1.0), mirroring ARCHETYPE_PERSONALITY. These tilt WHICH domestic events a nation tends
+// to roll (a petrostate sees more oil shocks, a financial hub more bank failures), NOT how
+// many: the per-tick gate sets the COUNT (archetype-independent), the weights only set the
+// MIX. So this is "mix not count" by construction — no normalization needed. Only domestic
+// templates matter (the international layer is home-rooted, un-tilted). Magnitudes:
+// strong ≈ 2.5–3×, mild ≈ 1.3–1.6×, suppression ≈ 0.4–0.7× (conservative — redistribute,
+// don't add). Home ("default") is flat.
+export const ARCHETYPE_EVENT_AFFINITY: Record<string, Partial<Record<string, number>>> = {
+  default: {}, // home / orthodox reference — flat baseWeight distribution
+  energyExporter: {
+    oilShock: 3.0,
+    cropFailure: 1.4,
+    currencyCrisis: 1.8, // commodity-revenue-dependent EM
+    bankFailure: 0.5,
+    bubblePop: 0.5,
+    productivityBoom: 0.6,
+    cyberAttack: 0.6,
+  },
+  emergingAgrarian: {
+    cropFailure: 3.0,
+    currencyCrisis: 2.2,
+    sovereignCrisis: 2.0,
+    naturalDisaster: 1.8,
+    bankFailure: 0.6,
+    bubblePop: 0.5,
+    productivityBoom: 0.6,
+    cyberAttack: 0.5,
+  },
+  financialHub: {
+    bankFailure: 2.5,
+    bubblePop: 2.5,
+    cyberAttack: 1.8,
+    creditBoom: 1.6,
+    cropFailure: 0.4,
+    naturalDisaster: 0.7,
+    oilShock: 0.6,
+    currencyCrisis: 0.5,
+    sovereignCrisis: 0.5,
+  },
+  diversifiedEmerging: {
+    currencyCrisis: 1.5,
+    sovereignCrisis: 1.4,
+    cropFailure: 1.2,
+    oilShock: 1.2,
+  },
+  mfgHeavyweight: {
+    productivityBoom: 2.0,
+    creditBoom: 1.5,
+    cyberAttack: 1.3,
+    oilShock: 0.7,
+    cropFailure: 0.7,
+  },
+};
+
+export function archetypeEventWeight(archetypeId: string, templateId: string): number {
+  return ARCHETYPE_EVENT_AFFINITY[archetypeId]?.[templateId] ?? 1;
+}
+
+// The ENDOGENOUS crisis templates — a nation's odds of these scale with its OWN fragility
+// (the vulnerability gate; see crisisVulnerability in step.ts). Exogenous shocks
+// (disasters, pandemics, oil/crop) stay flat — luck hits everyone equally; only bad
+// fundamentals invite a crisis. Both are now DOMESTIC (any nation can suffer its own).
+export const CRISIS_TEMPLATE_IDS: ReadonlySet<string> = new Set([
+  "currencyCrisis",
+  "sovereignCrisis",
+]);
+
 /** Sample severity + a duration factor (shared by both roll layers). Each gets an
  * independent uniform draw in [1 − SPREAD, 1 + SPREAD]; the duration factor is folded
  * into durationWeeks once. */
@@ -1311,6 +1370,8 @@ function sampleSeverityDuration(
 export function rollDomesticEvent(
   rng: RNG,
   ownerId: string,
+  archetypeId: string,
+  vulnFactor: number,
   currentWeek: number,
   weeklyProb: number,
   activeEvents: readonly ActiveEvent[] = [],
@@ -1321,7 +1382,14 @@ export function rollDomesticEvent(
   );
   const available = DOMESTIC_TEMPLATES.filter((t) => !activeForOwner.has(t.id));
   if (available.length === 0) return null;
-  const template = pickWeighted(rng, available, (t) => t.baseWeight);
+  // Effective weight = baseWeight × archetype affinity (the MIX tilt) × the vulnerability
+  // multiplier for the gated crisis templates (a fragile nation skews its events toward
+  // crises). The gate already fixed the COUNT, so these only redistribute the MIX.
+  const weightOf = (t: EventTemplate): number =>
+    t.baseWeight *
+    archetypeEventWeight(archetypeId, t.id) *
+    (CRISIS_TEMPLATE_IDS.has(t.id) ? vulnFactor : 1);
+  const template = pickWeighted(rng, available, weightOf);
   if (!template) return null;
   const domTiers = template.tiers.filter((ti) => tierScope(ti) === "domestic");
   const tier = pickWeighted(rng, domTiers, (t) => t.weight);

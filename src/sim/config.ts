@@ -112,6 +112,26 @@ export interface SimConfig {
   /** Per-quarter probability of an INTERNATIONAL or GLOBAL event — one roll on the world
    * stream (wars, coups, sovereign cascades, pandemics, global trade wars). Rare + big. */
   intlEventPerQuarterProb: number;
+  // Vulnerability gate (Phase 3) — endogenous crisis odds (currencyCrisis, sovereignCrisis)
+  // scale with a nation's OWN fragility: P(crisis) ∝ vulnerabilityFactor(state), the SAME
+  // function for every nation (home included, no special case). Continuous (no cliff): a
+  // healthy economy sits at the floor (a small non-zero chance — tail risk is never zero),
+  // fragility raises it smoothly, capped. Inputs: credibility (low → fragile) and average
+  // sector leverage build vs the nation's own baseline (high → fragile).
+  /** Credibility reference: below this, low credibility starts raising crisis odds. */
+  crisisCredRef: number;
+  /** Steepness of the credibility → vulnerability response (per unit of credibility gap). */
+  crisisCredGain: number;
+  /** Leverage-deviation reference (fractional build vs baseline) above which leverage
+   * starts raising crisis odds. */
+  crisisLevRef: number;
+  /** Steepness of the leverage → vulnerability response. */
+  crisisLevGain: number;
+  /** Floor on the vulnerability multiplier — a pristine economy keeps this fraction of the
+   * baseline crisis odds (never zero). */
+  crisisVulnFloor: number;
+  /** Cap on the vulnerability multiplier — a basket-case economy's crisis odds top out here. */
+  crisisVulnCap: number;
 
   cpiNoiseSigma: number;
   gdpNoiseSigma: number;
@@ -638,6 +658,15 @@ export const DEFAULT_CONFIG: SimConfig = {
   domesticEventBudgetPerQuarter: 0.28,
   homeDomesticBudgetShare: 0.45,
   intlEventPerQuarterProb: 0.06,
+  // Vulnerability gate: healthy (cred ~0.9, leverage at baseline) → ~floor 0.3× crisis
+  // odds; baseline (cred ~0.8, +20% leverage) → ~1×; fragile (cred 0.55, +50% leverage)
+  // → ~2.5×; basket case capped at 4×. Same function for all nations. Re-measured Phase 8.
+  crisisCredRef: 0.8,
+  crisisCredGain: 5.0,
+  crisisLevRef: 0.2,
+  crisisLevGain: 2.5,
+  crisisVulnFloor: 0.3,
+  crisisVulnCap: 4.0,
 
   cpiNoiseSigma: 0.002,
   gdpNoiseSigma: 0.002, // ~0.2 pp on the YoY GDP print — kept comparable to the

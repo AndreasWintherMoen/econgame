@@ -5,7 +5,7 @@ import { giniFromShares, paramsForTier, stepTiers } from "./households";
 import { createCalmInitialState } from "./init";
 import { mulberry32 } from "./rng";
 import { paramsForSector } from "./sectors";
-import { step } from "./step";
+import { crisisVulnerability, step } from "./step";
 import { WEEKS_PER_QUARTER } from "./time";
 import type { Decisions, MacroState } from "./types";
 
@@ -1317,5 +1317,28 @@ describe("annual rate-path assessment cadence (Q1-aligned)", () => {
     s = rq(s, revise(0.02));
     expect(s.guidance.adjustments[0]?.delta).toBeCloseTo(0.02);
     expect(s.guidance.revisionCount).toBe(2);
+  });
+});
+
+describe("crisis vulnerability gate (state → multiplier)", () => {
+  it("rises with fragility, is floored + capped, and is the SAME function for any nation", () => {
+    const base = createCalmInitialState(DEFAULT_CONFIG);
+    const healthy = <T extends { credibility: number; sectors: readonly { leverage: number }[] }>(n: T) =>
+      ({ ...n, credibility: 0.95, sectors: n.sectors.map((s) => ({ ...s, leverage: s.leverage * 0.9 })) }) as T;
+    const fragile = <T extends { credibility: number; sectors: readonly { leverage: number }[] }>(n: T) =>
+      ({ ...n, credibility: 0.5, sectors: n.sectors.map((s) => ({ ...s, leverage: s.leverage * 1.7 })) }) as T;
+
+    // Home: fragility raises the multiplier substantially.
+    const vHealthy = crisisVulnerability(healthy(base), DEFAULT_CONFIG);
+    const vFragile = crisisVulnerability(fragile(base), DEFAULT_CONFIG);
+    expect(vFragile).toBeGreaterThan(vHealthy + 1);
+    expect(vHealthy).toBeGreaterThanOrEqual(DEFAULT_CONFIG.crisisVulnFloor);
+    expect(vFragile).toBeLessThanOrEqual(DEFAULT_CONFIG.crisisVulnCap);
+
+    // The identical function applied to a peer (no home special-case) is monotonic too.
+    const peer = base.peers[0]!;
+    expect(crisisVulnerability(fragile(peer), DEFAULT_CONFIG)).toBeGreaterThan(
+      crisisVulnerability(healthy(peer), DEFAULT_CONFIG),
+    );
   });
 });
