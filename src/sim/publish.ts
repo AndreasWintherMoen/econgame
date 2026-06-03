@@ -10,7 +10,7 @@ import type { MacroState, PublishedStats } from "./types";
 /** A sector's real output, reconstructed as the sim aggregates it: fixed output
  * share × potential GDP × (1 + the sector's output gap). Summed across sectors
  * this reproduces the domestic part of real GDP. `sectorParams` is the nation's
- * composition (home = default; peers use their archetype's weights). */
+ * composition — every nation, home included, uses its own archetype's weights. */
 function sectorGDP(
   state: MacroState,
   i: number,

@@ -57,13 +57,15 @@ export interface SectorShock {
 
 /** Stock-like state nudges applied once when an event fires. */
 export interface EventTriggerEffects {
-  /** Multiplicative on home equity index (e.g. 0.95 = -5%). */
+  /** Multiplicative on the OWNER's equity index (e.g. 0.95 = -5%). */
   equityShockMultiplier?: number;
-  /** Additive on home credibility (e.g. -0.02 = -2pp). */
+  /** Additive on the OWNER's credibility (e.g. -0.02 = -2pp). */
   credibilityDelta?: number;
-  /** Multiplicative on home FX index. >1 = home appreciates / safe-haven inflow
-   * (e.g. 1.06 = +6%, the convention every crisis event here actually uses);
-   * <1 = home depreciates. */
+  /** Multiplicative on the OWNER's FX index. >1 = the owning nation appreciates — a
+   * flight-to-quality bid TOWARD wherever the shock is observed, not a property of any
+   * particular nation (e.g. 1.06 = +6%, the convention most crisis events use); <1 = the
+   * owner depreciates. (Field name is historical — it applies to whichever nation owns
+   * the event, home or a peer.) */
   homeFxIndexMultiplier?: number;
   /** Additive to the persistent term-premium AR(1) shock state. */
   termPremiumDelta?: number;
@@ -1019,11 +1021,11 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
     ],
   },
 
-  // 13. Currency crisis (home confidence shock). The one crisis where home is
-  //     the *locus* of the panic, so the currency DEPRECIATES (homeFx < 1)
-  //     instead of catching a safe-haven bid — import prices surge and it turns
-  //     stagflationary. Fills the gap left by every other crisis treating home
-  //     as a refuge.
+  // 13. Currency crisis (a confidence shock centred on the OWNING nation). The one
+  //     crisis where the owner is the *locus* of the panic, so its currency
+  //     DEPRECIATES (ownerFx < 1) instead of catching a flight-to-quality bid — import
+  //     prices surge and it turns stagflationary. Fills the gap left by the other
+  //     crises, where the owning nation tends to catch a safe-haven bid toward it.
   {
     id: "currencyCrisis",
     name: "Currency crisis",

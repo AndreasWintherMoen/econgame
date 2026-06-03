@@ -5,10 +5,11 @@ import { type ChairTraitInstance } from "./traits";
 import type { MacroState, RunState } from "./types";
 
 /** The calm starting world: home (top level) + the five peer nations, all built
- * through the uniform nation generator (nations.ts). Home is the player-flagged
- * `default` archetype and reproduces the engine's long-standing home seed; the
- * RNG draw order (home draws nothing, peers draw their init perturbations) matches
- * the old generatePeers, so the stepping stream is positioned the same. */
+ * through the uniform nation generator (nations.ts). Home is just the player-flagged
+ * nation — today the advancedServices archetype, one of the six, with no special data —
+ * and reproduces the engine's long-standing home seed; the RNG draw order (home draws
+ * nothing, peers draw their init perturbations) matches the old generatePeers, so the
+ * stepping stream is positioned the same. */
 export function createCalmInitialState(
   config: SimConfig = DEFAULT_CONFIG,
   rng: RNG = mulberry32(0),

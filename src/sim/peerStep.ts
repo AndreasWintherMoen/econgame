@@ -16,8 +16,9 @@ export interface FxContext {
   homeInflationExpected: number;
   /** Global commodity price gap this tick (the petrocurrency driver). */
   commodityShock: number;
-  /** Home's signed commodityExposure — the FX drift is relative (peer − home), so
-   * an oil boom appreciates an exporter peer AGAINST a less-exposed/importer home. */
+  /** Home's signed commodityExposure (home is the FX numeraire here) — the drift is
+   * RELATIVE (peer − home), so an oil boom appreciates the MORE commodity-exposed side
+   * against the less-exposed one, whichever way round the two happen to sit. */
   homeCommodityExposure: number;
 }
 
@@ -59,10 +60,10 @@ export function stepFx(
     ((prevEco.fxAnchor - prevEco.fxVsHome) / prevEco.fxVsHome) *
     DT;
   // Petrocurrency drift: a commodity price rise appreciates the currency of the
-  // more commodity-exposed nation. The drift is RELATIVE (peer − home), so an oil
-  // boom (commodityShock > 0) pushes an exporter peer (high exposure) UP against a
-  // less-exposed or net-importer home, and a net-importer peer DOWN. Leans against
-  // the PPP reversion, parking the rate at a bounded deviation. × DT.
+  // more commodity-exposed nation. The drift is RELATIVE (peer − home numeraire), so an
+  // oil boom (commodityShock > 0) pushes a more-exposed peer UP against a less-exposed
+  // counterpart, and a less-exposed/net-importer peer DOWN. Leans against the PPP
+  // reversion, parking the rate at a bounded deviation. × DT.
   const commodityFxPull =
     config.commodityFxElasticity *
     (profile.commodityExposure - home.homeCommodityExposure) *

@@ -105,9 +105,11 @@ export interface SimConfig {
    * inflates total world load. Gated by eventTriggerMultiplier. Aim LOW — the sim is
    * near-unstable. */
   domesticEventBudgetPerQuarter: number;
-  /** Share of the domestic budget given to HOME (the POV nation); the remainder is split
-   * evenly across the peers. Keeps the player's perceived event rate from collapsing as
-   * the world gains independent event lives. */
+  /** Share of the domestic budget given to the PLAYER's nation (the POV — home today);
+   * the remainder is split evenly across the other nations. Keeps the player's perceived
+   * event rate from collapsing as the world gains independent event lives — a livelier
+   * feed where the camera sits, NOT an economic edge. (Field name is historical; the
+   * nation-picker will key this to whichever nation the player runs.) */
   homeDomesticBudgetShare: number;
   /** Per-quarter probability of an INTERNATIONAL or GLOBAL event — one roll on the world
    * stream (wars, coups, sovereign cascades, pandemics, global trade wars). Rare + big. */
@@ -314,8 +316,9 @@ export interface SimConfig {
    * subtraction corrects both with no per-site changes. Deliberately UNDER-corrects (leaves
    * a small positive residual, target gold>grey ~52–55%): the realistic supply-disruption
    * asymmetry survives, and we stay on the safe side of the sim's deflation fragility
-   * (over-correcting → mean-negative commodities → disinflationary for our importer home,
-   * the dangerous direction). RE-MEASURE when event rates/severities/durations change —
+   * (over-correcting → mean-negative commodities → broadly disinflationary via cheaper
+   * imports for net-importer nations, pushing the deflation-fragile sim toward its
+   * unstable side). RE-MEASURE when event rates/severities/durations change —
    * this is an emergent constant (event load × magnitudes × durations), not a free knob. */
   commodityEventMeanOffset: number;
   /** σ for peer initial output-gap noise. */
@@ -766,7 +769,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   // Calibrated in Phase 5 (30 seeds × 120y sweep) to centre the long-run commodity price
   // near its supercycle trend, slightly above: gold>grey ~53.5% (vs ~76% un-offset),
   // leaving a small positive residual (~+1.3% mean) so the realistic supply-spike
-  // asymmetry survives and home keeps a mild import-cost tailwind. RE-MEASURE if event
+  // asymmetry survives and net-importer nations keep a mild import-cost tailwind. RE-MEASURE if event
   // content changes (rates/severities/durations) — it's an emergent constant.
   commodityEventMeanOffset: 0.00018,
   peerInitGapSigma: 0.005,

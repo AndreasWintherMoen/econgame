@@ -140,7 +140,8 @@ export interface CountryStepContext {
   /** New world event list + peer states — for the markets-input state shape. */
   activeEvents: readonly ActiveEvent[];
   peers: readonly CountryEconomy[];
-  /** This nation's sector composition (from its archetype). Home = default. */
+  /** This nation's sector composition (from its archetype; home uses its own
+   * archetype's weights too — advancedServices today — not a privileged "default"). */
   sectorParams: readonly SectorParams[];
 }
 
@@ -1067,8 +1068,11 @@ export function step(
   // stream ("gov:"+id), AND every other nation (so peer-map order can't shift any
   // outcome) — plus ONE international/global roll on the world stream. The master stream
   // advanced exactly once (tickEntropy) so adding these per-nation rolls doesn't shift
-  // any economy's randomness. The domestic budget is split across nations (home gets a
-  // larger slice as the POV nation) so adding a nation never inflates total world load.
+  // any economy's randomness. The domestic budget is split across nations (the player's
+  // nation gets a larger slice as the POV — a livelier event feed where the camera sits,
+  // NOT an economic edge; it just sees more of its own news) so adding a nation never
+  // inflates total world load. (Today the POV is home; the nation-picker will key the
+  // larger slice to whichever nation the player runs.)
   const tm = config.eventTriggerMultiplier;
   const peerCount = prev.peers.length;
   const homeDomesticWeekly =
