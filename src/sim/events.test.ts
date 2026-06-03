@@ -4,10 +4,11 @@ import {
   type ActiveEvent,
   type EventTier,
   type EventTierSpec,
+  DOMESTIC_TEMPLATES,
   aggregateHomeEffects,
   cullExpired,
   isActive,
-  rollEvent,
+  rollDomesticEvent,
 } from "./events";
 import { mulberry32 } from "./rng";
 import type { SectorId } from "./sectors";
@@ -161,44 +162,56 @@ describe("events — home effect aggregation", () => {
   });
 });
 
-describe("events — rollEvent dedup (no concurrent clones)", () => {
+describe("events — rollDomesticEvent dedup (no concurrent clones per owner)", () => {
   // Regression for the playtest bug where two identical events ran at once and
-  // COMPOUNDED their effects (e.g. two credit frenzies doubling the boom).
-  it("never spawns a template that is already active", () => {
+  // COMPOUNDED their effects (e.g. two credit frenzies doubling the boom). With
+  // per-nation rolls the dedup is PER OWNER: a nation can't clone its own active
+  // template, but two different nations may run the same template at once.
+  const FIRST = DOMESTIC_TEMPLATES[0]!;
+  // weeklyProb = 1 → rng.next() (in [0,1)) always opens the gate, so every roll fires
+  // and the dedup filter is the only thing that can suppress a template.
+  it("never spawns a template already active for that nation", () => {
     const active: ActiveEvent[] = [
-      mkEvent({ templateId: EVENT_TEMPLATES[0]!.id, tier: EVENT_TEMPLATES[0]!.tiers[0]!.tier }),
+      mkEvent({ templateId: FIRST.id, tier: FIRST.tiers[0]!.tier, ownerId: "home" }),
     ];
-    // Trigger multiplier huge so an event fires almost every roll; sweep many
-    // seeds to exercise the whole weighted catalog.
     let fired = 0;
     for (let seed = 1; seed <= 4000; seed++) {
-      const ev = rollEvent(mulberry32(seed), [], 100, 1000, active);
+      const ev = rollDomesticEvent(mulberry32(seed), "home", 100, 1, active);
       if (ev) {
         fired++;
-        expect(ev.templateId).not.toBe(EVENT_TEMPLATES[0]!.id);
+        expect(ev.templateId).not.toBe(FIRST.id);
       }
     }
     expect(fired).toBeGreaterThan(0); // sanity: the gate actually let events through
   });
 
-  it("returns null when every template is already active (nothing left to pick)", () => {
-    const allActive = EVENT_TEMPLATES.map((t) =>
-      mkEvent({ templateId: t.id, tier: t.tiers[0]!.tier }),
+  it("a peer can still run a template that home already has active (per-owner dedup)", () => {
+    const homeActive: ActiveEvent[] = [
+      mkEvent({ templateId: FIRST.id, tier: FIRST.tiers[0]!.tier, ownerId: "home" }),
+    ];
+    let peerGotIt = false;
+    for (let seed = 1; seed <= 4000 && !peerGotIt; seed++) {
+      const ev = rollDomesticEvent(mulberry32(seed), "peer-1", 100, 1, homeActive);
+      if (ev?.templateId === FIRST.id) peerGotIt = true;
+    }
+    expect(peerGotIt).toBe(true);
+  });
+
+  it("returns null when every domestic template is already active for that nation", () => {
+    const allActive = DOMESTIC_TEMPLATES.map((t) =>
+      mkEvent({ templateId: t.id, tier: t.tiers[0]!.tier, ownerId: "home" }),
     );
     for (let seed = 1; seed <= 200; seed++) {
-      // triggerMultiplier large → the probability gate always opens; the dedup
-      // filter is the only thing that can suppress the event.
-      expect(rollEvent(mulberry32(seed), [], 100, 1000, allActive)).toBeNull();
+      expect(rollDomesticEvent(mulberry32(seed), "home", 100, 1, allActive)).toBeNull();
     }
   });
 
   it("a template becomes eligible again once its instance expires (sequential repeats OK)", () => {
-    // With an empty active list, any template (including the one used above) can fire.
     const ids = new Set<string>();
     for (let seed = 1; seed <= 4000; seed++) {
-      const ev = rollEvent(mulberry32(seed), [], 100, 1000, []);
+      const ev = rollDomesticEvent(mulberry32(seed), "home", 100, 1, []);
       if (ev) ids.add(ev.templateId);
     }
-    expect(ids.has(EVENT_TEMPLATES[0]!.id)).toBe(true);
+    expect(ids.has(FIRST.id)).toBe(true);
   });
 });

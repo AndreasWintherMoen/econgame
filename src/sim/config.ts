@@ -100,6 +100,18 @@ export interface SimConfig {
   sectorShockMultiplier: number;
   /** Multiplier on event trigger probability (1 default, 0 to disable events for tests). */
   eventTriggerMultiplier: number;
+  /** Events overhaul Phase 2 — total per-quarter probability of a DOMESTIC event across
+   * ALL nations. Split among them (see homeDomesticBudgetShare) so adding a nation never
+   * inflates total world load. Gated by eventTriggerMultiplier. Aim LOW — the sim is
+   * near-unstable. */
+  domesticEventBudgetPerQuarter: number;
+  /** Share of the domestic budget given to HOME (the POV nation); the remainder is split
+   * evenly across the peers. Keeps the player's perceived event rate from collapsing as
+   * the world gains independent event lives. */
+  homeDomesticBudgetShare: number;
+  /** Per-quarter probability of an INTERNATIONAL or GLOBAL event — one roll on the world
+   * stream (wars, coups, sovereign cascades, pandemics, global trade wars). Rare + big. */
+  intlEventPerQuarterProb: number;
 
   cpiNoiseSigma: number;
   gdpNoiseSigma: number;
@@ -614,6 +626,18 @@ export const DEFAULT_CONFIG: SimConfig = {
   supplyShockSigma: 0.003,
   sectorShockMultiplier: 1.0,
   eventTriggerMultiplier: 1.0,
+  // Per-nation event budget. Total domestic load ~0.28/q across the world; home takes
+  // ~45% (≈0.13/q) and the five peers split the rest (≈0.025/q each). With international/
+  // global events (~0.06/q, home is the observer-owner of all of them), home sees ~7.5
+  // events/decade — essentially unchanged from the pre-overhaul single roller (~7–8/dec),
+  // so the player's own event rhythm is preserved while peers gain their own lives (world
+  // total ~13.7/dec). Verified at 1000 seeds × 100q passive hold: the deflation-spiral
+  // floor is INSENSITIVE to this budget (anchor-capped tail, 5th-pct ~−10.8%, mean-min
+  // ~−4.7% stable across 0.16–0.28) — so the budget is a FEEL knob, not a safety one.
+  // Re-measured + tuned alongside the rest in Phase 8.
+  domesticEventBudgetPerQuarter: 0.28,
+  homeDomesticBudgetShare: 0.45,
+  intlEventPerQuarterProb: 0.06,
 
   cpiNoiseSigma: 0.002,
   gdpNoiseSigma: 0.002, // ~0.2 pp on the YoY GDP print — kept comparable to the

@@ -143,24 +143,22 @@ describe("Phase 2 — peer FX feeds its own output (computeNationTrade)", () => 
   });
 });
 
-describe("multilateral coupling is peer-order-independent", () => {
-  // The byte-identity tests in step.test.ts prove HOME is independent of the peer
-  // set; this proves the N×N coupling itself is order-independent — each PEER (by id)
-  // and the worldDemandGap are invariant when the peer array is reversed (sums +
-  // id-salted sub-streams). Tiny diffs are float sum-reorder noise only.
-  // Events OFF: peer event-HOST selection is order-dependent (a pre-existing
-  // events-system issue, out of scope for the multilateral-FX rework — flagged for
-  // the events overhaul). With events off, the only cross-nation couplings are the
-  // multilateral trade/FX + commodity-demand ones under test here.
-  const NO_EVENTS: SimConfig = { ...DEFAULT_CONFIG, eventTriggerMultiplier: 0 };
-  it("each peer by id + worldDemandGap are invariant under peer reversal", () => {
+describe("events ON: the two-layer roll is peer-order-independent", () => {
+  // The events-overhaul ACCEPTANCE GATE. This test used to run with events OFF because
+  // the old peerTargetCount `splice` over an unsorted peer array was order-dependent —
+  // reversing the peers changed which peer a war/coup hit. The overhaul fixed it: domestic
+  // events roll per nation on id-salted sub-streams, and international counterparties are
+  // drawn from an id-SORTED pool. So with events ON, reversing the peer array must now
+  // leave every nation's trajectory identical. (Tiny diffs are float sum-reorder noise.)
+  const EVENTS_ON: SimConfig = DEFAULT_CONFIG;
+  it("each peer by id + worldDemandGap are invariant under peer reversal (events ON)", () => {
     const stepWorld = (reverse: boolean): MacroState => {
-      const base = createCalmInitialState(NO_EVENTS, mulberry32(55));
+      const base = createCalmInitialState(EVENTS_ON, mulberry32(55));
       let s: MacroState = reverse ? { ...base, peers: [...base.peers].reverse() } : base;
       const rng = mulberry32(55 * 1_000_003);
       for (let q = 0; q < 12; q++) {
         for (let w = 0; w < WEEKS_PER_QUARTER; w++) {
-          s = step(s, decisions(0), rng, NO_EVENTS, NEUTRAL_MODIFIERS).state;
+          s = step(s, decisions(0), rng, EVENTS_ON, NEUTRAL_MODIFIERS).state;
         }
       }
       return s;

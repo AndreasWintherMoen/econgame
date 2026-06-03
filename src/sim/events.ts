@@ -1,7 +1,12 @@
-// World-event system. Per week, with probability EVENT_PER_QUARTER_PROB / 13,
-// one event template is chosen (weighted) and one of its tiers is rolled.
-// Events apply trigger effects once at the moment they fire, and
-// per-tick effects each week they are active. One-shot events have
+// World-event system (two-layer, per-nation). Each week:
+//   • DOMESTIC layer — every nation (home + each peer) rolls its OWN domestic event on
+//     its id-salted event sub-stream, owning the rich effects. The per-quarter domestic
+//     budget is split across nations so adding a nation never inflates world load.
+//   • INTERNATIONAL/GLOBAL layer — ONE roll on the world stream for the multi-nation
+//     events (wars, coups, sovereign cascades, pandemics, global trade wars). Global
+//     tiers can be born only here, so six rollers can't each spawn a pandemic.
+// A chosen template + tier are weighted; effects apply trigger effects once at the moment
+// they fire and per-tick effects each week they are active. One-shot events have
 // durationQuarters = 0 and only fire trigger effects.
 //
 // Effects are hidden from the player; only the flavor text is shown. The
@@ -134,8 +139,8 @@ export interface ActiveEvent {
   severity: number;
 }
 
-export const EVENT_PER_QUARTER_PROB = 0.20;
-export const EVENT_PER_WEEK_PROB = EVENT_PER_QUARTER_PROB / WEEKS_PER_QUARTER;
+// (Per-nation / international roll probabilities now live in SimConfig:
+// domesticEventBudgetPerQuarter, homeDomesticBudgetShare, intlEventPerQuarterProb.)
 
 // =============================================================================
 // Catalog
@@ -1261,82 +1266,136 @@ function pickWeighted<T>(
   return items[items.length - 1] ?? null;
 }
 
-/** Roll a new event for this week. Returns null if no event fires. */
-export function rollEvent(
+/** The scope of a single tier: globalScope → "global"; peerTargetCount > 0 →
+ * "international"; otherwise "domestic" (self-contained — includes the old peerCanHost
+ * tiers, which any nation can now host as its own domestic event). */
+export function tierScope(tier: EventTierSpec): EventScope {
+  if (tier.globalScope) return "global";
+  if (tier.peerTargetCount && tier.peerTargetCount > 0) return "international";
+  return "domestic";
+}
+
+// Two palettes, derived from the catalog so they can't drift: a template is DOMESTIC if it
+// has at least one domestic tier, and INTERNATIONAL if it has at least one international/
+// global tier. A few templates (cropFailure, tradeWar) appear in both — their domestic
+// tiers roll per-nation, their international/global tiers on the world layer.
+export const DOMESTIC_TEMPLATES: readonly EventTemplate[] = EVENT_TEMPLATES.filter((t) =>
+  t.tiers.some((ti) => tierScope(ti) === "domestic"),
+);
+export const INTERNATIONAL_TEMPLATES: readonly EventTemplate[] = EVENT_TEMPLATES.filter(
+  (t) => t.tiers.some((ti) => tierScope(ti) !== "domestic"),
+);
+
+/** Sample severity + a duration factor (shared by both roll layers). Each gets an
+ * independent uniform draw in [1 − SPREAD, 1 + SPREAD]; the duration factor is folded
+ * into durationWeeks once. */
+function sampleSeverityDuration(
   rng: RNG,
-  peers: readonly CountryEconomy[],
-  currentWeek: number,
-  triggerMultiplier = 1,
-  activeEvents: readonly ActiveEvent[] = [],
-): ActiveEvent | null {
-  if (rng.next() >= EVENT_PER_WEEK_PROB * triggerMultiplier) return null;
-
-  // Don't spawn a second instance of a template that's already running. Two
-  // identical events live at once COMPOUND their effects (aggregateHomeEffects
-  // multiplies `creditGrowthMultiplier` and sums the additive shocks per active
-  // event) — e.g. two concurrent credit frenzies roughly double the boom, which
-  // reads as cartoonish. Different events stacking is intended; the same template
-  // cloning itself is not. We re-roll within the *available* pool rather than
-  // skipping the fire, so the intended event rate is preserved. Once an instance
-  // expires (it's culled from activeEvents) the template is eligible again, so
-  // sequential repeats of the same event remain fine.
-  const activeTemplateIds = new Set(activeEvents.map((e) => e.templateId));
-  const available = EVENT_TEMPLATES.filter((t) => !activeTemplateIds.has(t.id));
-  if (available.length === 0) return null;
-
-  const template = pickWeighted(
-    rng,
-    available,
-    (t) => t.baseWeight,
-  );
-  if (!template) return null;
-
-  const tier = pickWeighted(rng, template.tiers, (t) => t.weight);
-  if (!tier) return null;
-
-  // Pick owner (locus of rich effects) + thin-spillover targets, expressed in the new
-  // ownerId/scope/targets shape. (Phase 1 preserves today's gating exactly — and the
-  // exact RNG draw order — so this is byte-identical to the old hostKind/peerTargets
-  // selection; Phase 2 replaces the whole roll model.)
-  let targets: string[] = [];
-  let ownerId = "home";
-  let scope: EventScope = "domestic";
-
-  if (tier.peerCanHost && peers.length > 0 && rng.next() < 0.5) {
-    // Peer-hosted: choose one peer weighted by GDP share so bigger economies
-    // host bigger crises more often, mirroring real-world dispersion.
-    const host = pickWeighted(rng, peers, (p) => p.profile.gdpShareVsHome);
-    if (host) {
-      ownerId = host.id; // scope stays "domestic", targets stays []
-    }
-  } else if (tier.globalScope) {
-    scope = "global";
-    targets = peers.map((p) => p.id);
-  } else if (
-    tier.peerTargetCount &&
-    tier.peerTargetCount > 0 &&
-    peers.length > 0
-  ) {
-    scope = "international";
-    const pool = peers.map((p) => p.id);
-    const n = Math.min(tier.peerTargetCount, pool.length);
-    for (let i = 0; i < n; i++) {
-      const idx = Math.floor(rng.next() * pool.length);
-      const picked = pool.splice(idx, 1)[0];
-      if (picked) targets.push(picked);
-    }
-  }
-
-  // Severity and duration each get an independent uniform sample in
-  // [1 - SPREAD, 1 + SPREAD]. Both stored on the event so the same draw is
-  // used every tick. Duration scaling is folded into durationWeeks once.
+  tier: EventTierSpec,
+): { severity: number; durationWeeks: number } {
   const SPREAD = 0.25;
   const severity = 1 - SPREAD + rng.next() * 2 * SPREAD;
   const durationFactor = 1 - SPREAD + rng.next() * 2 * SPREAD;
   const baseWeeks = tier.durationQuarters * WEEKS_PER_QUARTER;
   const durationWeeks =
     baseWeeks > 0 ? Math.max(1, Math.round(baseWeeks * durationFactor)) : 0;
+  return { severity, durationWeeks };
+}
 
+/** Roll ONE nation's own DOMESTIC event for this week, on that nation's id-salted event
+ * sub-stream (supplied by the caller). The nation owns the rich effects (no spillover
+ * targets). Returns null if nothing fires. Excludes templates already active FOR THIS
+ * NATION (so home's running credit boom can't block a peer's), preserving the
+ * no-self-clone dedup per owner. `weeklyProb` already folds in the per-nation budget split
+ * and the trigger multiplier. */
+export function rollDomesticEvent(
+  rng: RNG,
+  ownerId: string,
+  currentWeek: number,
+  weeklyProb: number,
+  activeEvents: readonly ActiveEvent[] = [],
+): ActiveEvent | null {
+  if (rng.next() >= weeklyProb) return null;
+  const activeForOwner = new Set(
+    activeEvents.filter((e) => e.ownerId === ownerId).map((e) => e.templateId),
+  );
+  const available = DOMESTIC_TEMPLATES.filter((t) => !activeForOwner.has(t.id));
+  if (available.length === 0) return null;
+  const template = pickWeighted(rng, available, (t) => t.baseWeight);
+  if (!template) return null;
+  const domTiers = template.tiers.filter((ti) => tierScope(ti) === "domestic");
+  const tier = pickWeighted(rng, domTiers, (t) => t.weight);
+  if (!tier) return null;
+  const { severity, durationWeeks } = sampleSeverityDuration(rng, tier);
+  return {
+    templateId: template.id,
+    tier: tier.tier,
+    startWeek: currentWeek,
+    durationWeeks,
+    flavorText: tier.flavorText,
+    targets: [],
+    ownerId,
+    scope: "domestic",
+    severity,
+  };
+}
+
+/** Order-independent counterparty selection: draw `count` distinct nations from an
+ * id-SORTED candidate pool (draw-without-replacement). Sorting first is what kills the
+ * old peer-array order-dependence — reversing `peers` yields the same id-sorted pool and
+ * therefore the same draws. */
+function selectCounterparties(
+  rng: RNG,
+  peers: readonly CountryEconomy[],
+  count: number,
+): string[] {
+  const pool = peers.map((p) => p.id).sort();
+  const n = Math.min(count, pool.length);
+  const out: string[] = [];
+  for (let i = 0; i < n; i++) {
+    const idx = Math.floor(rng.next() * pool.length);
+    const picked = pool.splice(idx, 1)[0];
+    if (picked) out.push(picked);
+  }
+  return out;
+}
+
+/** Roll the world's ONE international / global event for this week, on the world stream.
+ * Global tiers (pandemic, world crash) can be born ONLY here, so six per-nation rollers
+ * can't each spawn a pandemic. Phase 2 keeps these home-rooted: home is the observer-owner
+ * that gets the rich "world reacts" effects, and the counterparties / all-peers get the
+ * thin spillover — only the target SELECTION is made order-independent (id-sorted).
+ * (Originate-at-any-nation belligerent semantics is a later refinement.) Excludes
+ * templates already active on the international layer. */
+export function rollInternationalEvent(
+  rng: RNG,
+  peers: readonly CountryEconomy[],
+  currentWeek: number,
+  weeklyProb: number,
+  activeEvents: readonly ActiveEvent[] = [],
+): ActiveEvent | null {
+  if (rng.next() >= weeklyProb) return null;
+  const activeIntlIds = new Set(
+    activeEvents.filter((e) => e.scope !== "domestic").map((e) => e.templateId),
+  );
+  const available = INTERNATIONAL_TEMPLATES.filter((t) => !activeIntlIds.has(t.id));
+  if (available.length === 0) return null;
+  const template = pickWeighted(rng, available, (t) => t.baseWeight);
+  if (!template) return null;
+  const intlTiers = template.tiers.filter((ti) => tierScope(ti) !== "domestic");
+  const tier = pickWeighted(rng, intlTiers, (t) => t.weight);
+  if (!tier) return null;
+
+  let scope: EventScope;
+  let targets: string[];
+  if (tier.globalScope) {
+    scope = "global";
+    targets = peers.map((p) => p.id).sort(); // sorted → order-independent
+  } else {
+    scope = "international";
+    targets = selectCounterparties(rng, peers, tier.peerTargetCount ?? 0);
+  }
+  const { severity, durationWeeks } = sampleSeverityDuration(rng, tier);
   return {
     templateId: template.id,
     tier: tier.tier,
@@ -1344,7 +1403,7 @@ export function rollEvent(
     durationWeeks,
     flavorText: tier.flavorText,
     targets,
-    ownerId,
+    ownerId: "home",
     scope,
     severity,
   };

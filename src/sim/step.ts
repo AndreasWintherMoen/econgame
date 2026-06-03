@@ -5,7 +5,8 @@ import {
   type AggregatedCountryEffects,
   aggregateCountryEffects,
   cullExpired,
-  rollEvent,
+  rollDomesticEvent,
+  rollInternationalEvent,
   templateById,
 } from "./events";
 import { centralBankPolicy } from "./founder";
@@ -35,6 +36,7 @@ import {
   noiseSigmaWeekly,
   partialAlphaWeekly,
   quarterFromWeek,
+  WEEKS_PER_QUARTER,
 } from "./time";
 import { NEUTRAL_MODIFIERS, type ChairModifiers } from "./traits";
 import type {
@@ -1033,23 +1035,76 @@ export function step(
   //    the world stream, so the event channel is independent of every economy's
   //    shock draws.
   const survivingEvents = cullExpired(prev.activeEvents, newWeek);
-  const newEvent = rollEvent(
+
+  // Two-layer roll. Each nation rolls its OWN domestic event on its id-salted event
+  // sub-stream ("evt:"+id) — independent of its economy stream ("id"), its governor
+  // stream ("gov:"+id), AND every other nation (so peer-map order can't shift any
+  // outcome) — plus ONE international/global roll on the world stream. The master stream
+  // advanced exactly once (tickEntropy) so adding these per-nation rolls doesn't shift
+  // any economy's randomness. The domestic budget is split across nations (home gets a
+  // larger slice as the POV nation) so adding a nation never inflates total world load.
+  const tm = config.eventTriggerMultiplier;
+  const peerCount = prev.peers.length;
+  const homeDomesticWeekly =
+    (config.domesticEventBudgetPerQuarter * config.homeDomesticBudgetShare * tm) /
+    WEEKS_PER_QUARTER;
+  const peerDomesticWeekly =
+    peerCount > 0
+      ? (config.domesticEventBudgetPerQuarter *
+          (1 - config.homeDomesticBudgetShare) *
+          tm) /
+        (peerCount * WEEKS_PER_QUARTER)
+      : 0;
+  const intlWeekly = (config.intlEventPerQuarterProb * tm) / WEEKS_PER_QUARTER;
+
+  const newEvents: ActiveEvent[] = [];
+  const homeEvt = rollDomesticEvent(
+    subStream(tickEntropy, hashStringToU32("evt:home")),
+    "home",
+    newWeek,
+    homeDomesticWeekly,
+    survivingEvents,
+  );
+  if (homeEvt) newEvents.push(homeEvt);
+  for (const p of prev.peers) {
+    const pe = rollDomesticEvent(
+      subStream(tickEntropy, hashStringToU32("evt:" + p.id)),
+      p.id,
+      newWeek,
+      peerDomesticWeekly,
+      survivingEvents,
+    );
+    if (pe) newEvents.push(pe);
+  }
+  const intlEvt = rollInternationalEvent(
     worldRng,
     prev.peers,
     newWeek,
-    config.eventTriggerMultiplier,
+    intlWeekly,
     survivingEvents,
   );
-  const activeEvents: readonly ActiveEvent[] = newEvent
-    ? [...survivingEvents, newEvent]
-    : survivingEvents;
-  if (newEvent) {
-    const tmpl = templateById(newEvent.templateId);
-    worldEvents.push({
-      week: newWeek,
-      kind: "shock",
-      text: `${tmpl?.name ?? "Event"}: ${newEvent.flavorText}`,
-    });
+  if (intlEvt) newEvents.push(intlEvt);
+
+  const activeEvents: readonly ActiveEvent[] = [
+    ...survivingEvents,
+    ...newEvents,
+  ];
+  // Log new events that TOUCH HOME (home-owned, home-targeted, or global) to the world
+  // feed; peers' purely-domestic events surface in their own POV feeds (Phase 7), not in
+  // home's news.
+  for (const ev of newEvents) {
+    if (
+      ev.ownerId === "home" ||
+      ev.scope === "global" ||
+      ev.targets.includes("home")
+    ) {
+      const tmpl = templateById(ev.templateId);
+      worldEvents.push({
+        week: newWeek,
+        kind: "shock",
+        text: `${tmpl?.name ?? "Event"}: ${ev.flavorText}`,
+      });
+    }
   }
   // Event effect PRE-PASS: with the frozen activeEvents set assembled, compute every
   // nation's aggregated effects up front — home and each peer — BEFORE any economy is
