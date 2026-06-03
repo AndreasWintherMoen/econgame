@@ -4,7 +4,7 @@ import { useTimeSeriesAxis } from "../charts/useTimeSeriesAxis";
 import { quarterLabel, useGameStore } from "../state/store";
 import { COUNTRY_ARCHETYPES } from "../sim/archetypes";
 import type { SimConfig } from "../sim/config";
-import { EVENT_TEMPLATES } from "../sim/events";
+import { EVENT_TEMPLATES, eventRole } from "../sim/events";
 import { type PeerCountry, peerUnemployment } from "../sim/peers";
 import { WEEKS_PER_QUARTER } from "../sim/time";
 import {
@@ -509,12 +509,13 @@ function buildPeerNews(
     // includes this peer (either peer-hosted or globally scoped).
     for (const ev of cur.activeEvents) {
       if (ev.startWeek !== week) continue;
-      if (!ev.peerTargets.includes(peer.id)) continue;
+      const role = eventRole(ev, peer.id);
+      if (role === "none") continue;
       const key = `${ev.templateId}-${ev.startWeek}`;
       if (seenShockKeys.has(key)) continue;
       seenShockKeys.add(key);
       const name = TEMPLATE_NAMES.get(ev.templateId) ?? ev.templateId;
-      const scope = ev.hostKind === "peer" ? "local" : "global";
+      const scope = role === "owner" ? "local" : "global";
       out.push({
         week,
         kind: "shock",

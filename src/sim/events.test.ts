@@ -20,8 +20,9 @@ function mkEvent(
     startWeek: 0,
     durationWeeks: WEEKS_PER_QUARTER,
     flavorText: "",
-    peerTargets: [],
-    hostKind: "home",
+    targets: [],
+    ownerId: "home",
+    scope: "domestic",
     severity: 1,
     ...over,
   };
@@ -140,10 +141,11 @@ describe("events — home effect aggregation", () => {
     const ev = mkEvent({
       templateId: found.templateId,
       tier: found.tier,
-      hostKind: "peer",
-      peerTargets: ["peer-1"],
+      ownerId: "peer-1",
+      scope: "domestic",
+      targets: [],
     });
-    // Even passed as the newly-fired event, a peer-hosted locus touches no home field.
+    // Even passed as the newly-fired event, a peer-owned locus touches no home field.
     const eff = aggregateHomeEffects([ev], ev);
     expect(eff.credibilityDelta).toBe(0);
     expect(eff.equityShockMultiplier).toBe(1);

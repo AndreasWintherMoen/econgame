@@ -75,7 +75,10 @@ import type {
 // the signed `commodityExposure`; both ride inside `history` automatically.
 // v32: multilateral-FX rework Phase 0 — each MacroState gained `worldDemandGap`
 // (GDP-weighted avg output gap across all nations), a world-global field.
-const SCHEMA_VERSION = 32;
+// v33: events overhaul Phase 1 — ActiveEvent replaced `hostKind`/`peerTargets` with
+// `ownerId` + `targets` + `scope` (+ optional `parentTemplateId`); rides inside
+// `history` automatically.
+const SCHEMA_VERSION = 33;
 const KEY_PREFIX = "slot:";
 export const AUTOSAVE_ID = "autosave";
 

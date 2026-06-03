@@ -1057,11 +1057,11 @@ export function step(
   // order-independent once events become per-nation (Phase 2): a nation's effects can
   // never depend on where in the peer map another nation's roll landed. Aggregation is
   // pure over (frozen events, nationId), so this is RNG-free and position-free.
-  const evHome = aggregateCountryEffects(activeEvents, "home", true, newWeek);
+  const evHome = aggregateCountryEffects(activeEvents, "home", newWeek);
   const evByPeerId = new Map<string, AggregatedCountryEffects>(
     prev.peers.map((p) => [
       p.id,
-      aggregateCountryEffects(activeEvents, p.id, false, newWeek),
+      aggregateCountryEffects(activeEvents, p.id, newWeek),
     ]),
   );
   // World commodity injection from events = the sum over ALL nations' commodity events

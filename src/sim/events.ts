@@ -105,18 +105,29 @@ export interface EventTemplate {
   tiers: readonly EventTierSpec[];
 }
 
+/** Geographic reach of an event. Drives news/UI labelling; Phase 2 also gives
+ * "global" its own rich-for-all aggregation semantics. */
+export type EventScope = "domestic" | "international" | "global";
+
 export interface ActiveEvent {
   templateId: string;
   tier: EventTier;
   startWeek: number;
   durationWeeks: number;
   flavorText: string;
-  /** Peer IDs targeted by this event (e.g. ["peer-1", "peer-3"]). Empty for home-only. */
-  peerTargets: readonly string[];
-  /** Where the event happened: "home" (affects home, may spill to peers via
-   * globalScope or peerTargetCount) or "peer" (a single peer is the locus —
-   * home effects are skipped, only the peer in peerTargets is affected). */
-  hostKind: "home" | "peer";
+  /** Nations additionally affected by thin spillover (the event's targets /
+   * counterparties). Excludes the owner. (Was `peerTargets`.) */
+  targets: readonly string[];
+  /** The nation that originates / hosts the event and gets the RICH effects: a nation
+   * id, or "home" for the player. (Phase 2 adds a "world" sentinel for a nominal global
+   * origin.) Replaces the old `hostKind: "home"|"peer"` + `peerTargets` locus. */
+  ownerId: string;
+  /** domestic = self-contained at the owner; international = owner + named counterparties
+   * in `targets`; global = world-spanning. Phase 1: a label — the rich/thin gating is
+   * driven purely by ownerId/targets; Phase 2 gives "global" all-nations-rich semantics. */
+  scope: EventScope;
+  /** Set when a chain spawned this event (Phase 6): the parent's template id. */
+  parentTemplateId?: string;
   /** Sampled at roll time; scales every numeric effect of this event. Sampled
    * around 1.0 so a "tier-3 pandemic" can land mild or severe — and likewise
    * its duration. Lets repeats of the same template feel different. */
@@ -1224,6 +1235,17 @@ export function tierSpecOf(ev: ActiveEvent): EventTierSpec | undefined {
   return templateById(ev.templateId)?.tiers.find((t) => t.tier === ev.tier);
 }
 
+export type EventRole = "owner" | "target" | "none";
+
+/** This nation's relationship to an event: "owner" (hosts it → rich effects),
+ * "target" (a counterparty / spillover nation → thin effects), or "none". Mirrors the
+ * aggregator's isHost/isTarget gating; used by the per-nation news UI. */
+export function eventRole(ev: ActiveEvent, nationId: string): EventRole {
+  if (ev.ownerId === nationId) return "owner";
+  if (ev.targets.includes(nationId)) return "target";
+  return "none";
+}
+
 function pickWeighted<T>(
   rng: RNG,
   items: readonly T[],
@@ -1272,31 +1294,36 @@ export function rollEvent(
   const tier = pickWeighted(rng, template.tiers, (t) => t.weight);
   if (!tier) return null;
 
-  // Pick host country and peer targets
-  let peerTargets: string[] = [];
-  let hostKind: "home" | "peer" = "home";
+  // Pick owner (locus of rich effects) + thin-spillover targets, expressed in the new
+  // ownerId/scope/targets shape. (Phase 1 preserves today's gating exactly — and the
+  // exact RNG draw order — so this is byte-identical to the old hostKind/peerTargets
+  // selection; Phase 2 replaces the whole roll model.)
+  let targets: string[] = [];
+  let ownerId = "home";
+  let scope: EventScope = "domestic";
 
   if (tier.peerCanHost && peers.length > 0 && rng.next() < 0.5) {
     // Peer-hosted: choose one peer weighted by GDP share so bigger economies
     // host bigger crises more often, mirroring real-world dispersion.
     const host = pickWeighted(rng, peers, (p) => p.profile.gdpShareVsHome);
     if (host) {
-      hostKind = "peer";
-      peerTargets = [host.id];
+      ownerId = host.id; // scope stays "domestic", targets stays []
     }
   } else if (tier.globalScope) {
-    peerTargets = peers.map((p) => p.id);
+    scope = "global";
+    targets = peers.map((p) => p.id);
   } else if (
     tier.peerTargetCount &&
     tier.peerTargetCount > 0 &&
     peers.length > 0
   ) {
+    scope = "international";
     const pool = peers.map((p) => p.id);
     const n = Math.min(tier.peerTargetCount, pool.length);
     for (let i = 0; i < n; i++) {
       const idx = Math.floor(rng.next() * pool.length);
       const picked = pool.splice(idx, 1)[0];
-      if (picked) peerTargets.push(picked);
+      if (picked) targets.push(picked);
     }
   }
 
@@ -1316,8 +1343,9 @@ export function rollEvent(
     startWeek: currentWeek,
     durationWeeks,
     flavorText: tier.flavorText,
-    peerTargets,
-    hostKind,
+    targets,
+    ownerId,
+    scope,
     severity,
   };
 }
@@ -1396,18 +1424,16 @@ function scaleMul(spec: number, severity: number): number {
  * HOSTS, and THIN spillover (an aggregate demand/supply hit + equity/FX nudge)
  * from another nation's events that merely target it.
  *
- * Hosting: a home-hosted event is hosted by home; a peer-hosted event is hosted by
- * the single peer in `peerTargets`. A home-hosted event also *spills* to the peers
- * it lists in `peerTargets` (globalScope / peerTargetCount), who get the thin
- * effects. Per-quarter flow specs are `× DT × severity`; one-shot triggers fire on
- * the event's start week and aren't DT-scaled.
+ * Hosting: the event's `ownerId` nation gets the rich effects; any nations listed in
+ * `targets` (international counterparties / globalScope spillover) get the thin effects.
+ * Per-quarter flow specs are `× DT × severity`; one-shot triggers fire on the event's
+ * start week and aren't DT-scaled.
  *
  * Replaces the old aggregateHomeEffects (home only) + aggregatePeerEffects (thin
- * peer); home is the special case `aggregateCountryEffects(…, "home", true, …)`. */
+ * peer); home is just the nation whose id is "home". */
 export function aggregateCountryEffects(
   activeEvents: readonly ActiveEvent[],
   nationId: string,
-  isHome: boolean,
   currentWeek: number,
 ): AggregatedCountryEffects {
   const acc: AggregatedCountryEffects = {
@@ -1415,13 +1441,12 @@ export function aggregateCountryEffects(
     sectorShocks: new Map(),
   };
 
-  // This nation HOSTS event e? (home-hosted → home; peer-hosted → the peer in
-  // peerTargets.) This nation is a non-host TARGET of e? (only home-hosted events
-  // spill to peers.)
-  const isHost = (e: ActiveEvent): boolean =>
-    e.hostKind === "home" ? isHome : e.peerTargets.includes(nationId);
+  // This nation OWNS event e (→ rich effects)? Or is a non-owner TARGET (→ thin)?
+  // (Phase 2 will add a scope==="global" branch that makes every targeted nation a
+  // rich host; today's domestic/international events route purely off ownerId/targets.)
+  const isHost = (e: ActiveEvent): boolean => e.ownerId === nationId;
   const isTarget = (e: ActiveEvent): boolean =>
-    e.hostKind === "home" && !isHome && e.peerTargets.includes(nationId);
+    e.ownerId !== nationId && e.targets.includes(nationId);
 
   // --- Rich effects: events this nation hosts. ---
   // One-shot triggers fire on the tick the event starts (startWeek === currentWeek).
@@ -1523,5 +1548,5 @@ export function aggregateHomeEffects(
       ? [...activeEvents, newEvent]
       : activeEvents;
   const currentWeek = newEvent ? newEvent.startWeek : -1;
-  return aggregateCountryEffects(merged, "home", true, currentWeek);
+  return aggregateCountryEffects(merged, "home", currentWeek);
 }

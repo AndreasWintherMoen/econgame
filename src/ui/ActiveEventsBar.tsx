@@ -102,7 +102,11 @@ export function ActiveEventsBar() {
           const elapsedWeeks = cur.week - ev.startWeek;
           const elapsedQ = Math.floor(elapsedWeeks / WEEKS_PER_QUARTER) + 1;
           const isLast = i === cur.activeEvents.length - 1;
-          const peerNames = ev.peerTargets
+          // Foreign nations this event involves: the owner (if it's a peer) plus any
+          // spillover targets. (ownerId "home"/"world" simply doesn't resolve to a peer.)
+          const affectedIds =
+            ev.ownerId === "home" ? ev.targets : [ev.ownerId, ...ev.targets];
+          const peerNames = affectedIds
             .map((id) => cur.peers.find((p) => p.id === id)?.name)
             .filter((n): n is string => !!n);
           return (

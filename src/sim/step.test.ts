@@ -416,8 +416,9 @@ describe("Phase 3 monetary tools", () => {
       startWeek: 0,
       durationWeeks: 1000,
       flavorText: "",
-      peerTargets: [],
-      hostKind: "home",
+      targets: [],
+      ownerId: "home",
+      scope: "domestic",
       severity: 1,
     };
     const withCrisis: MacroState = { ...base, activeEvents: [crisis] };
