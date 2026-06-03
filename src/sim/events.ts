@@ -1161,8 +1161,11 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         perQuarter: {
           commodityShock: 0.004,
           supplyShock: 0.001,
+          // A crop failure destroys real harvest OUTPUT (demand−, the lost volume) AND lifts
+          // prices (supply+, cost-push) — not just cost-push. The output loss is what makes a
+          // bad harvest a NET hit to a farm-heavy producer, even as it gains on price.
           sectorShocks: {
-            agriculture: { supply: 0.006 },
+            agriculture: { demand: -0.005, supply: 0.006 },
           },
         },
       },
@@ -1177,7 +1180,7 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
           commodityShock: 0.010,
           supplyShock: 0.003,
           sectorShocks: {
-            agriculture: { supply: 0.014 },
+            agriculture: { demand: -0.012, supply: 0.014 }, // lost harvest output + cost-push
             mfgNondurable: { supply: 0.004 }, // food processing passes it on
           },
         },
@@ -1197,10 +1200,14 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
           commodityShock: 0.020,
           supplyShock: 0.006,
           sectorShocks: {
-            agriculture: { supply: 0.028 },
+            agriculture: { demand: -0.026, supply: 0.028 }, // lost harvest output + cost-push
             mfgNondurable: { supply: 0.008 },
           },
         },
+        // peerPerQuarter is now superseded for this GLOBAL tier by the broad real-economy flow
+        // every nation receives (aggregateCountryEffects), which delivers the agriculture
+        // output destruction to each nation scaled by its own farm share — kept here as inert
+        // documentation of the old thin proxy (the aggregator skips peerPerQuarter for global).
         peerPerQuarter: {
           inflationShock: 0.005,
         },
@@ -1975,9 +1982,12 @@ export function aggregateCountryEffects(
     sectorShocks: new Map(),
   };
 
-  // This nation OWNS event e (→ rich effects)? Or is a non-owner TARGET (→ thin)?
-  // (Phase 2 will add a scope==="global" branch that makes every targeted nation a
-  // rich host; today's domestic/international events route purely off ownerId/targets.)
+  // This nation OWNS event e (→ rich effects)? Or is a non-owner TARGET (→ thin spillover)?
+  // GLOBAL events additionally route their real-economy FLOW to every non-owner nation (a
+  // "global bystander") in the rich loop below — a worldwide shock hits everyone, scaled by
+  // each nation's own sector structure — while their world PRICE stays owner-attributed and
+  // their thin peerPerQuarter proxy is suppressed (replaced by the real flow). Domestic /
+  // international events route purely off ownerId/targets.
   const isHost = (e: ActiveEvent): boolean => e.ownerId === nationId;
   const isTarget = (e: ActiveEvent): boolean =>
     e.ownerId !== nationId && e.targets.includes(nationId);
@@ -2004,10 +2014,25 @@ export function aggregateCountryEffects(
         acc.termPremiumDelta += t.termPremiumDelta * sev;
     }
   }
-  // Per-week flow from every active hosted event (one-shots have durationWeeks 0 and
-  // contribute no flow).
+  // Per-week rich FLOW. A nation gets the full real-economy flow of events it HOSTS, PLUS its
+  // own share of every GLOBAL event's worldwide destruction. A globalScope event (pandemic,
+  // world crash, multi-region harvest collapse) is a common-mode shock: its output hit —
+  // demand/supply/per-sector/credit — lands on EVERY nation, not just the nominal owner, and
+  // each nation's OWN sector weights scale it (a global crop failure guts an agrarian economy's
+  // farm-heavy GDP but barely scratches a services hub). This is the fix for the agrarian-
+  // exporter inversion: a net food exporter's terms-of-trade WINDFALL from the price spike (in
+  // step.ts's commodity channel) is now NET of the harvest-output DESTRUCTION it also suffers —
+  // and for a farm-heavy economy the destruction dominates, so a global crop failure is a LOSS.
+  // The world PRICE (commodityShock) stays OWNER-attributed: it feeds the single world commodity
+  // price (summed once in step.ts), so a bystander must NOT re-report it or the world price would
+  // be multiplied by the nation count. One-shot triggers are not broadened here (the owner gets
+  // host triggers above; a bystander gets any peerTrigger below). (One-shots have durationWeeks 0
+  // → no flow.) RNG-free + position-free, so order-independence holds.
   for (const ev of activeEvents) {
-    if (ev.durationWeeks <= 0 || !isHost(ev)) continue;
+    const host = isHost(ev);
+    const globalBystander =
+      !host && ev.scope === "global" && ev.ownerId !== nationId;
+    if (ev.durationWeeks <= 0 || (!host && !globalBystander)) continue;
     const tier = tierSpecOf(ev);
     if (!tier?.perQuarter) continue;
     const p = tier.perQuarter;
@@ -2015,7 +2040,8 @@ export function aggregateCountryEffects(
     const sev = ev.severity * flowEnvelope(ev, tier, currentWeek);
     if (p.demandShock !== undefined) acc.demandShock += p.demandShock * DT * sev;
     if (p.supplyShock !== undefined) acc.supplyShock += p.supplyShock * DT * sev;
-    if (p.commodityShock !== undefined)
+    // World price: owner only (single global price; a bystander re-reporting it double-counts).
+    if (host && p.commodityShock !== undefined)
       acc.commodityShock += p.commodityShock * DT * sev;
     if (p.creditGrowthMultiplier !== undefined)
       acc.creditGrowthMultiplier *= scaleMul(p.creditGrowthMultiplier, sev);
@@ -2058,7 +2084,11 @@ export function aggregateCountryEffects(
     // the SAME time-envelope as the owner's flow (a property of the event, not the
     // observer), so an enveloped pandemic ramps in lockstep across owner and targets; the
     // one-shot peerTrigger above stays instant. (1.0 for un-ramped tiers → byte-identical.)
-    if (tier.peerPerQuarter && ev.durationWeeks > 0) {
+    // GLOBAL events are EXCLUDED here: a global event's targets already receive the real
+    // broad real-economy flow in the rich loop above (scaled by their own sector structure),
+    // so applying the thin peerPerQuarter proxy too would double-count. The one-shot
+    // peerTrigger above still applies (the market reaction is separate from the flow).
+    if (tier.peerPerQuarter && ev.durationWeeks > 0 && ev.scope !== "global") {
       const p = tier.peerPerQuarter;
       const flowSev = sev * flowEnvelope(ev, tier, currentWeek);
       if (p.outputGapShock !== undefined)

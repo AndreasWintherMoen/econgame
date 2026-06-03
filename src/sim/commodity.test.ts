@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CONFIG, type SimConfig } from "./config";
+import type { ActiveEvent } from "./events";
 import { createCalmInitialState } from "./init";
 import { stepFx } from "./peerStep";
 import { mulberry32 } from "./rng";
@@ -102,6 +103,45 @@ describe("commodity-cycle channel — terms of trade", () => {
     const wBoom = boom.peers.find((p) => p.id === "peer-5")!;
     const wBase = base.peers.find((p) => p.id === "peer-5")!;
     expect(wBoom.inflation - wBase.inflation).toBeGreaterThan(0.002); // ≥ +0.2pp
+  });
+});
+
+describe("commodity-cycle channel — global crop failure hits the agrarian exporter (Phase 8)", () => {
+  it("a worldwide harvest collapse makes the net food EXPORTER LOSE output (not a windfall)", () => {
+    // emergingAgrarian (Zayambe) is a net food exporter (+0.7 commodity exposure) with ~⅓ of
+    // GDP in agriculture. Before the broad-output fix it only felt the price spike → a
+    // terms-of-trade windfall (output UP). Now a global cropFailure also destroys its farm
+    // output (the agriculture sector-shock reaches every nation, scaled by its 0.30 ag weight),
+    // and that destruction dominates the windfall → a NET LOSS. Events otherwise off; the only
+    // difference between the two runs is the single injected global crop failure.
+    const cfg: SimConfig = { ...DEFAULT_CONFIG, eventTriggerMultiplier: 0 };
+    const exporterGap = (withEvent: boolean): number => {
+      let s = createCalmInitialState(cfg, mulberry32(99));
+      const zid = s.peers.find((p) => p.archetypeId === "emergingAgrarian")!.id;
+      if (withEvent) {
+        const ev: ActiveEvent = {
+          templateId: "cropFailure",
+          tier: 3,
+          startWeek: 0,
+          durationWeeks: WEEKS_PER_QUARTER * 6,
+          flavorText: "",
+          targets: s.peers.map((p) => p.id),
+          ownerId: "home",
+          scope: "global",
+          severity: 1,
+        };
+        s = { ...s, activeEvents: [ev] };
+      }
+      const rng = mulberry32(99 * 1_000_003);
+      const d = heldDecisions(NEUTRAL);
+      for (let q = 0; q < 4; q++) {
+        for (let w = 0; w < WEEKS_PER_QUARTER; w++) {
+          s = step(s, d, rng, cfg, NEUTRAL_MODIFIERS).state;
+        }
+      }
+      return s.peers.find((p) => p.id === zid)!.outputGap;
+    };
+    expect(exporterGap(true)).toBeLessThan(exporterGap(false));
   });
 });
 

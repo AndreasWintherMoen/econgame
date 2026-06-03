@@ -613,3 +613,48 @@ describe("events — boom/bust mutual exclusion (Phase 8)", () => {
     expect(rollChainSuccessors(mulberry32(1), parent, 200, 2, 100, otherBoom)).toHaveLength(0);
   });
 });
+
+describe("events — global broad output destruction (Phase 8)", () => {
+  // A worldwide harvest collapse: owner=home, every peer a target, global scope.
+  const globalCrop = mkEvent({
+    templateId: "cropFailure",
+    tier: 3,
+    ownerId: "home",
+    scope: "global",
+    targets: ["peer-1", "peer-2"],
+    startWeek: 0,
+    durationWeeks: WEEKS_PER_QUARTER * 6,
+  });
+
+  it("delivers the real-economy destruction (sector + aggregate supply) to a non-owner nation", () => {
+    const peerEff = aggregateCountryEffects([globalCrop], "peer-1", 5); // mid-event
+    // The agriculture supply shock reaches the bystander's agriculture sector, and the broad
+    // aggregate supply hit too — the harvest collapse hits its farms, not just the owner's.
+    expect(peerEff.sectorShocks.get("agriculture")?.supply ?? 0).toBeGreaterThan(0);
+    expect(peerEff.supplyShock).toBeGreaterThan(0);
+  });
+
+  it("keeps the world PRICE owner-attributed — a bystander does NOT re-report commodityShock", () => {
+    // commodityShock feeds the single world price (summed once in step.ts); a bystander
+    // re-reporting it would multiply the world price by the nation count.
+    const peerEff = aggregateCountryEffects([globalCrop], "peer-1", 5);
+    expect(peerEff.commodityShock).toBe(0);
+    const homeEff = aggregateCountryEffects([globalCrop], "home", 5);
+    expect(homeEff.commodityShock).toBeGreaterThan(0); // the owner carries the world price
+    expect(homeEff.sectorShocks.get("agriculture")?.supply ?? 0).toBeGreaterThan(0);
+  });
+
+  it("a DOMESTIC event's destruction does NOT leak to a non-owner nation", () => {
+    const domCrop = mkEvent({
+      templateId: "cropFailure",
+      tier: 1,
+      ownerId: "home",
+      scope: "domestic",
+      startWeek: 0,
+      durationWeeks: WEEKS_PER_QUARTER * 2,
+    });
+    const peerEff = aggregateCountryEffects([domCrop], "peer-1", 5);
+    expect(peerEff.sectorShocks.get("agriculture")?.supply ?? 0).toBe(0);
+    expect(peerEff.supplyShock).toBe(0);
+  });
+});
