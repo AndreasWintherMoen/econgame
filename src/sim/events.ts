@@ -1593,6 +1593,31 @@ export const CRISIS_TEMPLATE_IDS: ReadonlySet<EventTemplateId> = new Set<EventTe
   "sovereignCrisis",
 ]);
 
+/** Boom/bust mutual exclusion: a nation won't ROLL one of these while its OPPOSITE is still
+ * active for the same owner. Opposite phenomena — a credit boom and a credit crunch; a fiscal
+ * stimulus and austerity — shouldn't run simultaneously in one economy (the incoherent overlap
+ * Andreas spotted: a country showing an active boom AND crunch at once). Symmetric, applied to
+ * BOTH roll layers (domestic roll + chain successors). The chain (creditBoom→creditCrunch on
+ * EXPIRY) is the intended way to go boom-then-bust and stays clean: by the time it fires the
+ * parent boom has already expired, so a boom and its chained bust never coexist — the gate only
+ * blocks a bust that would overlap a DIFFERENT, still-running boom (and vice-versa). */
+const OPPOSITE_TEMPLATE: Partial<Record<EventTemplateId, EventTemplateId>> = {
+  creditBoom: "creditCrunch",
+  creditCrunch: "creditBoom",
+  fiscalStimulus: "fiscalAusterity",
+  fiscalAusterity: "fiscalStimulus",
+};
+
+/** True if `template`'s boom/bust opposite is currently active for the owner (so it must not
+ * be rolled/chained this tick). `activeForOwner` is the owner's active template-id set. */
+function oppositeActive(
+  templateId: EventTemplateId,
+  activeForOwner: ReadonlySet<string>,
+): boolean {
+  const opp = OPPOSITE_TEMPLATE[templateId];
+  return opp !== undefined && activeForOwner.has(opp);
+}
+
 /** Sample severity + a duration factor (shared by both roll layers). Each gets an
  * independent uniform draw in [1 − SPREAD, 1 + SPREAD]; the duration factor is folded
  * into durationWeeks once. */
@@ -1628,7 +1653,9 @@ export function rollDomesticEvent(
   const activeForOwner = new Set(
     activeEvents.filter((e) => e.ownerId === ownerId).map((e) => e.templateId),
   );
-  const available = DOMESTIC_TEMPLATES.filter((t) => !activeForOwner.has(t.id));
+  const available = DOMESTIC_TEMPLATES.filter(
+    (t) => !activeForOwner.has(t.id) && !oppositeActive(t.id, activeForOwner),
+  );
   if (available.length === 0) return null;
   // Effective weight = baseWeight × archetype affinity (the MIX tilt) × the vulnerability
   // multiplier for the gated crisis templates (a fragile nation skews its events toward
@@ -1781,6 +1808,7 @@ export function rollChainSuccessors(
     const roll = rng.next(); // one draw per successor (per-tick disposable stream)
     if (succ.templateId === parent.templateId) continue; // no self-chain (defensive)
     if (activeForOwner.has(succ.templateId)) continue; // already active for this owner
+    if (oppositeActive(succ.templateId, activeForOwner)) continue; // mutual-exclusion (no boom+bust coexisting)
     const effProb = succ.probability * tierWeight * probabilityScale;
     if (roll >= effProb) continue;
     const childTemplate = templateById(succ.templateId);

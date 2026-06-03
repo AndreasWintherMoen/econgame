@@ -556,3 +556,60 @@ describe("events — nationEventLog (per-nation news, Phase 7)", () => {
     expect(log[0]!.text).toBe(`${boom.name}: home credit boom`);
   });
 });
+
+describe("events — boom/bust mutual exclusion (Phase 8)", () => {
+  const arch: ArchetypeId = "advancedServices";
+
+  it("never rolls a creditCrunch while a creditBoom is active for the same owner (and it CAN otherwise)", () => {
+    const boomActive = [
+      mkEvent({ templateId: "creditBoom", tier: 2, ownerId: "home", durationWeeks: 130 }),
+    ];
+    let crunchWithBoom = 0;
+    let crunchNoBoom = 0;
+    for (let s = 1; s <= 600; s++) {
+      const a = rollDomesticEvent(mulberry32(s), "home", arch, 1, 100, 1.0, boomActive);
+      if (a?.templateId === "creditCrunch") crunchWithBoom++;
+      const b = rollDomesticEvent(mulberry32(s), "home", arch, 1, 100, 1.0, []);
+      if (b?.templateId === "creditCrunch") crunchNoBoom++;
+    }
+    expect(crunchWithBoom).toBe(0); // gated out by the active boom
+    expect(crunchNoBoom).toBeGreaterThan(0); // freely rollable when no boom is running
+  });
+
+  it("is symmetric — never rolls a creditBoom while a creditCrunch is active for the owner", () => {
+    const crunchActive = [
+      mkEvent({ templateId: "creditCrunch", tier: 2, ownerId: "home", durationWeeks: 130 }),
+    ];
+    let boomWithCrunch = 0;
+    for (let s = 1; s <= 600; s++) {
+      const a = rollDomesticEvent(mulberry32(s), "home", arch, 1, 100, 1.0, crunchActive);
+      if (a?.templateId === "creditBoom") boomWithCrunch++;
+    }
+    expect(boomWithCrunch).toBe(0);
+  });
+
+  it("is per-owner — one nation's boom doesn't gate another nation's crunch", () => {
+    // home owns a boom; rolling for peer-1 must be unaffected (it can still roll a crunch).
+    const homeBoom = [
+      mkEvent({ templateId: "creditBoom", tier: 2, ownerId: "home", durationWeeks: 130 }),
+    ];
+    let peerCrunch = 0;
+    for (let s = 1; s <= 600; s++) {
+      const a = rollDomesticEvent(mulberry32(s), "peer-1", arch, 1, 100, 1.0, homeBoom);
+      if (a?.templateId === "creditCrunch") peerCrunch++;
+    }
+    expect(peerCrunch).toBeGreaterThan(0);
+  });
+
+  it("suppresses a CHAINED creditCrunch when a different creditBoom is still active for the owner", () => {
+    const parent = mkEvent({ templateId: "creditBoom", tier: 3, ownerId: "home", durationWeeks: 130 });
+    const otherBoom = [
+      mkEvent({ templateId: "creditBoom", tier: 2, ownerId: "home", durationWeeks: 50 }),
+    ];
+    // Forced chains (scale 100). With no other boom the crunch chains; with one active it's gated.
+    expect(
+      rollChainSuccessors(mulberry32(1), parent, 200, 2, 100, []).map((k) => k.templateId),
+    ).toContain("creditCrunch");
+    expect(rollChainSuccessors(mulberry32(1), parent, 200, 2, 100, otherBoom)).toHaveLength(0);
+  });
+});
