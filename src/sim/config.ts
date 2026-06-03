@@ -216,12 +216,23 @@ export interface SimConfig {
   tradePeerGapElasticity: number;
   /** Penalty on home output gap from home FX-index appreciation (export drag). */
   tradeFxElasticity: number;
-  /** Per-unit FX intervention effect on home FX index, fractionally. */
+  /** Per-unit FX intervention effect, fractionally. Used by the PEERS' managed-float
+   * CB intervention (closed-loop: leans against their own deviation from anchor,
+   * deadbanded + capped, so it self-limits to a small tracking error). Home's
+   * OPEN-LOOP routing uses fxRoutingElasticity instead (see below). */
   fxInterventionElasticity: number;
-  /** Long-run PPP mean-reversion of each peer's FX rate toward its fair-value
-   * anchor, per quarter. The carry/UIP drift pushes the rate away from PPP; this
-   * pulls it back, so a persistent real-rate gap parks the rate at a bounded
-   * deviation instead of an unbounded slide. ~0.08/q ⇒ a ~2y half-life toward PPP. */
+  /** Per-unit effect of HOME's intervention routing onto the peer cross-rates. Kept
+   * SEPARATE from (and smaller than) fxInterventionElasticity because home's
+   * intervention is open-loop (a fixed player flow that doesn't self-limit), so it
+   * parks the rate at a deviation set by gain ÷ PPP-reversion — at the peer gain it
+   * would be ~1.6× stronger once the spring was slowed. This holds the player lever's
+   * magnitude steady independent of the PPP-reversion tuning. */
+  fxRoutingElasticity: number;
+  /** Long-run PPP mean-reversion of each peer's FX rate toward its fair-value anchor,
+   * per quarter. The carry/UIP drift pushes the rate away from PPP; this pulls it
+   * back, so a persistent real-rate gap parks the rate at a bounded deviation instead
+   * of an unbounded slide. ~0.05/q ⇒ a ~3.4y half-life — in the empirical 3–5y range
+   * (the "PPP puzzle": real-exchange-rate misalignments are stubbornly persistent). */
   fxPppReversion: number;
   /** Common global commodity-price shock σ (per quarter). This is the FAST,
    * transitory component of the commodity price gap (event spikes + short-lived
@@ -662,7 +673,11 @@ export const DEFAULT_CONFIG: SimConfig = {
   tradePeerGapElasticity: 0.15,
   tradeFxElasticity: 0.05,
   fxInterventionElasticity: 0.002,
-  fxPppReversion: 0.08,
+  // ~0.6× the peer gain so home's open-loop intervention holds roughly its prior
+  // magnitude after the PPP spring was slowed (0.08→0.05). The dial for "is player
+  // FX intervention too punchy."
+  fxRoutingElasticity: 0.0012,
+  fxPppReversion: 0.05,
   commodityShockSigma: 0.008,
   commodityShockPersistence: 0.85,
   // Slow supercycle: ρ=0.97/q (~6y half-life), σ=0.018/q ⇒ stationary std ≈ 7.4%,

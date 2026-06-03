@@ -1178,9 +1178,13 @@ export function step(
       : requestedWeekly;
   const fxReserves = Math.max(0, prev.fxReserves + effectiveWeekly);
   // effectiveWeekly already carries the × DT weekly scaling.
+  // Home's intervention routing uses the dedicated OPEN-LOOP gain (fxRoutingElasticity),
+  // kept separate from the peers' closed-loop managed-float gain so the player lever's
+  // magnitude is independent of the PPP-reversion tuning. Reserves accounting above
+  // (effectiveWeekly) is unaffected — only the FX push is scaled.
   const fxInterventionEffect =
     effectiveWeekly *
-    config.fxInterventionElasticity *
+    config.fxRoutingElasticity *
     mods.fxInterventionMultiplier;
   // Stance-change event, fired once on the quarter boundary (mirrors QE/QT).
   if (firstTickOfQuarter && decisions.fxIntervention !== prev.fxFlowQuarterly) {
@@ -1224,7 +1228,7 @@ export function step(
   // (the deviation never decays) — a slow anchor crawl would soften that ratchet.
   // NOTE the home routing is OPEN-LOOP (a fixed player flow), so sustained
   // intervention moves rates much more than the peers' self-limiting managed floats;
-  // fxInterventionElasticity is the dial if that feel needs softening.
+  // fxRoutingElasticity is the dedicated dial if that feel needs softening.
   const routedPeers =
     fxInterventionEffect === 0
       ? peers
