@@ -135,7 +135,7 @@ export function ActiveEventsBar() {
             .filter((n): n is string => !!n);
           return (
             <div
-              key={`${ev.templateId}-${ev.startWeek}`}
+              key={`${ev.ownerId}-${ev.templateId}-${ev.scope}-${ev.tier}-${ev.startWeek}`}
               style={{
                 ...ITEM,
                 ...(isLast ? { borderBottom: "none" } : null),
