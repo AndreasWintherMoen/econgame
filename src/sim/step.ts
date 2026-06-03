@@ -1229,18 +1229,26 @@ export function step(
   // NOTE the home routing is OPEN-LOOP (a fixed player flow), so sustained
   // intervention moves rates much more than the peers' self-limiting managed floats;
   // fxRoutingElasticity is the dedicated dial if that feel needs softening.
+  // Home's FX is moved by BOTH the player's intervention routing AND home event FX
+  // shocks (e.g. a currency crisis's homeFxIndexMultiplier). Both route onto the
+  // peers' STORED fxVsHome so they PERSIST and recover via PPP — a currency crisis is
+  // a real, lasting depreciation, not a one-tick index blip (the bug this fixes: the
+  // event multiplier used to hit the recomputed index for the single firing tick and
+  // vanish). exp(interventionEffect) weakens/strengthens home per the player's flow;
+  // dividing by the home event FX multiplier (<1 = a crisis depreciation) raises every
+  // peer's fxVsHome (peers stronger vs a weakened home). The event multiplier is a
+  // one-shot trigger (=1 except the firing tick), so this is a single push to the
+  // persistent rate that PPP then unwinds over the following years.
+  const homeFxPush = Math.exp(fxInterventionEffect) / evHome.homeFxIndexMultiplier;
   const routedPeers =
-    fxInterventionEffect === 0
+    homeFxPush === 1
       ? peers
       : peers.map((p) => {
-          const routedFx = Math.max(
-            0.2,
-            Math.min(5.0, p.fxVsHome * Math.exp(fxInterventionEffect)),
-          );
           // Route only the bilateral rate; the peer's stored fxIndex is its own
           // trade-weighted effective index from the frozen PREV frame (set in
-          // stepPeerNation), a one-tick-lagged quantity that this-tick routing
-          // doesn't retroactively change — it flows into next tick's frame instead.
+          // stepPeerNation), a one-tick-lagged quantity this-tick routing doesn't
+          // retroactively change — it flows into next tick's frame instead.
+          const routedFx = Math.max(0.2, Math.min(5.0, p.fxVsHome * homeFxPush));
           return { ...p, fxVsHome: routedFx };
         });
   // Home's trade contribution now uses the SAME symmetric engine as the peers
@@ -1248,9 +1256,10 @@ export function step(
   // (self.fxVsHome = 1.0), and its partners are THIS tick's routed peers — home
   // steps last, so reading their resolved state is not circular (exactly the peers
   // computeHomeTrade read before). effIndex >1 = home stronger ⇒ drags net exports,
-  // the same orientation home always had.
+  // the same orientation home always had. The home event FX shock is already folded
+  // into the routed cross-rates above, so it is NOT multiplied onto the index again.
   const trade = computeNationTrade(prev, routedPeers, config);
-  const fxIndex = trade.effIndex * evHome.homeFxIndexMultiplier;
+  const fxIndex = trade.effIndex;
 
   // Step home's economy through the shared country engine with the resolved
   // world context. It draws its sector + market RNG from home's stream — the same
