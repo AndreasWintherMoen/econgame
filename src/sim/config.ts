@@ -776,12 +776,14 @@ export const DEFAULT_CONFIG: SimConfig = {
   // commodity prices. Verified not to fatten home's deflation tail; the events
   // overhaul can tune it up alongside the downside commodity events.
   commodityWorldDemandGain: 0.5,
-  // Calibrated in Phase 5 (30 seeds × 120y sweep) to centre the long-run commodity price
-  // near its supercycle trend, slightly above: gold>grey ~53.5% (vs ~76% un-offset),
-  // leaving a small positive residual (~+1.3% mean) so the realistic supply-spike
-  // asymmetry survives and net-importer nations keep a mild import-cost tailwind. RE-MEASURE if event
-  // content changes (rates/severities/durations) — it's an emergent constant.
-  commodityEventMeanOffset: 0.00018,
+  // Centres the long-run commodity price near its supercycle trend, slightly above: gold>grey
+  // ~53% (vs ~72% un-offset), leaving a small positive residual so the realistic supply-spike
+  // asymmetry survives and net-importer nations keep a mild import-cost tailwind. RE-MEASURE if
+  // event content changes (rates/severities/durations) — it's an emergent constant (event load ×
+  // magnitudes × durations). Re-calibrated in Phase 8 (40 seeds × 150y sweep) 0.00018 → 0.00015
+  // after the envelope-coverage ramps SPREAD each commodity event's injection over its build/
+  // unwind (lower peak forcing → less mean drift → the old offset over-corrected to ~49%).
+  commodityEventMeanOffset: 0.00015,
   peerInitGapSigma: 0.005,
   peerInitInflationSigma: 0.005,
   peerInitFxSigma: 0.05,
