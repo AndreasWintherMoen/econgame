@@ -444,6 +444,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 2,
         weight: 35,
         durationQuarters: 6,
+        rampInQuarters: 1, // credit freeze builds over a quarter…
+        rampOutQuarters: 2, // …then VC/IPO funding reopens gradually (no instant snap-back)
         flavorText:
           "Tech valuations correct; IPO pipeline shuts and venture capital retreats.",
         peerCanHost: true,
@@ -470,6 +472,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 3,
         weight: 15,
         durationQuarters: 10,
+        rampInQuarters: 1,
+        rampOutQuarters: 3, // a mortgage-credit collapse deleverages slowly over years
         flavorText:
           "Housing bubble bursts; mortgage delinquencies surge and homebuilders halt construction.",
         peerCanHost: true,
@@ -524,6 +528,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 2,
         weight: 30,
         durationQuarters: 6,
+        rampInQuarters: 1, // mobilization builds…
+        rampOutQuarters: 2, // …then de-escalation unwinds the supply/defense disruption
         flavorText:
           "Regional war breaks out between two foreign powers; mobilization underway.",
         trigger: {
@@ -553,6 +559,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 3,
         weight: 10,
         durationQuarters: 12,
+        rampInQuarters: 2, // a major war escalates over several quarters…
+        rampOutQuarters: 3, // …and grinds down slowly as the front settles
         flavorText:
           "Major-power war erupts overseas; refugee flows, sanctions, and broad disruption to global trade.",
         trigger: {
@@ -604,6 +612,7 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 2,
         weight: 30,
         durationQuarters: 4,
+        rampOutQuarters: 2, // the coup is sudden (instant on); uncertainty fades as the new government settles
         flavorText:
           "Successful coup overseas; new government's intentions unclear to markets.",
         trigger: {
@@ -623,6 +632,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 3,
         weight: 10,
         durationQuarters: 8,
+        rampInQuarters: 1,
+        rampOutQuarters: 3, // protracted turmoil subsides slowly
         flavorText:
           "Foreign government collapses amid mass protests; international relations in turmoil.",
         trigger: {
@@ -801,6 +812,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 2,
         weight: 30,
         durationQuarters: 6,
+        rampInQuarters: 1,
+        rampOutQuarters: 2, // the bank lending freeze heals slowly as confidence returns
         flavorText:
           "Sovereign downgraded to junk; a default looks imminent and capital flees.",
         trigger: {
@@ -822,6 +835,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 3,
         weight: 15,
         durationQuarters: 10,
+        rampInQuarters: 1,
+        rampOutQuarters: 3, // a default's aftermath grinds on; the recovery tail is long
         flavorText:
           "Sovereign default: the government misses payments, the currency collapses, and confidence evaporates.",
         trigger: {
@@ -862,6 +877,7 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 2,
         weight: 25,
         durationQuarters: 3,
+        rampOutQuarters: 2, // damage is instant; output recovers as infrastructure is rebuilt
         flavorText:
           "Major hurricane strikes industrial coastline; energy and shipping infrastructure damaged.",
         trigger: {
@@ -880,6 +896,7 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 3,
         weight: 10,
         durationQuarters: 5,
+        rampOutQuarters: 3, // catastrophic damage is instant; multi-region rebuild is slow
         flavorText:
           "Catastrophic earthquake levels a major city; multi-region damage and humanitarian crisis.",
         trigger: {
@@ -930,6 +947,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 2,
         weight: 35,
         durationQuarters: 6,
+        rampInQuarters: 1, // tariffs phase in…
+        rampOutQuarters: 2, // …supply chains reroute and the drag eases as deals are struck
         flavorText:
           "Broad tariffs imposed across major economies; supply chains scramble to reroute.",
         trigger: {
@@ -953,6 +972,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 3,
         weight: 15,
         durationQuarters: 10,
+        rampInQuarters: 2, // tit-for-tat escalation builds…
+        rampOutQuarters: 3, // …and fragmentation unwinds slowly as commerce reroutes
         flavorText:
           "Global trade war escalates; tit-for-tat tariffs fragment world commerce.",
         globalScope: true,
@@ -1078,6 +1099,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 2,
         weight: 35,
         durationQuarters: 6,
+        rampInQuarters: 1,
+        rampOutQuarters: 2, // capital flight ebbs and the real-economy hit heals gradually
         flavorText:
           "Capital flight accelerates; the currency tumbles and inflation expectations jump.",
         trigger: {
@@ -1098,6 +1121,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 3,
         weight: 15,
         durationQuarters: 10,
+        rampInQuarters: 1,
+        rampOutQuarters: 3, // regime-confidence rebuilds slowly after a collapse
         flavorText:
           "Full-blown currency crisis: the exchange rate collapses and confidence in the regime evaporates.",
         trigger: {
@@ -1145,6 +1170,7 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 2,
         weight: 30,
         durationQuarters: 4,
+        rampOutQuarters: 2, // the harvest shortfall is realized at once; prices ease as the next season recovers
         flavorText:
           "Widespread crop failures drive a sharp spike in global food prices.",
         perQuarter: {
@@ -1160,6 +1186,7 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 3,
         weight: 15,
         durationQuarters: 6,
+        rampOutQuarters: 3, // a multi-region collapse grinds back to normal over several seasons
         flavorText:
           "Multi-region harvest collapse; food inflation surges and shortages spread.",
         globalScope: true,
@@ -1207,6 +1234,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 2,
         weight: 35,
         durationQuarters: 6,
+        rampInQuarters: 2, // a fiscal package phases in and unwinds (mirror of fiscalStimulus)
+        rampOutQuarters: 2,
         flavorText:
           "Austerity package passes: broad spending cuts and tax increases.",
         trigger: {
@@ -1225,6 +1254,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 3,
         weight: 15,
         durationQuarters: 8,
+        rampInQuarters: 2,
+        rampOutQuarters: 2,
         flavorText:
           "Severe fiscal consolidation amid debt fears; deep cuts bite across public services.",
         trigger: {
@@ -1272,6 +1303,7 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 2,
         weight: 30,
         durationQuarters: 2,
+        rampOutQuarters: 1, // attack hits at once; systems are restored over the following months
         flavorText:
           "Major cyberattack cripples financial infrastructure; transactions stall nationwide.",
         trigger: {
@@ -1291,6 +1323,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 3,
         weight: 15,
         durationQuarters: 4,
+        rampInQuarters: 1,
+        rampOutQuarters: 2, // a coordinated campaign escalates, then recovery takes weeks
         flavorText:
           "Coordinated attack on critical infrastructure; power and banking systems down for weeks.",
         trigger: {

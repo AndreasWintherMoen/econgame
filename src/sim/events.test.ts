@@ -99,20 +99,35 @@ describe("events — home effect aggregation", () => {
     expect(sum).toBeCloseTo(quarterly, 6);
   });
 
-  it("a per-sector credit shock summed over its active quarter equals the quarterly spec (DT round-trip)", () => {
+  it("a per-sector shock summed over its active quarter equals the quarterly spec (DT round-trip)", () => {
     // Un-ramped tier only — the ×DT round-trip is an instant-on invariant (see above).
+    // Tests whichever channel (demand/supply/credit) the first un-ramped sector-shock tier
+    // carries; the ×DT scaling is identical across the three, so this stays robust to which
+    // templates happen to be enveloped (the credit-bearing financial tiers now all have ramps).
+    type Chan = "demand" | "supply" | "credit";
+    const channelOf = (
+      s: { demand?: number; supply?: number; credit?: number } | undefined,
+    ): Chan | undefined =>
+      s?.credit !== undefined
+        ? "credit"
+        : s?.demand !== undefined
+          ? "demand"
+          : s?.supply !== undefined
+            ? "supply"
+            : undefined;
     const found = findTier((ts) =>
       ts.perQuarter?.sectorShocks && !ts.rampInQuarters && !ts.rampOutQuarters
         ? Object.values(ts.perQuarter.sectorShocks).some(
-            (s) => s?.credit !== undefined,
+            (s) => channelOf(s) !== undefined,
           )
         : false,
     );
     const hit = Object.entries(found.spec.perQuarter!.sectorShocks!).find(
-      ([, s]) => s?.credit !== undefined,
+      ([, s]) => channelOf(s) !== undefined,
     )!;
     const sectorId = hit[0] as SectorId;
-    const quarterly = hit[1]!.credit!;
+    const channel = channelOf(hit[1])!;
+    const quarterly = hit[1]![channel]!;
     const ev = mkEvent({
       templateId: found.templateId,
       tier: found.tier,
@@ -122,7 +137,7 @@ describe("events — home effect aggregation", () => {
     let sum = 0;
     for (let w = 0; w < WEEKS_PER_QUARTER; w++) {
       const eff = aggregateHomeEffects(cullExpired([ev], w), null);
-      sum += eff.sectorShocks.get(sectorId)?.credit ?? 0;
+      sum += eff.sectorShocks.get(sectorId)?.[channel] ?? 0;
     }
     expect(sum).toBeCloseTo(quarterly, 6);
   });
