@@ -8,8 +8,10 @@ import {
   type EventTier,
   type EventTierSpec,
   DOMESTIC_TEMPLATES,
+  aggregateCountryEffects,
   aggregateHomeEffects,
   cullExpired,
+  flowEnvelope,
   isActive,
   rollDomesticEvent,
 } from "./events";
@@ -69,7 +71,15 @@ describe("events — culling / active window", () => {
 
 describe("events — home effect aggregation", () => {
   it("a per-quarter flow summed over its active quarter equals the quarterly spec (DT round-trip)", () => {
-    const found = findTier((ts) => ts.perQuarter?.demandShock !== undefined);
+    // The ×DT round-trip holds for INSTANT-ON flow only; a tier with a phase-in/out
+    // envelope (Phase 4) deliberately delivers less than the full rectangle, so pick an
+    // un-ramped flow tier to test the scaling invariant cleanly.
+    const found = findTier(
+      (ts) =>
+        ts.perQuarter?.demandShock !== undefined &&
+        !ts.rampInQuarters &&
+        !ts.rampOutQuarters,
+    );
     const quarterly = found.spec.perQuarter!.demandShock!;
     const ev = mkEvent({
       templateId: found.templateId,
@@ -86,8 +96,9 @@ describe("events — home effect aggregation", () => {
   });
 
   it("a per-sector credit shock summed over its active quarter equals the quarterly spec (DT round-trip)", () => {
+    // Un-ramped tier only — the ×DT round-trip is an instant-on invariant (see above).
     const found = findTier((ts) =>
-      ts.perQuarter?.sectorShocks
+      ts.perQuarter?.sectorShocks && !ts.rampInQuarters && !ts.rampOutQuarters
         ? Object.values(ts.perQuarter.sectorShocks).some(
             (s) => s?.credit !== undefined,
           )
@@ -284,5 +295,95 @@ describe("events — archetype affinity (mix not count) + vulnerability gate", (
     const fragile = templateShare("advancedServices", DEFAULT_CONFIG.crisisVulnCap, isCrisis);
     expect(fragile).toBeGreaterThan(healthy * 3); // fragility raises crisis odds sharply
     expect(healthy).toBeGreaterThan(0); // tail risk is never zero, even when pristine
+  });
+});
+
+describe("events — flow envelopes (Phase 4)", () => {
+  // A synthetic tier + event for shape testing, independent of the catalog's ramps.
+  const mkTier = (over: Partial<EventTierSpec>): EventTierSpec => ({
+    tier: 1,
+    weight: 1,
+    durationQuarters: 10,
+    flavorText: "",
+    ...over,
+  });
+
+  it("fast path: an un-ramped tier returns exactly 1.0 at every week (byte-identical)", () => {
+    const tier = mkTier({});
+    const ev = mkEvent({
+      templateId: "creditBoom",
+      tier: 1,
+      durationWeeks: 10 * WEEKS_PER_QUARTER,
+    });
+    for (const w of [0, 1, 50, 100, 129]) {
+      // Strict === 1 (not approx): the multiply-by-1.0 is what guarantees byte-identity.
+      expect(flowEnvelope(ev, tier, w)).toBe(1);
+    }
+  });
+
+  it("trapezoid: ramps 0→1 in, plateaus at 1, ramps 1→0 out — monotone, bounded [0,1]", () => {
+    const D = 10 * WEEKS_PER_QUARTER; // 130 weeks
+    const rampIn = 2 * WEEKS_PER_QUARTER; // 26w
+    const rampOut = 3 * WEEKS_PER_QUARTER; // 39w
+    const tier = mkTier({ rampInQuarters: 2, rampOutQuarters: 3 });
+    const ev = mkEvent({ templateId: "creditBoom", tier: 1, durationWeeks: D });
+    const e = (w: number) => flowEnvelope(ev, tier, w);
+
+    // Bounded, and the very first/last active weeks are partial (midpoint eval → >0).
+    for (let w = 0; w < D; w++) {
+      const v = e(w);
+      expect(v).toBeGreaterThan(0);
+      expect(v).toBeLessThanOrEqual(1);
+    }
+    // Ramp-in strictly increasing up to the plateau.
+    expect(e(0)).toBeLessThan(e(5));
+    expect(e(5)).toBeLessThan(e(20));
+    // Plateau in the middle is exactly 1.
+    for (const w of [rampIn + 5, D / 2, D - rampOut - 5]) expect(e(w)).toBe(1);
+    // Ramp-out strictly decreasing toward expiry.
+    expect(e(D - 20)).toBeLessThan(1);
+    expect(e(D - 20)).toBeGreaterThan(e(D - 5));
+    // Roughly symmetric trapezoid area: D − (rampIn+rampOut)/2.
+    let area = 0;
+    for (let w = 0; w < D; w++) area += e(w);
+    expect(area).toBeCloseTo(D - (rampIn + rampOut) / 2, 0);
+  });
+
+  it("shrink-to-fit: ramps exceeding the (short-sampled) duration degenerate to a triangle, never <0 or >1", () => {
+    // rampIn+rampOut = 5q = 65w but durationWeeks only 26w → must shrink to fit.
+    const D = 2 * WEEKS_PER_QUARTER; // 26w
+    const tier = mkTier({ durationQuarters: 2, rampInQuarters: 3, rampOutQuarters: 2 });
+    const ev = mkEvent({ templateId: "oilShock", tier: 1, durationWeeks: D });
+    let peak = 0;
+    for (let w = 0; w < D; w++) {
+      const v = flowEnvelope(ev, tier, w);
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThanOrEqual(1);
+      peak = Math.max(peak, v);
+    }
+    expect(peak).toBeLessThanOrEqual(1);
+    expect(peak).toBeGreaterThan(0.5); // a real triangle still peaks meaningfully
+  });
+
+  it("behavioral: a ramped event's per-week flow SLOPES in/out (not a rectangular step)", () => {
+    // creditBoom tier 2 carries a phase-in/out (rampIn 2q, rampOut 3q over a 10q life).
+    // Its demandShock should be weaker early (ramping up) and late (ramping down) than at
+    // the plateau — observable straight through the aggregator.
+    const D = 10 * WEEKS_PER_QUARTER;
+    const ev = mkEvent({
+      templateId: "creditBoom",
+      tier: 2,
+      startWeek: 0,
+      durationWeeks: D,
+      severity: 1,
+    });
+    const flowAt = (w: number) =>
+      aggregateCountryEffects([ev], "home", w).demandShock;
+    const early = flowAt(3); // inside ramp-in
+    const mid = flowAt(D / 2); // plateau
+    const late = flowAt(D - 5); // inside ramp-out
+    expect(mid).toBeGreaterThan(0); // creditBoom adds demand
+    expect(early).toBeLessThan(mid); // slopes up, not an instant step
+    expect(late).toBeLessThan(mid); // slopes back down before expiry
   });
 });

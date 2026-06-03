@@ -105,6 +105,18 @@ export interface EventTierSpec {
   weight: number;
   /** 0 = one-shot (only trigger fires). */
   durationQuarters: number;
+  /** Phase-in ramp (quarters): the FLOW effects (perQuarter / peerPerQuarter) build
+   * linearly from 0 → full over the first `rampInQuarters` of the event's life, instead
+   * of switching on at full strength. Models build-up — a credit boom that accelerates,
+   * a productivity gain that diffuses. Triggers (one-shot stock nudges) are NOT enveloped;
+   * they still fire instantly. Default 0 = instant-on (byte-identical to pre-envelope). */
+  rampInQuarters?: number;
+  /** Phase-out ramp (quarters): the FLOW effects taper linearly from full → 0 over the
+   * last `rampOutQuarters` of the event's life (unwind/recovery — a crunch that heals, an
+   * oil spike that grinds down). Default 0 = instant-off. If rampIn+rampOut exceeds the
+   * (severity-sampled) duration, both shrink proportionally so the trapezoid stays inside
+   * the event's life (degenerating to a triangle). */
+  rampOutQuarters?: number;
   flavorText: string;
   trigger?: EventTriggerEffects;
   perQuarter?: EventPerQuarterEffects;
@@ -192,6 +204,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 2,
         weight: 30,
         durationQuarters: 4,
+        rampInQuarters: 1, // the crunch deepens over a quarter, then heals (trigger is instant)
+        rampOutQuarters: 1,
         flavorText:
           "Major commercial bank collapses overnight; counterparties scramble.",
         peerCanHost: true,
@@ -220,6 +234,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 3,
         weight: 10,
         durationQuarters: 10,
+        rampInQuarters: 2,
+        rampOutQuarters: 3, // a systemic crunch heals slowly as balance sheets rebuild
         flavorText:
           "Systemic banking crisis: multiple lenders fail amid revelations of widespread fraud and interconnected exposures.",
         peerCanHost: true,
@@ -257,6 +273,7 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 1,
         weight: 55,
         durationQuarters: 2,
+        rampOutQuarters: 1, // spikes on instantly, grinds down (no ramp-in)
         flavorText:
           "Refinery maintenance disruptions push regional fuel prices higher.",
         perQuarter: {
@@ -268,6 +285,7 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 2,
         weight: 30,
         durationQuarters: 5,
+        rampOutQuarters: 2, // futures jump on the news, then mean-revert
         flavorText:
           "OPEC announces a deeper-than-expected production cut; oil futures jump.",
         trigger: {
@@ -283,6 +301,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 3,
         weight: 15,
         durationQuarters: 10,
+        rampInQuarters: 1, // brief escalation, then a long grind back as supply reroutes
+        rampOutQuarters: 3,
         flavorText:
           "Major export terminals attacked in oil-producing region; global supplies disrupted.",
         trigger: {
@@ -309,6 +329,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 2,
         weight: 65,
         durationQuarters: 6,
+        rampInQuarters: 1, // shorter build keeps a fuller plateau on a 6q event
+        rampOutQuarters: 2,
         flavorText:
           "Regional pandemic outbreak forces partial lockdowns across multiple cities.",
         globalScope: true,
@@ -336,6 +358,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 3,
         weight: 35,
         durationQuarters: 12,
+        rampInQuarters: 2,
+        rampOutQuarters: 4, // waves build fast, but the recovery tail is long
         flavorText:
           "Global pandemic declared; broad lockdowns and supply-chain disruptions across all sectors.",
         globalScope: true,
@@ -601,6 +625,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 1,
         weight: 50,
         durationQuarters: 4,
+        rampInQuarters: 1,
+        rampOutQuarters: 1,
         flavorText:
           "Government announces modest infrastructure spending package.",
         perQuarter: {
@@ -616,6 +642,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 2,
         weight: 35,
         durationQuarters: 6,
+        rampInQuarters: 2,
+        rampOutQuarters: 1,
         flavorText:
           "Significant stimulus bill passes; major spending across infrastructure and transfers.",
         trigger: {
@@ -635,6 +663,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 3,
         weight: 15,
         durationQuarters: 8,
+        rampInQuarters: 2,
+        rampOutQuarters: 2,
         flavorText:
           "Massive emergency spending package authorised in response to crisis fears.",
         trigger: {
@@ -664,6 +694,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 1,
         weight: 55,
         durationQuarters: 6,
+        rampInQuarters: 2,
+        rampOutQuarters: 1,
         flavorText:
           "Mild technology improvements roll into mainstream production.",
         perQuarter: {
@@ -675,6 +707,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 2,
         weight: 35,
         durationQuarters: 10,
+        rampInQuarters: 3,
+        rampOutQuarters: 2,
         flavorText:
           "Productivity surge as new technologies deploy across sectors; output grows ahead of inflation.",
         trigger: {
@@ -690,6 +724,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 3,
         weight: 10,
         durationQuarters: 16,
+        rampInQuarters: 4,
+        rampOutQuarters: 3,
         flavorText:
           "Generational productivity revolution: outputs rise sharply across sectors with little inflation pickup.",
         trigger: {
@@ -928,6 +964,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 1,
         weight: 50,
         durationQuarters: 6,
+        rampInQuarters: 1,
+        rampOutQuarters: 2,
         flavorText:
           "Easy financing conditions spark a pickup in mortgage lending and homebuying.",
         perQuarter: {
@@ -941,6 +979,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 2,
         weight: 35,
         durationQuarters: 10,
+        rampInQuarters: 2,
+        rampOutQuarters: 3,
         flavorText:
           "Housing market runs hot; bidding wars spread and a construction boom takes hold.",
         trigger: {
@@ -959,6 +999,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         tier: 3,
         weight: 15,
         durationQuarters: 12,
+        rampInQuarters: 2,
+        rampOutQuarters: 3,
         flavorText:
           "Speculative credit frenzy: leverage surges across housing and finance as lending standards slip.",
         trigger: {
@@ -1573,6 +1615,51 @@ function scaleMul(spec: number, severity: number): number {
   return 1 + (spec - 1) * severity;
 }
 
+/** Trapezoidal flow envelope e(t) ∈ [0, 1] for an active event at `currentWeek` — the
+ * time-shape that ramps an event's FLOW intensity in and out (Phase 4). It is a property
+ * of the event itself (depends only on ev + its tier), so it is identical for every
+ * observer: the owner's rich flow and a target's thin spillover both multiply by the same
+ * e, keeping an enveloped pandemic in lockstep across all nations.
+ *
+ * Shape: linear 0 → 1 over the first `rampInQuarters`, a flat plateau at 1, then linear
+ * 1 → 0 over the last `rampOutQuarters` of the (severity-sampled) duration. Evaluated at
+ * each week's MIDPOINT (t + 0.5) so the first/last weeks deliver ~half intensity rather
+ * than exactly 0 — the (un-shrunk) trapezoid's area is duration − (rampIn+rampOut)/2, i.e.
+ * an enveloped event delivers slightly LESS total flow than the old rectangle (the
+ * build-and-unwind is gentler at the edges; peak intensity is unchanged). Once the
+ * shrink-to-fit branch fires (ramps wider than a short-sampled duration), the shape is a
+ * triangle with no plateau and area ≈ D/2 (symmetric), not the trapezoid formula. Triggers
+ * are never enveloped.
+ *
+ * FAST PATH: with no ramps (the default for every un-curated tier) this returns exactly
+ * 1.0, so `× e` and `sev × e` are bit-identical to the pre-envelope arithmetic — the whole
+ * sim stays byte-identical until a tier opts in. */
+export function flowEnvelope(
+  ev: ActiveEvent,
+  tier: EventTierSpec,
+  currentWeek: number,
+): number {
+  const inQ = tier.rampInQuarters ?? 0;
+  const outQ = tier.rampOutQuarters ?? 0;
+  if (inQ <= 0 && outQ <= 0) return 1; // fast path → byte-identical
+  const D = ev.durationWeeks;
+  if (D <= 0) return 1; // one-shots carry no flow anyway
+  let rampIn = inQ * WEEKS_PER_QUARTER;
+  let rampOut = outQ * WEEKS_PER_QUARTER;
+  // A short severity-sampled duration can leave no room for both ramps: shrink them
+  // proportionally so the trapezoid degenerates to a triangle that still fits in [0, D].
+  if (rampIn + rampOut > D) {
+    const k = D / (rampIn + rampOut);
+    rampIn *= k;
+    rampOut *= k;
+  }
+  const tau = currentWeek - ev.startWeek + 0.5; // week midpoint since start
+  let e = 1;
+  if (rampIn > 0 && tau < rampIn) e = tau / rampIn;
+  if (rampOut > 0 && tau > D - rampOut) e = Math.min(e, (D - tau) / rampOut);
+  return e < 0 ? 0 : e > 1 ? 1 : e;
+}
+
 /** Combine this tick's event effects for ONE nation. The nation gets RICH effects
  * (sector/credit shocks, equity/credibility/FX/term-premium nudges) from events it
  * HOSTS, and THIN spillover (an aggregate demand/supply hit + equity/FX nudge)
@@ -1631,7 +1718,8 @@ export function aggregateCountryEffects(
     const tier = tierSpecOf(ev);
     if (!tier?.perQuarter) continue;
     const p = tier.perQuarter;
-    const sev = ev.severity;
+    // Severity × the trapezoidal time-envelope (1.0 for un-ramped tiers → byte-identical).
+    const sev = ev.severity * flowEnvelope(ev, tier, currentWeek);
     if (p.demandShock !== undefined) acc.demandShock += p.demandShock * DT * sev;
     if (p.supplyShock !== undefined) acc.supplyShock += p.supplyShock * DT * sev;
     if (p.commodityShock !== undefined)
@@ -1673,13 +1761,17 @@ export function aggregateCountryEffects(
       if (t.outputGapShock !== undefined) acc.demandShock += t.outputGapShock * sev;
       if (t.inflationShock !== undefined) acc.supplyShock += t.inflationShock * sev;
     }
-    // Per-quarter peer flow (guard duration > 0, mirroring the host side).
+    // Per-quarter peer flow (guard duration > 0, mirroring the host side). The flow rides
+    // the SAME time-envelope as the owner's flow (a property of the event, not the
+    // observer), so an enveloped pandemic ramps in lockstep across owner and targets; the
+    // one-shot peerTrigger above stays instant. (1.0 for un-ramped tiers → byte-identical.)
     if (tier.peerPerQuarter && ev.durationWeeks > 0) {
       const p = tier.peerPerQuarter;
+      const flowSev = sev * flowEnvelope(ev, tier, currentWeek);
       if (p.outputGapShock !== undefined)
-        acc.demandShock += p.outputGapShock * DT * sev;
+        acc.demandShock += p.outputGapShock * DT * flowSev;
       if (p.inflationShock !== undefined)
-        acc.supplyShock += p.inflationShock * DT * sev;
+        acc.supplyShock += p.inflationShock * DT * flowSev;
     }
   }
 
@@ -1697,6 +1789,11 @@ export function aggregateHomeEffects(
   // events assumed to have started earlier — the −1 sentinel when nothing fires keeps
   // any surviving trigger from re-firing. The world loop calls aggregateCountryEffects
   // directly with the already-merged activeEvents.
+  // NOTE: evaluating at the event's own startWeek samples the flow envelope at tau ≈ 0.5,
+  // i.e. the very START of any ramp-in — so a ramped tier's FLOW comes back attenuated
+  // here (correct for "first week of a ramped event", but not full-strength). This shim is
+  // test-only; production reads aggregateCountryEffects with the real currentWeek. A future
+  // caller wanting plateau flow should call aggregateCountryEffects directly.
   const merged =
     newEvent && !activeEvents.includes(newEvent)
       ? [...activeEvents, newEvent]

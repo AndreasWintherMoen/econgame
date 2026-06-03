@@ -408,12 +408,14 @@ describe("Phase 3 monetary tools", () => {
     // Inject a live systemic banking crisis (bankFailure tier 3) into the
     // active set, then step once. Events are otherwise disabled (noShockConfig),
     // so the only difference vs baseline is this one event's per-sector credit
-    // shock — a clean read on the new additive channel.
+    // shock — a clean read on the new additive channel. startWeek is in the past
+    // so the crisis is at FULL plateau intensity (past its Phase-4 phase-in ramp),
+    // not still ramping up on its first tick — we want the full-strength channel.
     const base = createCalmInitialState(noShockConfig);
     const crisis: ActiveEvent = {
       templateId: "bankFailure",
       tier: 3,
-      startWeek: 0,
+      startWeek: -200,
       durationWeeks: 1000,
       flavorText: "",
       targets: [],
