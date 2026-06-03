@@ -1,8 +1,12 @@
 # Events-system overhaul — concrete build plan
 
-**Status:** designed (multi-agent design pass, 2026-06-03), pending sign-off on the open
-decisions below, then build. Supersedes the "directions" in `events-overhaul-plan.md`
-(which stays as the issue write-up) and folds in `event-envelopes-plan.md` (Issue 2).
+**Status: ✅ COMPLETE (Phases 0–8, 2026-06).** All phases shipped + verified + committed to
+master; the as-built model is documented in `docs/ARCHITECTURE.md` (→ "World events"). The two
+predecessor docs it superseded (`events-overhaul-plan.md` directions, `event-envelopes-plan.md`)
+have been **retired/deleted** (folded into ARCHITECTURE.md + this doc; git history preserves them).
+This doc is retained for the design rationale + the **Polish backlog** (below — the boom/bust,
+global-supply, envelope-coverage and colour-grade items are now DONE; what remains is the
+originate-at-any-nation refinement and the Phase 9 content sprint).
 
 This is item 3 of `foreign-nations-rework-plan.md`. It's sequenced after the multilateral-FX
 rework because cross-nation event spillover should ride the trade/FX/commodity coupling that
@@ -125,13 +129,16 @@ layer.** (Judge scores: this synthesis 33/40, full-unified 31, minimal-single-ro
   `creditCrunch` template. Hard caps: `maxChainDepth=2`, no self-chain, prob cap. *Verify:* forced
   worst-case home `bankFailure`-T3 → run chain to depth, anchor still caps the spiral; draw-order
   test; chaining-on spiral sweep.
-- **Phase 7 — Per-nation news UI.** `nationEventLog(history, nationId)` from `activeEvents` by
-  role; each nation's feed shows its own events; home sees only what touches it (the dashboard
-  world-strip still shows all). *Verify:* peer-POV feed surfaces a peer-owned event; Playwright
-  POV smoke.
-- **Phase 8 — Consolidation sweep + final recalibration.** Everything on; ≥1000-seed spiral
-  sweep; re-measure commodity band; tune home-POV feel; re-enable events across the suite; retire
-  the two planning docs; update ARCHITECTURE.md + POLICY.md.
+- **Phase 7 — Per-nation news UI ✅ DONE.** `nationEventLog(history, nationId)` derives each
+  nation's feed from `activeEvents` by `eventRole`; home sees only what touches it; the dashboard
+  world-strip still shows all; removed the home-centric shock push. Playwright POV smoke passed.
+- **Phase 8 — Consolidation + final recalibration ✅ DONE (+ all 4 polish-backlog items folded in).**
+  ≥1000-seed spiral with everything on: worst gap −13.94% (vs −14.43% baseline), deep>10% 25/1000
+  (vs 35) — net SHALLOWER (envelopes spread worst-case drag); anchor holds. Commodity gold>grey
+  re-centred to ~53% (`commodityEventMeanOffset` 0.00018 → 0.00015, since envelopes spread each
+  commodity event's injection). Event rates unchanged (home-POV ~7.5/decade). Suite already
+  exercises events broadly (the deliberately events-OFF tests isolate non-event dynamics — left as
+  is). Old plan docs retired; ARCHITECTURE.md updated.
 - **Phase 9 — Content sprint (PLACEHOLDER — NOT YET DETAILED).** The deliberately-deferred payoff
   of the overhaul: once Phases 0–8 have settled the template format (so events authored now won't
   need reworking), write a **batch of new event content** for *variety and flavour* across all 6
@@ -144,15 +151,88 @@ layer.** (Judge scores: this synthesis 33/40, full-unified 31, minimal-single-ro
 
 ---
 
-## Polish backlog (parked — do in Phase 8/9 cleanup)
+## Polish backlog
 
-- **Boom/bust mutual exclusion (realism wart).** A country can show a `creditBoom` and a
+*All four below were done in the Phase 8 session (2026-06-04) — kept for the rationale. The
+only remaining tail is the originate-at-any-nation refinement (noted in items 2 & the UX item)
+and the Phase 9 content sprint above.*
+
+- ✅ **DONE — Boom/bust mutual exclusion (realism wart).** A country can show a `creditBoom` and a
   `creditCrunch` active *simultaneously* (e.g. a long boom overlapping a separately-rolled or
   earlier-chained crunch) — opposite phenomena coexisting in one economy. It self-damps (the
   credit-growth multipliers partly cancel) so it's harmless, but it reads as incoherent in the
   "Active world events" strip. Fix candidate: gate `rollDomesticEvent` so it won't roll a crunch
   while that owner has an active boom (and vice-versa); the chain (boom→crunch on *expiry*) is the
   intended way to go boom-then-bust and is unaffected. Spotted 2026-06-03 during Phase-7 playtest.
+
+- ✅ **DONE — Global supply shocks only destroy the OWNER's output — backwards for agrarian exporters
+  (realism BUG).** A *global* `cropFailure` (tier-3, `globalScope`) delivers its real harvest
+  destruction — the adverse `sectorShocks.agriculture` + broad `supplyShock` — as **rich
+  (owner-only) effects**, and global events are always owner=`home` today. Every *other* nation
+  gets only the thin `peerPerQuarter.inflationShock` PLUS the world food-price spike routed through
+  its signed `commodityExposure` (step.ts commodity-cycle channel). Consequence: an agrarian
+  **exporter** (positive exposure — `emergingAgrarian`/Zayambe is +0.7 with ~⅓ of GDP in
+  agriculture) experiences a *worldwide harvest collapse* as a **terms-of-trade OUTPUT WINDFALL**
+  (price up × positive exposure, applied at full force as a level effect) with **no offsetting
+  volume loss** — its own harvest never fails. So a global crop failure makes the most-agrarian
+  peer *richer*. (Nuance — not purely wrong: a global food spike genuinely can help a net food
+  exporter via terms of trade, since food demand is price-inelastic so export revenue rises even as
+  volume falls — 2007-08/2010-11. The bug is handing the exporter the price upside with ZERO
+  volume loss; for subsistence-heavy poor agrarian economies the lost output should dominate → net
+  negative.) **Root cause:** the host/target rich-thin split doesn't fit a global supply shock —
+  the same deferred "global = rich/real effects for EVERY nation" gap that `eventRole`'s comment
+  flags (events.ts). **Fix direction:** for `globalScope` tiers, apply the agriculture-output
+  destruction BROADLY — to every nation, scaled by each nation's agriculture output weight
+  (`agriculture.outputWeight`) — not just the owner; then an agrarian exporter feels price gain AND
+  a big volume loss and nets negative as it should. The *domestic* cropFailure tiers are closer to
+  right (the failing nation owns its own output hit), though they still hand the owner a slightly
+  too-generous price offset (a small nation's failure shouldn't move the world price much). Keep
+  `eventRole`/news in lockstep when this lands. **Also a UI clarity nit:** the world-events strip
+  tags a global event with its *target peers* and omits the owner (home), so a global event reads
+  like "the peers' event" when home is actually eating the rich effects — show "+ home / worldwide"
+  for global scope. Spotted 2026-06-04 during the seed-777 Phase-7 playtest.
+
+- ✅ **DONE — Envelope-coverage gap — significant events still fired as rectangular pulses (realism wart).**
+  Phase 4 built the trapezoid ramp machinery (`rampInQuarters`/`rampOutQuarters` on tier specs) but
+  only *curated* ramps onto a subset — creditBoom, productivityBoom, fiscalStimulus, oilShock,
+  pandemic, the bankFailure-crunch. Templates left OUT still apply flow effects as a hard
+  rectangular pulse: instant full-strength on, flat, then gone in one tick when the event expires.
+  **Confirmed example:** `bubblePop` (all tiers — no ramp keys). Its credit dry-up
+  (`sectorShocks.tech/finance/housing.credit`) and demand drag snap straight back the moment the
+  event ends — visible as the green Tech credit-growth line cliff-dropping then *jumping* vertically
+  back up at expiry (seed 777, the tech bubble-pop). Realistically a bust's credit collapse heals
+  *gradually* (VC/IPO markets reopen, deleveraging unwinds over years) — it wants a **ramp-out**
+  especially (+ maybe a 1q ramp-in for the credit freeze; the equity hit is correctly an instant
+  one-shot `trigger`). **Fix:** audit every significant template for missing envelopes and add
+  ramps where the build/unwind matters (bubblePop, likely also non-crunch bankFailure tiers,
+  sovereignCrisis, currencyCrisis, cyberAttack, etc.). Pure CATALOG edit (ramps live on tier specs,
+  not on the saved `ActiveEvent`) → **no schema bump, doesn't invalidate saves**; default 0/0 stays
+  byte-identical, so it composes cleanly with the existing Phase-4 fast-path. Spotted 2026-06-04
+  during the seed-777 Phase-7 playtest.
+
+- ✅ **DONE — [UX FEATURE] Colour-grade the "Active world events" strip by relevance-to-the-viewer.**
+  (The amber "involves you" bucket awaits the originate-at-any-nation refinement to actually fire.)
+  `ActiveEventsBar.tsx` rendered every active event in one amber tone. Grade each row by the
+  event's relationship to the viewing nation, derived from `scope` + `eventRole(ev, viewerId)` — a
+  *relevance* axis, distinct from the News tab's *kind* axis (decision/shock/release/milestone). Four
+  buckets, evaluated in this PRIORITY order:
+  1. **Worldwide** — `scope === "global"` (hits everyone directly, incl. the viewer). → violet.
+  2. **Yours** — `eventRole === "owner"` (and not global): the viewer's own domestic/international
+     event. → accent blue.
+  3. **Drags you in** — `eventRole === "target"`: a foreign-owned event that names the viewer a
+     counterparty (e.g. a trade war). → amber.
+  4. **Purely abroad** — `eventRole === "none"`: another nation's event the viewer isn't party to
+     (still ripples in via the trade/FX/commodity engine, just not as a named party). → muted grey,
+     row dimmed so the relevant ones pop.
+  Treatment: a coloured left-edge bar + tinted event name; dim bucket 4. **Build it POV-relational
+  from the start** (grade on `eventRole(ev, viewerId)`, not hard-coded to home) so it (a) is correct
+  the moment the strip becomes POV-aware and (b) rides cleanly on the "originate at any nation"
+  upgrade. **Caveat that makes this partly cosmetic-until-then:** international/global events are
+  currently always owner=`home`, so today buckets 3 (peer-owned, home-targeted) basically never occur
+  and some conceptually-foreign events (peer war, pandemic) land in bucket 2 ("yours") for home — the
+  grading is *correct given the data*, but the data itself is home-rooted until originate-anywhere
+  ships. (Could optionally also encode tier/severity, e.g. border intensity.) Requested 2026-06-04
+  during the seed-777 playtest.
 
 ---
 

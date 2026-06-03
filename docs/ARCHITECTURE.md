@@ -83,8 +83,12 @@ outside the deterministic core.)
 2. **Forward-guidance bookkeeping** — roll the standing rate path forward (re-anchored to the
    current rate); apply an annual-assessment revision if due; compute the move's **surprise**
    vs. the path-implied baseline (drives the policy-rate stress pulse + a credibility nick).
-3. **Events** — cull expired, maybe roll a new world event, aggregate its home effects
-   (`src/sim/events.ts`).
+3. **Events pre-pass** — cull expired, then in ONE pre-pass *before any economy is stepped*
+   roll **every nation's own domestic event** (each on its id-salted `"evt:"+id` sub-stream) +
+   **one international/global event** (world stream) + any **boom→bust chain successors**
+   (`"chain:"+id` stream), freezing an immutable `activeEvents` set; then aggregate each
+   nation's effects from it (`src/sim/events.ts`). Freezing the event set before stepping is
+   what makes the world order-independent (a nation's effects can't depend on peer-map order).
 4. **Background shocks** — demand and supply (i.i.d. Gaussian noise, no persistence),
    plus term-premium (slope), level, and commodity AR(1) processes. All weekly-scaled.
 5. **Peers** — each peer steps through the shared `stepCountry` engine; every nation's own
@@ -150,14 +154,36 @@ These have real internal dynamics worth trusting and building on:
   short-rate path mean-revert toward the player's published rate path within its horizon
   (curve-follows-path), reverting toward neutral only past it — see the forward-guidance bullet
   under "Known weak spots & intended reworks".
-- **World events** (`src/sim/events.ts`) — 16 templated event types (bank failure, oil
-  shock, pandemic, bubble pop, peer war, peer coup, fiscal stimulus, productivity boom,
-  sovereign crisis, natural disaster, trade dispute, credit boom, currency crisis, crop
-  failure, fiscal austerity, cyberattack), most with 3 severity tiers (pandemic has 2),
-  randomized severity/duration, and home-or-peer hosting. Event *frequency* is fixed by
-  `EVENT_PER_QUARTER_PROB`; `baseWeight` only redistributes which template fires, so adding
-  templates changes the mix, not the rate. Effects are hidden from the player — only flavor
-  text shows; the player infers severity from words and downstream data.
+- **World events** (`src/sim/events.ts`) — a **two-layer, per-nation** system (the
+  *events-system overhaul*, 2026-06). 17 templated types (bank failure, oil shock, pandemic,
+  bubble pop, peer war, peer coup, fiscal stimulus, productivity boom, sovereign crisis,
+  natural disaster, trade dispute, credit boom, currency crisis, crop failure, fiscal
+  austerity, cyberattack, credit crunch), most with 3 severity tiers, randomized
+  severity/duration (±25%). Effects are hidden — only flavor text shows; the player infers
+  severity from words and downstream data.
+  - **Two roll layers, every tick.** Each nation (home + each peer) rolls **its own domestic
+    event** on an id-salted sub-stream — a fully symmetric world, **no privileged "home"**;
+    plus **one** international/global roll on the world stream (global templates like pandemic
+    can be born *only* here). The per-quarter budget is split across nations (the player's
+    nation gets a larger POV slice — a livelier feed, not an economic edge), so adding a nation
+    never inflates total world load. `ActiveEvent` carries `ownerId` / `targets` / `scope`
+    (`domestic`|`international`|`global`); `baseWeight` × **archetype affinity** sets the MIX
+    (a petrostate skews toward oil shocks) while a vulnerability gate sets crisis COUNT, so a
+    fragile nation rolls crises more often — the *same* function for every nation.
+  - **Effect envelopes.** Flow effects ramp in/out over a trapezoid (`rampInQuarters` /
+    `rampOutQuarters`) instead of a rectangular pulse — financial busts heal slowly, supply
+    shocks spike then grind down, build-and-unwind realism. One-shot *triggers* stay instant.
+    Default 0/0 = byte-identical.
+  - **Chaining.** A significant (tier ≥ 2) event spawns a causal successor on expiry
+    (creditBoom→creditCrunch, bubblePop→bankFailure, bankFailure→sovereignCrisis), depth-
+    capped. A boom/bust **mutex** keeps opposite phenomena (boom & crunch, stimulus & austerity)
+    from running in one economy at once.
+  - **Global events hit everyone.** A `globalScope` event's real-economy flow (demand/supply/
+    per-sector/credit) lands on **every** nation scaled by its own sector weights — a worldwide
+    crop failure guts a farm-heavy economy's output, not just the owner's — while the world
+    *price* (`commodityShock`) stays owner-attributed (single world price). This is why a global
+    crop failure is a NET LOSS to an agrarian exporter (lost harvest output dominates the price
+    windfall), not a windfall.
   - **Per-sector shocks** (`SectorShock`) let an event hit a named sector's `demand` (output
     gap), `supply` (inflation), and `credit` (credit-growth rate) on top of the aggregate
     shocks. The `credit` term is *additive* (DT×severity scaled), distinct from the global
@@ -166,6 +192,14 @@ These have real internal dynamics worth trusting and building on:
     boom above trend). This is what makes sector credit growth diverge from near-lockstep
     during crises — e.g. a banking crisis or housing bust collapses finance/housing credit
     specifically while leaving healthcare/government roughly untouched.
+  - **Per-nation news.** Each nation's news feed is *derived* from `activeEvents` history by
+    `eventRole` (`nationEventLog`) — home sees only what touches it, each peer its own world;
+    the dashboard's colour-graded "Active world events" strip is the only all-nations view.
+  - **Known limitation:** international/global events are still rooted at home (`ownerId="home"`)
+    — "originate at any nation" is the next refinement, after which a peer-owned event could
+    target home and the strip's amber "involves you" grading would light up. A **content sprint**
+    (more event variety/flavour across the 6 archetypes) is the deferred payoff. See
+    `docs/events-overhaul-build-plan.md`.
 - **Chairmen & traits** (`src/sim/chairmen.ts`, `src/sim/traits.ts`) — named chairs with
   term limits and a reappointment check; each chair carries a trait that nudges sim
   parameters (bidirectional — every trait has a downside). Successors are procedurally
@@ -175,15 +209,16 @@ These have real internal dynamics worth trusting and building on:
 
 ## What's a stub (don't over-trust it)
 
-- **Foreign peers (`src/sim/peers.ts`, `src/sim/peerStep.ts`)** — 5 peers from fixed
-  archetypes. Each is a **thin mean-field model**: one aggregate output gap (IS), one
-  inflation (Phillips), an anchored expectation, a smoothed Taylor-rule policy rate, an
-  FX-vs-home rate (UIP carry drift + PPP mean-reversion + AR(1) shock), and an equity
-  index. **There is no economy
-  underneath** — no sectors, households, banks, or markets per peer, just AR(1) noise
-  around targets. This is why peer history charts look unrealistic. The peer Taylor rule
-  itself has been heavily tuned (momentum terms, crisis damper, adaptive cap, reversal
-  hysteresis) but it's polishing a fundamentally watered-down model. See "Known weak spots."
+- **Foreign peers — ⚠️ THIS SECTION IS SUPERSEDED.** The *foreign-nations rework*
+  (`docs/foreign-nations-rework-plan.md`, completed 2026-06) replaced the old thin mean-field
+  peer with a **full home-parity economy**: each of the 5 peers now runs the *same*
+  `stepCountry` engine as home — real sectors, household tiers, markets, governors — plus
+  multilateral trade/FX/commodity coupling and a read-only nation-POV UI. The events overhaul
+  relies on this (a global shock hits each peer's real sectors). The "mean-field stub /
+  no economy underneath" description that used to live here is **no longer accurate** and has
+  been removed; this ARCHITECTURE section still needs a proper rewrite documenting the as-built
+  peer engine — until then, read `peerStep.ts` (`stepPeerNation` → `stepCountry`) and the
+  foreign-nations plan doc. (`src/sim/peers.ts` retains the peer types / generation.)
 - **No banking subsystem.** Earlier planning docs described named banks with loan books,
   NIM/NPL, capital ratios, and interbank contagion. **None of that was built** and it was
   never a firm design commitment. Banks exist only abstractly via sector leverage,
@@ -304,12 +339,15 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
     `commonDemandLoading` 0.78 average, AR-vs-noise sigma) and the FX/trade re-tune. Read
     **`docs/recessionary-bias-plan.md`** before touching the IS/stress/expectations machinery,
     the neutral-rate definition, or the warmup.
-- **Foreign nations rework (wanted).** The peers are the known weak point. The intent is to
-  give each peer a **full simulation with parity to the home country** — real sectors,
-  households, markets, the works — instead of today's mean-field stub, so their histories
-  look as believable as home's. This is planned as its own focused session. Don't pour more
-  tuning into the existing thin peer model expecting it to look realistic; the ceiling is
-  low by construction.
+- **Foreign nations rework — DONE (2026-06).** Was "the known weak point" — the peers are now a
+  **full simulation with home parity**: each runs the same `stepCountry` engine (real sectors,
+  household tiers, markets, procedural governors), coupled by multilateral trade/FX/commodity
+  contagion, with a read-only nation-POV UI. The events-system overhaul (2026-06) then made
+  events symmetric and per-nation on top of this. Remaining tails: (a) international/global
+  events still originate at home ("originate at any nation" is the next refinement); (b) a
+  per-archetype **event content sprint** (variety/flavour) is the deferred payoff; (c) the
+  ARCHITECTURE peer-section rewrite above. See `docs/foreign-nations-rework-plan.md` and
+  `docs/events-overhaul-build-plan.md`. The old "don't tune the stub" warning no longer applies.
   - *FX drift (was: home currency slid one-way for decades) — partially addressed.* The peer
     FX update applied UIP carry drift with **no long-run anchor**, so any persistent
     home-vs-peer real-rate gap compounded multiplicatively to the `[0.2, 5.0]` clamp (the

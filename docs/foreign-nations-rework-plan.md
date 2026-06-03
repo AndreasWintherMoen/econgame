@@ -23,9 +23,9 @@ retained home numeraire. 187 tests green. All committed.
 **REMAINING work, in the agreed implementation ORDER (decided 2026-06-02 — sequenced to minimise
 rework):**
 
-1. ~~**Commodity-cycle channel**~~ ✅ **DONE.** Follow-up in `events-overhaul-plan.md` **Issue 4**
-   (commodity events are all upward → ~+1.7pp permanent price tilt; the Phase-6 demand coupling below
-   partly offsets it, full fix = downside events / mean-offset, recalibrate after the events overhaul).
+1. ~~**Commodity-cycle channel**~~ ✅ **DONE.** Follow-up (commodity-event upward asymmetry) was
+   fixed by the events overhaul's `commodityEventMeanOffset` re-centring — see
+   `docs/events-overhaul-build-plan.md`.
 2. ~~**Multilateral-FX / trade rework**~~ ✅ **DONE 2026-06-02.** Built as a read-layer (no FX-state
    migration): `computeNationTrade(self, partners)` — home (numeraire, fxVsHome 1.0) and every peer
    alike — derives each nation's effective FX index + net-export drag from cross-rate ratios off a
@@ -40,12 +40,12 @@ rework):**
    crawl would soften the currency-war ratchet); peer event-HOST selection is order-dependent (an
    events-system issue → the events overhaul should roll per-nation events on id-salted sub-streams);
    general FX import-cost-push (depreciation → own inflation) deferred. SCHEMA → 32.
-3. **Events-system overhaul** ← **DO THIS NEXT.** MUST come after #2 (done) — its cross-nation event
-   *spillover* should ride the multilateral trade/FX coupling, and the shared **world-demand proxy** is
-   now built (`MacroState.worldDemandGap`) for it to reuse. Plan in `docs/events-overhaul-plan.md`
-   (symmetric per-nation events on id-salted sub-streams — also fixes the host-order-dependence above;
-   the envelopes in `docs/event-envelopes-plan.md`; chained boom→bust; the commodity-event asymmetry =
-   Issue 4).
+3. ~~**Events-system overhaul**~~ ✅ **DONE 2026-06.** Symmetric per-nation events on id-salted
+   sub-streams (killed the host-order-dependence), effect envelopes, chained boom→bust, vulnerability-
+   gated crises, archetype affinities, global broad-output, the commodity mean-offset, and a per-nation
+   colour-graded news UI. Plan + as-built record: `docs/events-overhaul-build-plan.md` (the old
+   `events-overhaul-plan.md` / `event-envelopes-plan.md` directions were folded in and retired; the
+   as-built model now lives in `docs/ARCHITECTURE.md`).
 4. **Nation-picker** (+ batch the small polish here) — the CAPSTONE: do it LAST so "play as any
    archetype" inherits all the above for free with minimal rework. The kept-on-file basket-numeraire
    stepFx generalization (symmetric carry vs world-average) is the FX piece to revisit here. Small
