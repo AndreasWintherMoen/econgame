@@ -7,7 +7,7 @@
 // below. Per-nation CB *behaviour* is NOT here — every nation runs the shared
 // centralBankPolicy with DEFAULT_CB_PARAMS until Phase 6 differentiates them.
 
-import { COUNTRY_ARCHETYPES } from "./archetypes";
+import { COUNTRY_ARCHETYPES, type ArchetypeId } from "./archetypes";
 import type { SimConfig } from "./config";
 import { generateGovernor } from "./governorPersonality";
 import {
@@ -34,7 +34,7 @@ import type {
  * constants). Initial conditions are derived from these + the config. */
 export interface NationSpec {
   id: string;
-  archetypeId: string;
+  archetypeId: ArchetypeId;
   name: string;
   /** Whether this is the player's nation (home). Home uses the game-start initial
    * conditions and no random perturbation; peers start at their own neutral with
@@ -49,7 +49,7 @@ export interface NationSpec {
  * unchanged by the generator. */
 const HOME_SPEC: NationSpec = {
   id: "home",
-  archetypeId: "default",
+  archetypeId: "advancedServices",
   name: "Westoria",
   isPlayer: true,
   inflationTarget: 0.02,
@@ -151,11 +151,10 @@ const PEER_SPECS: NationSpec[] = [
 ];
 
 /** The sector params (composition + structural per-sector dynamics) for a nation. */
-export function sectorParamsFor(archetypeId: string): readonly SectorParams[] {
-  return (
-    COUNTRY_ARCHETYPES[archetypeId]?.params ??
-    COUNTRY_ARCHETYPES.default!.params
-  );
+export function sectorParamsFor(archetypeId: ArchetypeId): readonly SectorParams[] {
+  // Total lookup (the union guarantees a hit); the ?? is a defensive guard against a
+  // corrupt persisted id only.
+  return (COUNTRY_ARCHETYPES[archetypeId] ?? COUNTRY_ARCHETYPES.advancedServices).params;
 }
 
 /** Build one nation's complete, calm starting economy. Mirrors the home seed in

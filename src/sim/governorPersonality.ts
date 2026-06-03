@@ -17,7 +17,7 @@
 //     macropru.
 //   • mfgHeavyweight (Germany/South Korea): cautious Bundesbank hawk → hawkish, very
 //     gradualist, low variance.
-//   • default (home, Westoria): the orthodox reference. Home is player-driven (and
+//   • advancedServices (Westoria/home today): the orthodox reference. Home is player-driven (and
 //     its warmup runs the neutral founder brain), so this center is moot today —
 //     kept neutral so nothing about home changes.
 //
@@ -26,6 +26,7 @@
 // They are meant to be re-tuned after playtesting — every knob is here in one table.
 // The dials map to CentralBankParams in governors.ts (applyGovernorPersonality).
 
+import type { ArchetypeId } from "./archetypes";
 import { generateChairName } from "./chairmen";
 import { sampleNormal } from "./normal";
 import type { RNG } from "./rng";
@@ -52,8 +53,8 @@ interface ArchetypeStyle {
   sigma: number;
 }
 
-export const ARCHETYPE_PERSONALITY: Record<string, ArchetypeStyle> = {
-  default: { center: {}, sigma: 0 }, // home / orthodox reference — moot (player-driven)
+export const ARCHETYPE_PERSONALITY: Record<ArchetypeId, ArchetypeStyle> = {
+  advancedServices: { center: {}, sigma: 0 }, // orthodox reference — moot (player-driven for home)
   energyExporter: { center: { hawkishness: -0.6 }, sigma: 0.4 },
   emergingAgrarian: {
     center: { hawkishness: -0.4, gradualism: -0.5 },
@@ -87,10 +88,10 @@ const clampDial = (v: number): number =>
  * Deterministic given the RNG. */
 export function samplePersonality(
   rng: RNG,
-  archetypeId: string,
+  archetypeId: ArchetypeId,
 ): GovernorPersonality {
   const style =
-    ARCHETYPE_PERSONALITY[archetypeId] ?? ARCHETYPE_PERSONALITY.default!;
+    ARCHETYPE_PERSONALITY[archetypeId] ?? ARCHETYPE_PERSONALITY.advancedServices;
   const out: GovernorPersonality = {};
   for (const key of DIAL_KEYS) {
     const c = style.center[key];
@@ -110,7 +111,7 @@ export function samplePersonality(
 export function generateGovernor(
   rng: RNG,
   startWeek: number,
-  archetypeId: string,
+  archetypeId: ArchetypeId,
 ): GovernorRecord {
   const name = generateChairName(rng);
   const personality = samplePersonality(rng, archetypeId);

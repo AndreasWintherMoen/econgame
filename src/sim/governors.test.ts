@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { ArchetypeId } from "./archetypes";
 import { DEFAULT_CONFIG } from "./config";
 import {
   centralBankPolicy,
@@ -30,7 +31,7 @@ const TERM_END_WEEK = DEFAULT_CONFIG.termLengthQuarters * WEEKS_PER_QUARTER;
 
 /** Average a lot of sampled personalities to read an archetype's center direction
  * without depending on a single seed's draw. */
-function meanPersonality(archetypeId: string, n = 500) {
+function meanPersonality(archetypeId: ArchetypeId, n = 500) {
   const rng = mulberry32(1234);
   let h = 0;
   let g = 0;
@@ -59,7 +60,7 @@ describe("governor personality → CentralBankParams", () => {
 
   it("archetypeBaseParams: free floaters are the default; managed regimes differ", () => {
     // Free-float / dormant-RRR archetypes inherit the neutral default verbatim.
-    expect(archetypeBaseParams("default")).toBe(DEFAULT_CB_PARAMS);
+    expect(archetypeBaseParams("advancedServices")).toBe(DEFAULT_CB_PARAMS);
     expect(archetypeBaseParams("mfgHeavyweight")).toBe(DEFAULT_CB_PARAMS);
     // Managed-float / active-RRR archetypes carry their regime gains.
     expect(archetypeBaseParams("energyExporter").fxInterventionGain).toBeGreaterThan(0);
@@ -121,8 +122,8 @@ describe("governor personality → CentralBankParams", () => {
 
 describe("archetype personality centers", () => {
   it("each archetype's governors center on its intended character", () => {
-    // Home / default: orthodox, no lean.
-    expect(meanPersonality("default")).toEqual({
+    // Advanced services (Westoria/home): orthodox, no lean.
+    expect(meanPersonality("advancedServices")).toEqual({
       hawkishness: 0,
       gradualism: 0,
       macropruActivism: 0,
@@ -143,7 +144,7 @@ describe("archetype personality centers", () => {
   });
 
   it("the frontier EM has the widest governor-to-governor spread", () => {
-    const spread = (archetypeId: string): number => {
+    const spread = (archetypeId: ArchetypeId): number => {
       const rng = mulberry32(7);
       const xs: number[] = [];
       for (let i = 0; i < 400; i++)
@@ -196,10 +197,10 @@ describe("governor generation", () => {
   });
 
   it("generateGovernor is deterministic; default is neutral, others are flavoured", () => {
-    expect(generateGovernor(mulberry32(5), 260, "default")).toEqual(
-      generateGovernor(mulberry32(5), 260, "default"),
+    expect(generateGovernor(mulberry32(5), 260, "advancedServices")).toEqual(
+      generateGovernor(mulberry32(5), 260, "advancedServices"),
     );
-    const orthodox = generateGovernor(mulberry32(5), 260, "default");
+    const orthodox = generateGovernor(mulberry32(5), 260, "advancedServices");
     expect(orthodox.startWeek).toBe(260);
     expect(orthodox.termsServed).toBe(1);
     expect(orthodox.personality).toEqual(NEUTRAL_PERSONALITY);

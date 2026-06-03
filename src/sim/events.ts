@@ -13,10 +13,31 @@
 // player infers severity from the words ("local", "major", "systemic", etc.)
 // and from observable downstream effects on the dashboard.
 
+import type { ArchetypeId } from "./archetypes";
 import type { RNG } from "./rng";
 import type { SectorId } from "./sectors";
 import { DT, WEEKS_PER_QUARTER } from "./time";
 import type { CountryEconomy } from "./types";
+
+/** The event-template ids, as a literal union (instead of bare `string`) so the catalog,
+ * the affinity table, and the crisis set are type-checked against typos. */
+export type EventTemplateId =
+  | "bankFailure"
+  | "oilShock"
+  | "pandemic"
+  | "bubblePop"
+  | "peerWar"
+  | "peerCoup"
+  | "fiscalStimulus"
+  | "productivityBoom"
+  | "sovereignCrisis"
+  | "naturalDisaster"
+  | "tradeWar"
+  | "creditBoom"
+  | "currencyCrisis"
+  | "cropFailure"
+  | "fiscalAusterity"
+  | "cyberAttack";
 
 export type EventTier = 1 | 2 | 3;
 
@@ -103,7 +124,7 @@ export interface EventTierSpec {
 }
 
 export interface EventTemplate {
-  id: string;
+  id: EventTemplateId;
   name: string;
   /** Probability weight to be picked when an event fires. Higher = more common. */
   baseWeight: number;
@@ -115,7 +136,7 @@ export interface EventTemplate {
 export type EventScope = "domestic" | "international" | "global";
 
 export interface ActiveEvent {
-  templateId: string;
+  templateId: EventTemplateId;
   tier: EventTier;
   startWeek: number;
   durationWeeks: number;
@@ -132,7 +153,7 @@ export interface ActiveEvent {
    * driven purely by ownerId/targets; Phase 2 gives "global" all-nations-rich semantics. */
   scope: EventScope;
   /** Set when a chain spawned this event (Phase 6): the parent's template id. */
-  parentTemplateId?: string;
+  parentTemplateId?: EventTemplateId;
   /** Sampled at roll time; scales every numeric effect of this event. Sampled
    * around 1.0 so a "tier-3 pandemic" can land mild or severe — and likewise
    * its duration. Lets repeats of the same template feel different. */
@@ -1284,9 +1305,12 @@ export const INTERNATIONAL_TEMPLATES: readonly EventTemplate[] = EVENT_TEMPLATES
 // MIX. So this is "mix not count" by construction — no normalization needed. Only domestic
 // templates matter (the international layer is home-rooted, un-tilted). Magnitudes:
 // strong ≈ 2.5–3×, mild ≈ 1.3–1.6×, suppression ≈ 0.4–0.7× (conservative — redistribute,
-// don't add). Home ("default") is flat.
-export const ARCHETYPE_EVENT_AFFINITY: Record<string, Partial<Record<string, number>>> = {
-  default: {}, // home / orthodox reference — flat baseWeight distribution
+// don't add). The advanced-services archetype (Westoria/home today) is flat.
+export const ARCHETYPE_EVENT_AFFINITY: Record<
+  ArchetypeId,
+  Partial<Record<EventTemplateId, number>>
+> = {
+  advancedServices: {}, // orthodox advanced economy — flat baseWeight distribution
   energyExporter: {
     oilShock: 3.0,
     cropFailure: 1.4,
@@ -1332,15 +1356,18 @@ export const ARCHETYPE_EVENT_AFFINITY: Record<string, Partial<Record<string, num
   },
 };
 
-export function archetypeEventWeight(archetypeId: string, templateId: string): number {
-  return ARCHETYPE_EVENT_AFFINITY[archetypeId]?.[templateId] ?? 1;
+export function archetypeEventWeight(
+  archetypeId: ArchetypeId,
+  templateId: EventTemplateId,
+): number {
+  return ARCHETYPE_EVENT_AFFINITY[archetypeId][templateId] ?? 1;
 }
 
 // The ENDOGENOUS crisis templates — a nation's odds of these scale with its OWN fragility
 // (the vulnerability gate; see crisisVulnerability in step.ts). Exogenous shocks
 // (disasters, pandemics, oil/crop) stay flat — luck hits everyone equally; only bad
 // fundamentals invite a crisis. Both are now DOMESTIC (any nation can suffer its own).
-export const CRISIS_TEMPLATE_IDS: ReadonlySet<string> = new Set([
+export const CRISIS_TEMPLATE_IDS: ReadonlySet<EventTemplateId> = new Set<EventTemplateId>([
   "currencyCrisis",
   "sovereignCrisis",
 ]);
@@ -1370,7 +1397,7 @@ function sampleSeverityDuration(
 export function rollDomesticEvent(
   rng: RNG,
   ownerId: string,
-  archetypeId: string,
+  archetypeId: ArchetypeId,
   vulnFactor: number,
   currentWeek: number,
   weeklyProb: number,

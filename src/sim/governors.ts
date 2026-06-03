@@ -22,6 +22,7 @@ import { generateGovernor } from "./governorPersonality";
 import { DEFAULT_CB_PARAMS, type CentralBankParams } from "./founder";
 import { hashStringToU32, subStream, type RNG } from "./rng";
 import { WEEKS_PER_QUARTER } from "./time";
+import type { ArchetypeId } from "./archetypes";
 import type {
   CountryEconomy,
   GovernorPersonality,
@@ -49,7 +50,7 @@ export {
  *   • financialHub (Switzerland/Singapore): SNB-style FX manager, dormant RRR.
  *   • mfgHeavyweight (Germany/S.Korea) + default/home: free float, dormant RRR.
  * Tune here alongside ARCHETYPE_PERSONALITY (governorPersonality.ts). */
-const ARCHETYPE_CB_PARAMS: Record<string, Partial<CentralBankParams>> = {
+const ARCHETYPE_CB_PARAMS: Partial<Record<ArchetypeId, Partial<CentralBankParams>>> = {
   energyExporter: { fxInterventionGain: 60, reserveRatioGain: 0.03 },
   emergingAgrarian: { fxInterventionGain: 80, reserveRatioGain: 0.06 },
   diversifiedEmerging: { fxInterventionGain: 50, reserveRatioGain: 0.04 },
@@ -59,7 +60,7 @@ const ARCHETYPE_CB_PARAMS: Record<string, Partial<CentralBankParams>> = {
 /** The structural base `CentralBankParams` for an archetype: the neutral default
  * with the archetype's FX/RRR-regime gains layered on. (The per-governor rate/
  * macropru personality is then applied on top by `effectiveCbParams`.) */
-export function archetypeBaseParams(archetypeId: string): CentralBankParams {
+export function archetypeBaseParams(archetypeId: ArchetypeId): CentralBankParams {
   const overrides = ARCHETYPE_CB_PARAMS[archetypeId];
   return overrides ? { ...DEFAULT_CB_PARAMS, ...overrides } : DEFAULT_CB_PARAMS;
 }

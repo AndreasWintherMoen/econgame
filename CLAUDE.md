@@ -73,6 +73,16 @@ formal background). So:
 - **Match the surrounding code.** The sim modules are heavily commented with the *why*
   behind each mechanism and every `× DT` weekly-scaling. Keep that density — these comments
   are load-bearing context.
+- **Prefer structured/literal types over bare `string`.** When a value is drawn from a
+  fixed, known domain — archetype ids, event-template ids, sector ids, nation ids — model it
+  as a literal union (e.g. `type ArchetypeId = "advancedServices" | "energyExporter" | …`) and
+  type the maps/records/catalog against it (`Record<ArchetypeId, …>`, `Partial<Record<…>>` for
+  sparse), not `Record<string, …>`. This catches typos at compile time, makes a missing case a
+  build error, and documents the domain. Define the union once at the source of truth and import
+  it. Andreas explicitly wants this — don't reach for `string` keys/ids when a union fits.
+- **No privileged "home" type.** Model the world symmetrically — the home nation is just one of
+  the N archetypes/nations, not a special `"default"` case. Any nation can become the player's
+  (a future nation-picker), so don't special-case home in identity, types, or tables.
 
 ### Run & test
 

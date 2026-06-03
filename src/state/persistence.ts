@@ -78,7 +78,9 @@ import type {
 // v33: events overhaul Phase 1 — ActiveEvent replaced `hostKind`/`peerTargets` with
 // `ownerId` + `targets` + `scope` (+ optional `parentTemplateId`); rides inside
 // `history` automatically.
-const SCHEMA_VERSION = 33;
+// v34: the home archetype id "default" was renamed "advancedServices" (no privileged home
+// type; ArchetypeId is now a literal union) — the persisted archetypeId value changed.
+const SCHEMA_VERSION = 34;
 const KEY_PREFIX = "slot:";
 export const AUTOSAVE_ID = "autosave";
 

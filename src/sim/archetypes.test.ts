@@ -22,10 +22,9 @@ describe("country archetypes", () => {
     }
   });
 
-  it("there are at least 5 non-default archetypes for peer assignment", () => {
-    const nonDefault = Object.values(COUNTRY_ARCHETYPES).filter(
-      (a) => a.id !== "default",
-    );
-    expect(nonDefault.length).toBeGreaterThanOrEqual(5);
+  it("provides a distinct archetype for every nation (>=6, no privileged 'home' type)", () => {
+    const ids = Object.values(COUNTRY_ARCHETYPES).map((a) => a.id);
+    expect(new Set(ids).size).toBe(ids.length); // all distinct
+    expect(ids.length).toBeGreaterThanOrEqual(6); // home + 5 peers, any can be home
   });
 });

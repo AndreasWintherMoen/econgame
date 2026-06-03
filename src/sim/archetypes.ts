@@ -31,8 +31,21 @@ type ArchetypeOverride = Partial<
   >
 >;
 
+/** The six national economic archetypes. There is no privileged "home" type — the home
+ * nation simply runs one of these (today the advanced-services one, Westoria), and any of
+ * the six can become the player's nation when the nation-picker lands. Use this literal
+ * union instead of bare `string` so the affinity / CB-params / personality tables and the
+ * catalog are type-checked against typos and a missing archetype is a compile error. */
+export type ArchetypeId =
+  | "advancedServices"
+  | "energyExporter"
+  | "emergingAgrarian"
+  | "financialHub"
+  | "diversifiedEmerging"
+  | "mfgHeavyweight";
+
 export interface CountryArchetype {
-  id: string;
+  id: ArchetypeId;
   name: string;
   description: string;
   params: readonly SectorParams[];
@@ -129,10 +142,10 @@ const MANUFACTURING_HEAVYWEIGHT_PARAMS = applyOverrides({
   agriculture: { outputWeight: 0.05, cpiWeight: 0.04, initialEmploymentShare: 0.08 },
 });
 
-export const COUNTRY_ARCHETYPES: Readonly<Record<string, CountryArchetype>> = {
-  default: {
-    id: "default",
-    name: "Advanced services (default)",
+export const COUNTRY_ARCHETYPES: Readonly<Record<ArchetypeId, CountryArchetype>> = {
+  advancedServices: {
+    id: "advancedServices",
+    name: "Advanced services",
     description:
       "Diversified advanced economy with services, tech, manufacturing, and modest agriculture (US / EU baseline).",
     params: DEFAULT_SECTOR_PARAMS,

@@ -1,3 +1,4 @@
+import type { ArchetypeId } from "./archetypes";
 import type { ChairmanRecord } from "./chairmen";
 import type { ActiveEvent } from "./events";
 import type { TierState } from "./households";
@@ -145,7 +146,7 @@ export interface CountryEconomy {
   /** Display name (from the archetype). */
   name: string;
   /** Which archetype this nation was generated from. */
-  archetypeId: string;
+  archetypeId: ArchetypeId;
   /** Static structural parameters (see NationProfile). */
   profile: NationProfile;
   policyRate: number;
