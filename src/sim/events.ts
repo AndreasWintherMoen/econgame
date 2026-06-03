@@ -17,7 +17,7 @@ import type { ArchetypeId } from "./archetypes";
 import type { RNG } from "./rng";
 import type { SectorId } from "./sectors";
 import { DT, WEEKS_PER_QUARTER } from "./time";
-import type { CountryEconomy } from "./types";
+import type { CountryEconomy, MacroState, QuarterEvent } from "./types";
 
 /** The event-template ids, as a literal union (instead of bare `string`) so the catalog,
  * the affinity table, and the crisis set are type-checked against typos. */
@@ -1399,12 +1399,55 @@ export function tierSpecOf(ev: ActiveEvent): EventTierSpec | undefined {
 export type EventRole = "owner" | "target" | "none";
 
 /** This nation's relationship to an event: "owner" (hosts it → rich effects),
- * "target" (a counterparty / spillover nation → thin effects), or "none". Mirrors the
- * aggregator's isHost/isTarget gating; used by the per-nation news UI. */
+ * "target" (a counterparty / spillover nation → thin effects), or "none". Mirrors
+ * `aggregateCountryEffects`'s isHost/isTarget gating EXACTLY — ownerId → rich, targets → thin,
+ * `scope` is NOT consulted — so a nation's NEWS visibility always matches where the event
+ * actually has EFFECTS. Today every global event is home-owned with targets = all peers, so
+ * the whole world sees it (as owner / as target). When the deferred "global = rich for every
+ * nation" aggregator semantics land (or a global event is ever spawned with a non-home owner),
+ * update this IN LOCKSTEP with the aggregator — never give news a global-visibility rule the
+ * effect path doesn't share, or the feed would surface shocks a nation never actually feels.
+ * Used by nationEventLog + the foreign overview. */
 export function eventRole(ev: ActiveEvent, nationId: string): EventRole {
   if (ev.ownerId === nationId) return "owner";
   if (ev.targets.includes(nationId)) return "target";
   return "none";
+}
+
+/** Reconstruct a nation's EVENT news — the shocks/booms it actually lived through —
+ * from the weekly history. Each ActiveEvent fires on exactly ONE tick (its startWeek),
+ * so it appears in exactly one snapshot's `activeEvents` with `startWeek === week`; scan
+ * those firing moments and keep only the events this nation OWNS or is a TARGET of
+ * (`eventRole !== "none"`). This is the single, POV-symmetric source for per-nation event
+ * news: home sees only what touches home, each peer sees only its own world — no nation is
+ * privileged. (The dashboard's "Active world events" strip is the only all-nations view.)
+ * Pure over (history, nationId); same shape the engine used to push home-centrically. */
+export function nationEventLog(
+  history: readonly MacroState[],
+  nationId: string,
+): QuarterEvent[] {
+  const out: QuarterEvent[] = [];
+  const seen = new Set<string>(); // defensive: one entry per (owner, template, startWeek)
+  for (const snap of history) {
+    for (const ev of snap.activeEvents) {
+      if (ev.startWeek !== snap.week) continue; // only the tick it fired on
+      if (eventRole(ev, nationId) === "none") continue;
+      // Identity-complete dedup key. A same-owner, same-template, same-week pair can be
+      // genuinely DISTINCT across scope/tier: cropFailure is the one dual-palette template
+      // (domestic tiers + a global tier), and a nation's domestic roll plus the world's global
+      // roll can both land on it in one week. Keying on scope+tier too keeps BOTH (different
+      // tier → different flavor text), while still collapsing any true re-emission of one event.
+      const key = `${ev.ownerId}|${ev.templateId}|${ev.startWeek}|${ev.scope}|${ev.tier}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        week: ev.startWeek,
+        kind: "shock",
+        text: `${templateById(ev.templateId)?.name ?? "Event"}: ${ev.flavorText}`,
+      });
+    }
+  }
+  return out;
 }
 
 function pickWeighted<T>(

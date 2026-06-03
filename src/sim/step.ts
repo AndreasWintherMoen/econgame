@@ -9,7 +9,6 @@ import {
   rollChainSuccessors,
   rollDomesticEvent,
   rollInternationalEvent,
-  templateById,
 } from "./events";
 import { centralBankPolicy } from "./founder";
 import {
@@ -1155,23 +1154,11 @@ export function step(
     ...survivingEvents,
     ...newEvents,
   ];
-  // Log new events that TOUCH HOME (home-owned, home-targeted, or global) to the world
-  // feed; peers' purely-domestic events surface in their own POV feeds (Phase 7), not in
-  // home's news.
-  for (const ev of newEvents) {
-    if (
-      ev.ownerId === "home" ||
-      ev.scope === "global" ||
-      ev.targets.includes("home")
-    ) {
-      const tmpl = templateById(ev.templateId);
-      worldEvents.push({
-        week: newWeek,
-        kind: "shock",
-        text: `${tmpl?.name ?? "Event"}: ${ev.flavorText}`,
-      });
-    }
-  }
+  // (Event news is no longer pushed into the home log here. Each nation's event feed is
+  // DERIVED from `activeEvents` history by `eventRole` in the UI — `nationEventLog` — so the
+  // feed is POV-symmetric: home sees only what touches home, each peer sees its own world,
+  // with no home-privileged shock stream. The dashboard's "Active world events" strip reads
+  // the live `activeEvents` set directly. See src/sim/events.ts → nationEventLog.)
   // Event effect PRE-PASS: with the frozen activeEvents set assembled, compute every
   // nation's aggregated effects up front — home and each peer — BEFORE any economy is
   // stepped. Freezing the event set before stepping is what keeps the world

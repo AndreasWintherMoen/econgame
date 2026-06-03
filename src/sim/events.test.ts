@@ -13,12 +13,15 @@ import {
   cullExpired,
   flowEnvelope,
   isActive,
+  nationEventLog,
   rollChainSuccessors,
   rollDomesticEvent,
+  templateById,
 } from "./events";
 import { mulberry32 } from "./rng";
 import type { SectorId } from "./sectors";
 import { WEEKS_PER_QUARTER } from "./time";
+import type { MacroState } from "./types";
 
 function mkEvent(
   over: Partial<ActiveEvent> & Pick<ActiveEvent, "templateId" | "tier">,
@@ -468,5 +471,73 @@ describe("events — chaining (Phase 6)", () => {
       if (rollChainSuccessors(mulberry32(s * 3 + 1), p3, 100, 2, 1, []).length) t3++;
     }
     expect(t3).toBeGreaterThan(t2); // CHAIN_TIER_WEIGHT: tier-3 = 1.0 vs tier-2 = 0.5
+  });
+});
+
+describe("events — nationEventLog (per-nation news, Phase 7)", () => {
+  // nationEventLog reads only `week` + `activeEvents` off each snapshot.
+  const snap = (week: number, activeEvents: ActiveEvent[]): MacroState =>
+    ({ week, activeEvents }) as unknown as MacroState;
+
+  // Three firing events across the world's life: a home-owned domestic one, a peer-1-owned
+  // domestic one, and a "world"-owned international one whose targets are home + peer-1.
+  const homeEv = mkEvent({ templateId: "creditBoom", tier: 2, ownerId: "home", startWeek: 5, flavorText: "home credit boom" });
+  const peerEv = mkEvent({ templateId: "creditCrunch", tier: 2, ownerId: "peer-1", startWeek: 10, flavorText: "peer-1 credit crunch" });
+  const intlEv = mkEvent({ templateId: "tradeWar", tier: 2, ownerId: "world", scope: "international", targets: ["home", "peer-1"], startWeek: 15, flavorText: "global trade war" });
+  // Each event persists past its firing tick (still in activeEvents one week later) — the
+  // log must surface it exactly ONCE, on its startWeek.
+  const history: MacroState[] = [
+    snap(5, [homeEv]),
+    snap(6, [homeEv]),
+    snap(10, [peerEv]),
+    snap(11, [peerEv]),
+    snap(15, [intlEv]),
+    snap(16, [intlEv]),
+  ];
+
+  it("home sees only events that touch home (owned + targeted), in chronological order", () => {
+    const log = nationEventLog(history, "home");
+    expect(log.map((e) => e.week)).toEqual([5, 15]); // home boom + intl trade war
+    expect(log.every((e) => e.kind === "shock")).toBe(true);
+    expect(log[0]!.text).toContain("home credit boom");
+    expect(log[1]!.text).toContain("global trade war");
+    expect(log.some((e) => e.text.includes("peer-1"))).toBe(false); // not the peer's domestic life
+  });
+
+  it("a peer sees only its own world (owned + targeted), symmetric with home", () => {
+    const log = nationEventLog(history, "peer-1");
+    expect(log.map((e) => e.week)).toEqual([10, 15]); // peer crunch + intl trade war
+    expect(log[0]!.text).toContain("peer-1 credit crunch");
+    expect(log[1]!.text).toContain("global trade war");
+    expect(log.some((e) => e.text.includes("home credit boom"))).toBe(false);
+  });
+
+  it("a bystander nation that neither owns nor is targeted sees nothing", () => {
+    expect(nationEventLog(history, "peer-2")).toHaveLength(0);
+  });
+
+  it("each event is logged exactly once even while it stays active for many ticks", () => {
+    // homeEv is in activeEvents at weeks 5 AND 6, but only fires (startWeek===week) at 5.
+    expect(nationEventLog(history, "home").filter((e) => e.week === 5)).toHaveLength(1);
+  });
+
+  it("keeps two distinct same-week, same-owner events that differ only by scope/tier (no over-dedup)", () => {
+    // cropFailure is the one dual-palette template: a nation's domestic roll and the world's
+    // global roll can both land on it in one week (both owner=home, same startWeek). They are
+    // genuinely distinct events (different tier → different flavor) and BOTH belong in the feed —
+    // the dedup key must not collapse them.
+    const domestic = mkEvent({ templateId: "cropFailure", tier: 1, ownerId: "home", scope: "domestic", startWeek: 20, flavorText: "local drought" });
+    const global = mkEvent({ templateId: "cropFailure", tier: 3, ownerId: "home", scope: "global", targets: ["peer-1"], startWeek: 20, flavorText: "worldwide harvest collapse" });
+    const log = nationEventLog([snap(20, [domestic, global])], "home");
+    expect(log).toHaveLength(2);
+    const joined = log.map((e) => e.text).join(" | ");
+    expect(joined).toContain("local drought");
+    expect(joined).toContain("worldwide harvest collapse");
+  });
+
+  it("the event name prefixes the flavor text (matches the engine's old home-push wording)", () => {
+    const log = nationEventLog(history, "home");
+    const boom = templateById("creditBoom")!;
+    expect(log[0]!.text).toBe(`${boom.name}: home credit boom`);
   });
 });

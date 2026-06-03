@@ -82,7 +82,11 @@ import type {
 // type; ArchetypeId is now a literal union) — the persisted archetypeId value changed.
 // v35: event chaining (Phase 6) — ActiveEvent gained an optional `chainDepth`, and a new
 // `creditCrunch` template id can appear in saved activeEvents.
-const SCHEMA_VERSION = 35;
+// v36: per-nation news UI (Phase 7) — event shocks are no longer pushed into the home
+// `events` log; each nation's feed DERIVES them from `activeEvents` history via
+// `nationEventLog`. No shape change, but a pre-v36 save's `events` still holds the old
+// pushed shocks, which would double against the derived ones — so reject it cleanly.
+const SCHEMA_VERSION = 36;
 const KEY_PREFIX = "slot:";
 export const AUTOSAVE_ID = "autosave";
 

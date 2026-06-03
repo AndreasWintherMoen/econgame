@@ -4,6 +4,7 @@ import {
   releaseMonthName,
   useGameStore,
 } from "../state/store";
+import { nationEventLog } from "../sim/events";
 import type {
   EventKind,
   MacroState,
@@ -34,13 +35,6 @@ const fmtBp = (delta: number) => {
   const v = Math.round(delta * 10_000);
   return `${v >= 0 ? "+" : ""}${v} bp`;
 };
-
-/** Whether a logged event is a genuinely WORLD-level shock (hits every economy)
- * vs a home-specific one. The "FX reserves exhausted" shock is a home-only
- * consequence of home's own intervention, so it's excluded from a peer's feed. */
-function isWorldShock(ev: QuarterEvent): boolean {
-  return ev.kind === "shock" && !ev.text.toLowerCase().includes("reserves exhausted");
-}
 
 /** Reconstruct a nation's own decision log from its economy trajectory. The CB
  * holds its stance within a quarter and re-decides on boundaries, so a decision
@@ -127,33 +121,38 @@ function deriveGovernorEvents(history: readonly MacroState[]): QuarterEvent[] {
   return out;
 }
 
-/** The event feed for the viewed nation. Home: the real run's log. A foreign
- * nation: its OWN decisions (reconstructed) + its OWN stat releases + its OWN
- * governor milestones + the world shocks it weathered — the same shape as home,
- * just that nation's data. */
+/** The event feed for the viewed nation. The event SHOCKS it lived through are derived
+ * uniformly via `nationEventLog(run.history, nationId)` — POV-symmetric, so home and each
+ * peer see only the events that touch THEM (no home-privileged shock stream). Home's
+ * authored log (`run.events`) supplies its decisions / stat releases / governor milestones
+ * / FX-stance changes; a foreign nation reconstructs those from its own trajectory. */
 function nationFeed(
   run: RunState,
   viewedRun: RunState,
   isHome: boolean,
+  nationId: string,
 ): QuarterEvent[] {
-  if (isHome) return [...run.events];
-  const feed = [
-    ...deriveDecisionEvents(viewedRun.history),
-    ...releaseEvents(viewedRun.releases),
-    ...deriveGovernorEvents(viewedRun.history),
-    ...run.events.filter(isWorldShock),
-  ];
-  // Stable chronological order (the view reverses for most-recent-first).
+  const shocks = nationEventLog(run.history, nationId);
+  const feed = isHome
+    ? [...run.events, ...shocks]
+    : [
+        ...deriveDecisionEvents(viewedRun.history),
+        ...releaseEvents(viewedRun.releases),
+        ...deriveGovernorEvents(viewedRun.history),
+        ...shocks,
+      ];
+  // Stable chronological order (the view reverses for most-recent-first). Array.sort is
+  // stable, so within a week the authored entries keep their relative order, shocks after.
   return feed.sort((a, b) => a.week - b.week);
 }
 
 export function EventsTab() {
   const run = useGameStore((s) => s.run);
   const viewedRun = useViewedRun();
-  const { isHome, name } = useViewedNation();
+  const { id, isHome, name } = useViewedNation();
   const events = useMemo(
-    () => (run && viewedRun ? nationFeed(run, viewedRun, isHome) : []),
-    [run, viewedRun, isHome],
+    () => (run && viewedRun ? nationFeed(run, viewedRun, isHome, id) : []),
+    [run, viewedRun, isHome, id],
   );
   if (!run || !viewedRun) return null;
 
