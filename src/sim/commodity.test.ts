@@ -177,3 +177,58 @@ describe("commodity-cycle channel — determinism & supercycle", () => {
     expect(maxAbs).toBeGreaterThan(0.03); // reaches at least ±3% at some point
   });
 });
+
+describe("commodity-cycle channel — event mean-offset (Phase 5)", () => {
+  // Fraction of ticks the price line sits ABOVE its supercycle trend ("gold > grey"):
+  // commodityShock > commodityCycle, i.e. the fast + demand component is positive. World
+  // commodity EVENTS are one-sided-up, so without the offset this runs far above ½.
+  function goldFracAndMean(
+    offset: number,
+    seeds: number,
+    years: number,
+  ): { goldFrac: number; meanPrice: number } {
+    const cfg: SimConfig = { ...DEFAULT_CONFIG, commodityEventMeanOffset: offset };
+    const d = heldDecisions(NEUTRAL);
+    let above = 0;
+    let total = 0;
+    let priceSum = 0;
+    for (let seed = 1; seed <= seeds; seed++) {
+      let s = createCalmInitialState(cfg, mulberry32(seed));
+      const rng = mulberry32(seed * 1_000_003);
+      for (let q = 0; q < years * 4; q++) {
+        for (let w = 0; w < WEEKS_PER_QUARTER; w++) {
+          s = step(s, d, rng, cfg, NEUTRAL_MODIFIERS).state;
+          if (s.commodityShock > s.commodityCycle) above++;
+          total++;
+          priceSum += s.commodityShock;
+        }
+      }
+    }
+    return { goldFrac: above / total, meanPrice: priceSum / total };
+  }
+
+  it("the default offset re-centres the one-sided-up event drift downward", () => {
+    // The default offset must pull gold>grey WELL below the un-offset baseline (which sits
+    // ~¾) — proving the re-centring fires. Loose so it survives event-content edits.
+    const off = goldFracAndMean(DEFAULT_CONFIG.commodityEventMeanOffset, 8, 80);
+    const noOff = goldFracAndMean(0, 8, 80);
+    expect(DEFAULT_CONFIG.commodityEventMeanOffset).toBeGreaterThan(0);
+    expect(noOff.goldFrac).toBeGreaterThan(0.65); // the drift it exists to correct
+    expect(off.goldFrac).toBeLessThan(noOff.goldFrac - 0.1);
+  });
+
+  it("lands gold>grey in the intended slightly-above-½ band (RE-MEASURE guard)", () => {
+    // Target is a small positive residual (calibrated to ~53.6% at 40×150y). A wide band
+    // here just flags GROSS miscalibration — if a future event-content change drifts this
+    // out, re-measure and re-tune commodityEventMeanOffset (see config.ts).
+    const { goldFrac, meanPrice } = goldFracAndMean(
+      DEFAULT_CONFIG.commodityEventMeanOffset,
+      10,
+      80,
+    );
+    expect(goldFrac).toBeGreaterThan(0.45);
+    expect(goldFrac).toBeLessThan(0.62);
+    // A bounded LEVEL shift, never a runaway accumulating drift toward ±∞.
+    expect(Math.abs(meanPrice)).toBeLessThan(0.1);
+  });
+});

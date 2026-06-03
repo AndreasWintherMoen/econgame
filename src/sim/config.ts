@@ -302,6 +302,22 @@ export interface SimConfig {
    * exposure is ≈0). Deliberately conservative — it feeds home's near-unstable
    * deflation spiral (importer + cheap-commodity disinflation), so kept on the low end. */
   commodityWorldDemandGain: number;
+  /** Commodity-event mean offset (Phase 5). World commodity EVENTS are overwhelmingly
+   * one-sided UP (oil shocks, crop failures, wars, currency crises all spike prices),
+   * so summing them into the fast AR(1) forcing each tick gives that component a positive
+   * MEAN — the long-run commodity price drifts above its supercycle trend ("gold > grey"
+   * far more than half the time). This constant is subtracted from the fast forcing every
+   * tick, shifting the AR(1)'s effective reversion CENTRE down by ≈ the mean event
+   * injection — a LEVEL re-centring, NOT an accumulating drift (it's the same constant each
+   * tick, inside the mean-reverting AR(1), so it cannot march the price to −∞). Because
+   * `commodityShock` is the single field the chart and every economic channel read, one
+   * subtraction corrects both with no per-site changes. Deliberately UNDER-corrects (leaves
+   * a small positive residual, target gold>grey ~52–55%): the realistic supply-disruption
+   * asymmetry survives, and we stay on the safe side of the sim's deflation fragility
+   * (over-correcting → mean-negative commodities → disinflationary for our importer home,
+   * the dangerous direction). RE-MEASURE when event rates/severities/durations change —
+   * this is an emergent constant (event load × magnitudes × durations), not a free knob. */
+  commodityEventMeanOffset: number;
   /** σ for peer initial output-gap noise. */
   peerInitGapSigma: number;
   /** σ for peer initial inflation deviation from target. */
@@ -747,6 +763,12 @@ export const DEFAULT_CONFIG: SimConfig = {
   // commodity prices. Verified not to fatten home's deflation tail; the events
   // overhaul can tune it up alongside the downside commodity events.
   commodityWorldDemandGain: 0.5,
+  // Calibrated in Phase 5 (30 seeds × 120y sweep) to centre the long-run commodity price
+  // near its supercycle trend, slightly above: gold>grey ~53.5% (vs ~76% un-offset),
+  // leaving a small positive residual (~+1.3% mean) so the realistic supply-spike
+  // asymmetry survives and home keeps a mild import-cost tailwind. RE-MEASURE if event
+  // content changes (rates/severities/durations) — it's an emergent constant.
+  commodityEventMeanOffset: 0.00018,
   peerInitGapSigma: 0.005,
   peerInitInflationSigma: 0.005,
   peerInitFxSigma: 0.05,

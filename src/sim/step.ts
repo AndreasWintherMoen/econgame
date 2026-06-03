@@ -1238,7 +1238,12 @@ export function step(
   const commodityFast =
     arPersistWeekly(config.commodityShockPersistence) * prevCommodityFast +
     commodityFastInnovation +
-    eventCommodityShock;
+    eventCommodityShock -
+    // Phase 5: re-centre the fast AR(1) by cancelling the (one-sided-up) mean event
+    // injection, so the price reverts toward its supercycle trend instead of drifting
+    // above it. A constant level subtraction inside the mean-reverting AR(1) — NOT an
+    // accumulating drift. Default 0 → byte-identical. (config.ts has the full rationale.)
+    config.commodityEventMeanOffset;
 
   const commodityShock =
     commodityCycle +
