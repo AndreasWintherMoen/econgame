@@ -144,6 +144,18 @@ layer.** (Judge scores: this synthesis 33/40, full-unified 31, minimal-single-ro
 
 ---
 
+## Polish backlog (parked — do in Phase 8/9 cleanup)
+
+- **Boom/bust mutual exclusion (realism wart).** A country can show a `creditBoom` and a
+  `creditCrunch` active *simultaneously* (e.g. a long boom overlapping a separately-rolled or
+  earlier-chained crunch) — opposite phenomena coexisting in one economy. It self-damps (the
+  credit-growth multipliers partly cancel) so it's harmless, but it reads as incoherent in the
+  "Active world events" strip. Fix candidate: gate `rollDomesticEvent` so it won't roll a crunch
+  while that owner has an active boom (and vice-versa); the chain (boom→crunch on *expiry*) is the
+  intended way to go boom-then-bust and is unaffected. Spotted 2026-06-03 during Phase-7 playtest.
+
+---
+
 ## Decisions — RESOLVED 2026-06-03 (signed off with Andreas)
 
 1. **Core architecture** — **Two-layer + per-nation origination** (the architecture above). ✓

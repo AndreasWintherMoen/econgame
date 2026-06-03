@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   quarterLabel,
   releaseMonthName,
@@ -29,6 +29,155 @@ const KIND_COLORS: Record<EventKind, string> = {
   release: "#ffb84d",
   milestone: "#7ee787",
 };
+
+// Display order + labels for the type filter. KIND_ORDER is the single source of truth for
+// "all kinds" (the filter default + the all-selected check), typed against EventKind so adding
+// a kind is a compile error here until it's listed.
+const KIND_ORDER: readonly EventKind[] = [
+  "decision",
+  "release",
+  "shock",
+  "milestone",
+];
+const KIND_LABELS: Record<EventKind, string> = {
+  decision: "Decisions",
+  release: "Releases",
+  shock: "Shocks",
+  milestone: "Milestones",
+};
+
+type KindFilterState = Record<EventKind, boolean>;
+const ALL_KINDS: KindFilterState = {
+  decision: true,
+  release: true,
+  shock: true,
+  milestone: true,
+};
+
+const FILTER_BTN: React.CSSProperties = {
+  background: "transparent",
+  color: "var(--text-dim)",
+  border: "1px solid var(--border)",
+  borderRadius: 4,
+  padding: "3px 10px",
+  cursor: "pointer",
+  fontSize: 12,
+};
+const FILTER_MENU: React.CSSProperties = {
+  position: "absolute",
+  top: "calc(100% + 4px)",
+  right: 0,
+  zIndex: 20,
+  background: "var(--bg-panel)",
+  border: "1px solid var(--border)",
+  borderRadius: 6,
+  padding: 4,
+  minWidth: 150,
+  boxShadow: "0 6px 20px rgba(0,0,0,0.45)",
+};
+const FILTER_ITEM: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: 8,
+  padding: "5px 8px",
+  fontSize: 13,
+  cursor: "pointer",
+  userSelect: "none",
+  whiteSpace: "nowrap",
+};
+const FILTER_QUICK: React.CSSProperties = {
+  display: "flex",
+  gap: 6,
+  padding: "2px 8px 6px",
+  borderBottom: "1px solid var(--border)",
+  marginBottom: 4,
+};
+const QUICK_LINK: React.CSSProperties = {
+  background: "transparent",
+  border: "none",
+  color: "var(--accent)",
+  cursor: "pointer",
+  fontSize: 11,
+  padding: 0,
+  textTransform: "uppercase",
+  letterSpacing: 0.5,
+};
+
+/** Multi-select dropdown to filter the feed by event kind. Closed by default; click-outside
+ * closes it. The button label summarises the current selection. */
+function KindFilter({
+  selected,
+  onToggle,
+  onSetAll,
+}: {
+  selected: KindFilterState;
+  onToggle: (k: EventKind) => void;
+  onSetAll: (on: boolean) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    window.addEventListener("mousedown", onDown);
+    return () => window.removeEventListener("mousedown", onDown);
+  }, [open]);
+
+  const activeCount = KIND_ORDER.filter((k) => selected[k]).length;
+  const label =
+    activeCount === KIND_ORDER.length
+      ? "All types"
+      : activeCount === 0
+        ? "No types"
+        : `${activeCount} of ${KIND_ORDER.length} types`;
+
+  return (
+    <div ref={ref} style={{ position: "relative" }}>
+      <button
+        type="button"
+        style={FILTER_BTN}
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+      >
+        {label} ▾
+      </button>
+      {open && (
+        <div style={FILTER_MENU}>
+          <div style={FILTER_QUICK}>
+            <button type="button" style={QUICK_LINK} onClick={() => onSetAll(true)}>
+              All
+            </button>
+            <button type="button" style={QUICK_LINK} onClick={() => onSetAll(false)}>
+              None
+            </button>
+          </div>
+          {KIND_ORDER.map((k) => (
+            <label key={k} style={FILTER_ITEM}>
+              <input
+                type="checkbox"
+                checked={selected[k]}
+                onChange={() => onToggle(k)}
+                style={{ accentColor: "var(--accent)" }}
+              />
+              <span
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: 2,
+                  background: KIND_COLORS[k],
+                  flex: "0 0 auto",
+                }}
+              />
+              <span>{KIND_LABELS[k]}</span>
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 const fmtPct = (v: number, d = 2) => `${(v * 100).toFixed(d)}%`;
 const fmtBp = (delta: number) => {
@@ -154,6 +303,15 @@ export function EventsTab() {
     () => (run && viewedRun ? nationFeed(run, viewedRun, isHome, id) : []),
     [run, viewedRun, isHome, id],
   );
+  const [kinds, setKinds] = useState<KindFilterState>(ALL_KINDS);
+  const toggleKind = (k: EventKind) =>
+    setKinds((prev) => ({ ...prev, [k]: !prev[k] }));
+  const setAllKinds = (on: boolean) =>
+    setKinds({ decision: on, release: on, shock: on, milestone: on });
+  const filtered = useMemo(
+    () => events.filter((e) => kinds[e.kind]),
+    [events, kinds],
+  );
   if (!run || !viewedRun) return null;
 
   return (
@@ -169,16 +327,26 @@ export function EventsTab() {
         style={{
           display: "flex",
           justifyContent: "space-between",
-          alignItems: "baseline",
+          alignItems: "center",
           marginBottom: 8,
         }}
       >
         <h3 style={{ margin: 0, fontSize: 14 }}>
           {isHome ? "News & events" : `News & events — ${name}`}
         </h3>
-        <span style={{ fontSize: 12, color: "var(--text-dim)" }}>
-          {events.length} entries · most recent first
-        </span>
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <span style={{ fontSize: 12, color: "var(--text-dim)" }}>
+            {filtered.length === events.length
+              ? `${events.length} entries`
+              : `${filtered.length} of ${events.length} entries`}{" "}
+            · most recent first
+          </span>
+          <KindFilter
+            selected={kinds}
+            onToggle={toggleKind}
+            onSetAll={setAllKinds}
+          />
+        </div>
       </div>
       {!isHome && (
         <div
@@ -197,9 +365,13 @@ export function EventsTab() {
         <div style={{ color: "var(--text-dim)", fontSize: 13, padding: 12 }}>
           No events yet.
         </div>
+      ) : filtered.length === 0 ? (
+        <div style={{ color: "var(--text-dim)", fontSize: 13, padding: 12 }}>
+          No events match the selected types.
+        </div>
       ) : (
         <div style={{ maxHeight: 600, overflowY: "auto" }}>
-          {[...events].reverse().map((ev, i) => (
+          {[...filtered].reverse().map((ev, i) => (
             <div key={`${ev.week}-${i}`} style={ROW}>
               <span
                 style={{
