@@ -102,7 +102,11 @@ layer.** (Judge scores: this synthesis 33/40, full-unified 31, minimal-single-ro
   seed slopes instead of stepping.
 - **Phase 5 — Commodity mean-offset re-centring (DECISION 3).** Centre the long-run commodity
   mean with a single named constant `commodityEventMeanOffset` rather than hand-balanced downside
-  events. Rationale (Andreas): one-sided-up *event* shocks are realistic (supply disruptions
+  events. **Implementation precision — a level offset, NOT a per-tick drift:** subtract the
+  constant from the AR(1)'s mean-reversion *centre* (`commodityShock = grey + fast −
+  commodityEventMeanOffset`) so the price reverts to a *shifted* centre; do **not** add an
+  accumulating negative drift term, which would march the price toward −∞ — that's the wrong model.
+  Rationale (Andreas): one-sided-up *event* shocks are realistic (supply disruptions
   spike up, grind down slow), and the offset localizes "keep the mean honest" into one knob —
   add/retune an event, re-measure its average contribution, nudge the constant — instead of
   taxing every future event with a compensating counter-event. Apply it to **both** the chart and
@@ -128,6 +132,15 @@ layer.** (Judge scores: this synthesis 33/40, full-unified 31, minimal-single-ro
 - **Phase 8 — Consolidation sweep + final recalibration.** Everything on; ≥1000-seed spiral
   sweep; re-measure commodity band; tune home-POV feel; re-enable events across the suite; retire
   the two planning docs; update ARCHITECTURE.md + POLICY.md.
+- **Phase 9 — Content sprint (PLACEHOLDER — NOT YET DETAILED).** The deliberately-deferred payoff
+  of the overhaul: once Phases 0–8 have settled the template format (so events authored now won't
+  need reworking), write a **batch of new event content** for *variety and flavour* across all 6
+  archetypes — distinct from the handful of downside/commodity/`creditCrunch` events Phases 5–6 add
+  for purely *mechanical* reasons. **This needs its own detailing pass before building** (per-
+  archetype gaps, boom/upside/downside variety, which existing templates feel thin, how many to
+  add). Recorded here only so we don't forget it — the mechanics overhaul above is *not* the same
+  thing as growing the catalog. *(Phase 8 retires the two planning docs; carry this reminder over
+  into ARCHITECTURE.md or a fresh content-sprint note so it survives that cleanup.)*
 
 ---
 
