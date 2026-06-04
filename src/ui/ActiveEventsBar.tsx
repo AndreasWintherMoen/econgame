@@ -19,7 +19,14 @@ const REL_META: Record<Relevance, { color: string; label: string }> = {
 function relevanceOf(ev: ActiveEvent, viewerId: string): Relevance {
   if (ev.scope === "global") return "worldwide";
   const role = eventRole(ev, viewerId);
-  return role === "owner" ? "yours" : role === "target" ? "involves" : "abroad";
+  // "yours" is reserved for your OWN domestic event. An INTERNATIONAL event you're a party to —
+  // today always home-owned (a trade dispute you're in, a peer war the engine roots at home);
+  // later a peer-owned one targeting you — is a multi-nation affair, not purely your economy, so
+  // it grades "involves you", same as being a named target. (Once events can originate at any
+  // nation, a peer war owned by a peer with home untouched will simply fall through to "abroad".)
+  if (role === "owner") return ev.scope === "domestic" ? "yours" : "involves";
+  if (role === "target") return "involves";
+  return "abroad";
 }
 
 const PANEL: React.CSSProperties = {
