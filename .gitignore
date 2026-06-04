@@ -27,3 +27,8 @@ phase*.png
 # transient. A shared project-level .claude/settings.json (if ever added) stays trackable.
 .claude/*
 !.claude/settings.json
+
+# Planning / design scratch docs — exploratory, not as-built documentation. Proper
+# documentation lives in docs/ (ARCHITECTURE.md etc.) and IS tracked; planning/ is a
+# personal workspace for plans-in-flight and is deliberately untracked.
+planning/
