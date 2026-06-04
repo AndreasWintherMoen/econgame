@@ -212,7 +212,7 @@ These have real internal dynamics worth trusting and building on:
     — "originate at any nation" is the next refinement, after which a peer-owned event could
     target home and the strip's amber "involves you" grading would light up. (The **content
     sprint** that was the deferred payoff is now DONE — Phase 9 grew the catalog to 39
-    templates.) See `docs/events-overhaul-build-plan.md`.
+    templates.)
 - **Chairmen & traits** (`src/sim/chairmen.ts`, `src/sim/traits.ts`) — named chairs with
   term limits and a reappointment check; each chair carries a trait that nudges sim
   parameters (bidirectional — every trait has a downside). Successors are procedurally
@@ -361,8 +361,8 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
   events still originate at home ("originate at any nation" is the next refinement); (c) a deeper
   as-built writeup of the multilateral coupling internals (`stepFx` / `computeNationTrade`) — the
   peer engine is now summarized under "What's genuinely simulated", but its coupling could use a
-  dedicated pipeline section. See `docs/foreign-nations-rework-plan.md` and
-  `docs/events-overhaul-build-plan.md`. The old "don't tune the stub" warning no longer applies.
+  dedicated pipeline section. See `docs/foreign-nations-rework-plan.md`. The old "don't tune the
+  stub" warning no longer applies.
   - *FX drift (was: home currency slid one-way for decades) — partially addressed.* The peer
     FX update applied UIP carry drift with **no long-run anchor**, so any persistent
     home-vs-peer real-rate gap compounded multiplicatively to the `[0.2, 5.0]` clamp (the

@@ -171,7 +171,7 @@ catalog **17 → 39 templates** (22 new — commodity boom / oil glut / bumper h
 commodity, a strike family, trade deal, external demand slump, FDI gigafactory & data-centre,
 sporting event, migration / brain-drain, rent shock, wage settlement, etc.), each archetype-
 flavoured via affinities, net-negative-leaning by design. See `docs/foreign-nations-rework-plan.md`
-and `docs/events-overhaul-build-plan.md`. Remaining tails: the **originate-at-any-nation**
+and `docs/ARCHITECTURE.md` (→ "World events"). Remaining tails: the **originate-at-any-nation**
 refinement (international/global events are still rooted at home), and a full as-built rewrite of
 the ARCHITECTURE.md peer section.
 

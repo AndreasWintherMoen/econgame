@@ -24,8 +24,7 @@ retained home numeraire. 187 tests green. All committed.
 rework):**
 
 1. ~~**Commodity-cycle channel**~~ ✅ **DONE.** Follow-up (commodity-event upward asymmetry) was
-   fixed by the events overhaul's `commodityEventMeanOffset` re-centring — see
-   `docs/events-overhaul-build-plan.md`.
+   fixed by the events overhaul's `commodityEventMeanOffset` re-centring — see `docs/ARCHITECTURE.md`.
 2. ~~**Multilateral-FX / trade rework**~~ ✅ **DONE 2026-06-02.** Built as a read-layer (no FX-state
    migration): `computeNationTrade(self, partners)` — home (numeraire, fxVsHome 1.0) and every peer
    alike — derives each nation's effective FX index + net-export drag from cross-rate ratios off a
@@ -43,9 +42,9 @@ rework):**
 3. ~~**Events-system overhaul**~~ ✅ **DONE 2026-06.** Symmetric per-nation events on id-salted
    sub-streams (killed the host-order-dependence), effect envelopes, chained boom→bust, vulnerability-
    gated crises, archetype affinities, global broad-output, the commodity mean-offset, and a per-nation
-   colour-graded news UI. Plan + as-built record: `docs/events-overhaul-build-plan.md` (the old
-   `events-overhaul-plan.md` / `event-envelopes-plan.md` directions were folded in and retired; the
-   as-built model now lives in `docs/ARCHITECTURE.md`).
+   colour-graded news UI, plus the Phase 9 content sprint (catalog 17 → 39 templates). As-built
+   record: `docs/ARCHITECTURE.md` (the build-plan, and the older `events-overhaul-plan.md` /
+   `event-envelopes-plan.md` directions, were folded in and retired).
 4. **Nation-picker** (+ batch the small polish here) — the CAPSTONE: do it LAST so "play as any
    archetype" inherits all the above for free with minimal rework. The kept-on-file basket-numeraire
    stepFx generalization (symmetric carry vs world-average) is the FX piece to revisit here. Small
