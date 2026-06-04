@@ -22,3 +22,8 @@ coverage
 # playwright artifacts (used during manual UI verification)
 .playwright-mcp
 phase*.png
+
+# Claude Code local/runtime state — settings.local.json is per-user, the lock is
+# transient. A shared project-level .claude/settings.json (if ever added) stays trackable.
+.claude/*
+!.claude/settings.json
