@@ -23,7 +23,7 @@ const ROW: React.CSSProperties = {
   fontSize: 13,
 };
 
-/** Relevance tag for event SHOCKS (yours / abroad / worldwide). Deliberately NEUTRAL (no
+/** Relevance tag for event SHOCKS (domestic / abroad / worldwide). Deliberately NEUTRAL (no
  * relevance colour) so it doesn't fight the KIND colour already on the row — it's a quiet
  * metadata pill, not a second colour-code. Other kinds (decisions / releases / milestones)
  * carry no relevance, so they get no tag. */

@@ -7,11 +7,11 @@ import { useViewedNation } from "./useViewed";
 /** Colour + label for each relevance bucket. The CLASSIFICATION (relevanceOf) lives in
  * sim/events.ts, shared with the news-feed type tag; here we only style it. POV-relational, so
  * the same event reads differently from each seat (a peer's domestic event is "irrelevant" from
- * your POV but "yours" from that peer's). The strip filters out "irrelevant" entirely, so that
+ * your POV but "domestic" from that peer's). The strip filters out "irrelevant" entirely, so that
  * grey only ever styles the boundary — switch to a nation's POV to see its domestic life. */
 const REL_META: Record<EventRelevance, { color: string; label: string }> = {
   worldwide: { color: "#b392f0", label: "worldwide" }, // violet — global, hits everyone
-  yours: { color: "#ffb84d", label: "yours" }, // amber — your own economy
+  domestic: { color: "#ffb84d", label: "domestic" }, // amber — your own economy
   abroad: { color: "#4ea1ff", label: "abroad" }, // blue — international, you're a party
   irrelevant: { color: "#6b7682", label: "irrelevant" }, // grey — a foreign domestic affair
 };

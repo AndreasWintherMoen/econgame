@@ -1461,16 +1461,16 @@ export function eventRole(ev: ActiveEvent, nationId: string): EventRole {
 }
 
 /** How an event relates to a nation, POV-relative (the classification the world-events strip
- * colours by and the news feed tags): "yours" (its own DOMESTIC event), "abroad" (an
+ * colours by and the news feed tags): "domestic" (its own DOMESTIC event), "abroad" (an
  * INTERNATIONAL event it's a party to — owner of a non-domestic event, or a named target),
  * "worldwide" (a GLOBAL event, hits everyone), or "irrelevant" (a foreign nation's own domestic
  * affair that doesn't touch it). Priority: global first, then the nation's role + the scope. The
  * SAME event reads differently from each seat — a peer's domestic event is "irrelevant" from
- * yours but "yours" from the peer's. Pure; built on `eventRole`. */
+ * "irrelevant" from yours but "domestic" from the peer's. Pure; built on `eventRole`. */
 export function relevanceOf(ev: ActiveEvent, nationId: string): EventRelevance {
   if (ev.scope === "global") return "worldwide";
   const role = eventRole(ev, nationId);
-  if (role === "owner") return ev.scope === "domestic" ? "yours" : "abroad";
+  if (role === "owner") return ev.scope === "domestic" ? "domestic" : "abroad";
   if (role === "target") return "abroad";
   return "irrelevant";
 }
