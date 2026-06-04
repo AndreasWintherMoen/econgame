@@ -5,29 +5,35 @@ import { currentMacro } from "../sim/types";
 import { useViewedNation } from "./useViewed";
 
 /** How an event relates to the viewing nation — a RELEVANCE axis (distinct from the News
- * tab's KIND axis), used to colour-grade the strip so the events that actually concern you
- * stand out from ambient world news. Priority: global scope first (it hits everyone,
- * including you), then your relationship to a non-global event. POV-relational by design
- * (grades against `viewerId`), so it stays correct if the strip ever becomes POV-aware and
- * rides the future "events originate at any nation" upgrade. */
-type Relevance = "worldwide" | "yours" | "involves" | "abroad";
+ * tab's KIND axis), used to colour-grade the strip. POV-relational (grades against
+ * `viewerId`), so the SAME event reads differently from each seat: a peer's domestic event is
+ * "irrelevant" from your POV but "yours" from that peer's. Priority: global scope first (it
+ * hits everyone), then your relationship to a non-global event. Buckets:
+ *   • yours       — your OWN domestic event
+ *   • abroad      — an INTERNATIONAL event you're caught up in (a trade dispute you're in, a
+ *                   peer war; later a peer-owned event targeting you) — happening between
+ *                   nations, but it concerns you
+ *   • worldwide   — a global event (hits everyone, including you)
+ *   • irrelevant  — a foreign nation's own DOMESTIC affair that doesn't touch you (the strip
+ *                   filters these out — switch to that nation's POV to see them). */
+type Relevance = "worldwide" | "yours" | "abroad" | "irrelevant";
 const REL_META: Record<Relevance, { color: string; label: string }> = {
   worldwide: { color: "#b392f0", label: "worldwide" }, // violet — global, hits everyone
   yours: { color: "#4ea1ff", label: "yours" }, // blue — your own economy
-  involves: { color: "#ffb84d", label: "involves you" }, // amber — you're a named party
-  abroad: { color: "#6b7682", label: "abroad" }, // grey — elsewhere (dimmed)
+  abroad: { color: "#ffb84d", label: "abroad" }, // amber — international, you're a party
+  irrelevant: { color: "#6b7682", label: "irrelevant" }, // grey — a foreign domestic affair
 };
 function relevanceOf(ev: ActiveEvent, viewerId: string): Relevance {
   if (ev.scope === "global") return "worldwide";
   const role = eventRole(ev, viewerId);
   // "yours" is reserved for your OWN domestic event. An INTERNATIONAL event you're a party to —
   // today always home-owned (a trade dispute you're in, a peer war the engine roots at home);
-  // later a peer-owned one targeting you — is a multi-nation affair, not purely your economy, so
-  // it grades "involves you", same as being a named target. (Once events can originate at any
-  // nation, a peer war owned by a peer with home untouched will simply fall through to "abroad".)
-  if (role === "owner") return ev.scope === "domestic" ? "yours" : "involves";
-  if (role === "target") return "involves";
-  return "abroad";
+  // later a peer-owned one targeting you — is a multi-nation affair, so it grades "abroad", same
+  // as being a named target. Everything else (a foreign nation's purely-domestic event that
+  // doesn't touch you) is "irrelevant" — and the strip filters those out entirely.
+  if (role === "owner") return ev.scope === "domestic" ? "yours" : "abroad";
+  if (role === "target") return "abroad";
+  return "irrelevant";
 }
 
 const PANEL: React.CSSProperties = {
@@ -95,7 +101,7 @@ export function ActiveEventsBar() {
 
   // POV-filtered, exactly like the News & events tab: show only events that TOUCH the viewed
   // nation (it owns them, is a named counterparty, or they're global). A foreign nation's
-  // purely-domestic events ("abroad") are NOT surfaced here — the only way to see another
+  // purely-domestic events ("irrelevant") are NOT surfaced here — the only way to see another
   // country's domestic life is to switch into its POV. `eventRole !== "none"` is the same
   // predicate `nationEventLog` (the News feed) uses, so the two surfaces always agree.
   const shown = cur.activeEvents.filter(
@@ -151,7 +157,7 @@ export function ActiveEventsBar() {
           const elapsedQ = Math.floor(elapsedWeeks / WEEKS_PER_QUARTER) + 1;
           const isLast = i === shown.length - 1;
           // Grade each (shown) event by how it concerns the viewer (see relevanceOf): a coloured
-          // left-edge bar + tinted name + a label. "abroad" never appears here — it's filtered out.
+          // left-edge bar + tinted name + a label. "irrelevant" never appears here — filtered out.
           const rel = relevanceOf(ev, viewer.id);
           const meta = REL_META[rel];
           // The OTHER nations this event involves (owner + targets, minus the viewer).
