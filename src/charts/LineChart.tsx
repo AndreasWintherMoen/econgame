@@ -72,6 +72,11 @@ export interface LineChartProps {
    * (instead of resetting to the `hiddenByDefault` seed each mount). Must be a
    * stable id, unique per chart. Omit for charts whose legend is ephemeral. */
   persistKey?: string;
+  /** Hide this chart's own legend UI while still honouring `legend.selected`
+   * for series visibility. Used when an external/shared legend drives the
+   * selection (e.g. the Sectors tab's one master legend over every chart). When
+   * several charts share a `persistKey`, that one legend controls them all. */
+  hideLegend?: boolean;
 }
 
 const PALETTE = ["#4ea1ff", "#ffb84d", "#7ee787", "#ff7b72", "#bc8cff"];
@@ -101,6 +106,7 @@ export function LineChart({
   y2Formatter,
   y2Scale,
   persistKey,
+  hideLegend,
 }: LineChartProps) {
   const chartRef = useRef<ReactECharts | null>(null);
   // `locallyHovered` is both rendered (gates the cross-chart sync line) and read
@@ -143,18 +149,54 @@ export function LineChart({
   const updateLegendRef = useRef(updateLegendSelected);
   updateLegendRef.current = updateLegendSelected;
 
+  // Shift-click "isolate" support. echarts' legendselectchanged event carries no
+  // keyboard modifier, so a capture-phase mousedown records whether shift was
+  // held; the handler then shows only the clicked series (or, when that series
+  // is already the sole visible one, restores all). The handler is bound once,
+  // so the live selection and series list are read through refs, not captured.
+  const shiftHeldRef = useRef(false);
+  const legendSelectedRef = useRef(legendSelected);
+  legendSelectedRef.current = legendSelected;
+  const seriesNamesRef = useRef<string[]>([]);
+  seriesNamesRef.current = series.map((s) => s.name);
+
   useEffect(() => {
     const inst = chartRef.current?.getEchartsInstance();
     if (!inst) return;
+    const dom = inst.getDom() as HTMLElement;
+    // Capture phase, so the shift flag is recorded before echarts handles the
+    // ensuing legend click.
+    const onDown = (e: MouseEvent) => {
+      shiftHeldRef.current = e.shiftKey;
+    };
+    dom.addEventListener("mousedown", onDown, true);
+
     const handler = (...args: unknown[]) => {
       const params = args[0] as
-        | { selected?: Record<string, boolean> }
+        | { name?: string; selected?: Record<string, boolean> }
         | undefined;
+      // Shift-click isolates: show only the clicked series — or, when it is
+      // already the sole visible one, restore every series. Computed from the
+      // pre-click selection, overriding echarts' default per-item toggle.
+      if (shiftHeldRef.current && params?.name) {
+        const names = seriesNamesRef.current;
+        const sel = legendSelectedRef.current;
+        const clicked = params.name;
+        const isVisible = (n: string) => sel[n] !== false;
+        const alreadyIsolated = names.every(
+          (n) => isVisible(n) === (n === clicked),
+        );
+        const next: Record<string, boolean> = {};
+        for (const n of names) next[n] = alreadyIsolated ? true : n === clicked;
+        updateLegendRef.current(next);
+        return;
+      }
       if (params?.selected) updateLegendRef.current({ ...params.selected });
     };
     inst.on("legendselectchanged", handler);
     return () => {
       inst.off("legendselectchanged", handler);
+      dom.removeEventListener("mousedown", onDown, true);
     };
   }, []);
 
@@ -285,7 +327,9 @@ export function LineChart({
     backgroundColor: "transparent",
     title: title ? { text: title, textStyle: { color: TEXT, fontSize: 14 } } : undefined,
     legend: {
-      show: series.length > 1,
+      // Hidden when an external/shared legend drives selection, but kept in the
+      // option so `selected` still governs which series are drawn.
+      show: !hideLegend && series.length > 1,
       textStyle: { color: TEXT_DIM },
       top: title ? 24 : 4,
       // Constrain to the right portion of the chart so many-item legends wrap
@@ -316,7 +360,17 @@ export function LineChart({
       left: 56,
       // Leave room on the right for the secondary axis's labels + name.
       right: hasY2 ? 56 : 16,
-      top: title ? (series.length > 5 ? 84 : 64) : 32,
+      // With the legend hidden, reclaim the band normally reserved for it (which
+      // would otherwise sit empty above the plot) — just leave room for a title.
+      top: hideLegend
+        ? title
+          ? 32
+          : 8
+        : title
+          ? series.length > 5
+            ? 84
+            : 64
+          : 32,
       bottom: 36,
     },
     tooltip: {

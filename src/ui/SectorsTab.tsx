@@ -11,8 +11,18 @@ import {
   latestGdpRelease,
   type MacroState,
   type PublishedStats,
+  type SectorState,
 } from "../sim/types";
-import { pct, pp, signedPct, stressBucket, stressColor, trailingYoY } from "./format";
+import {
+  pct,
+  pp,
+  signedPct,
+  stressBucket,
+  stressColor,
+  trailingYoY,
+  trailingYoYAt,
+} from "./format";
+import { useGameStore } from "../state/store";
 import { TimeRangeSelector } from "./TimeRangeSelector";
 
 // Distinct colors for the 10 sector lines, ordered to match
@@ -50,6 +60,26 @@ function visibleHistory(
   axis: TimeSeriesAxisProps,
 ): readonly MacroState[] {
   return history.filter((s) => s.week >= axis.xMin && s.week <= axis.xMax);
+}
+
+/** Build one line per sector (in DEFAULT_SECTOR_PARAMS order) from the visible
+ * weekly history, picking each point's value from that sector's state. Shared by
+ * the aggregate output-gap / inflation / credit-growth / leverage charts so they
+ * colour and label sectors identically (line colour ties back to the table's
+ * stress rows via SECTOR_COLORS). */
+function sectorLines(
+  visible: readonly MacroState[],
+  pick: (sector: SectorState) => number,
+) {
+  return DEFAULT_SECTOR_PARAMS.map((p, i) => ({
+    name: p.shortName,
+    longName: p.name,
+    color: SECTOR_COLORS[i],
+    data: visible.map((s) => {
+      const sector = s.sectors[i];
+      return [s.week, sector ? pick(sector) : 0] as const;
+    }),
+  }));
 }
 
 /** Trailing 1y change in a sector's leverage. Runs always have ≥10y of pre-
@@ -112,6 +142,81 @@ const CARET: React.CSSProperties = {
   width: 8,
 };
 
+// Persist key shared by ALL six aggregate sector charts, so they read one
+// selection map instead of six independent ones — the master legend below writes
+// it, toggling a sector across the whole tab at once. (The charts' own legends
+// are hidden in favour of this single legend.)
+const SECTORS_LEGEND_KEY = "sectors-all";
+
+/** One legend for the whole Sectors tab. Click a sector to toggle it across
+ * every chart; shift-click to isolate it (and shift-click the isolated one again
+ * to restore all) — the same gesture the per-chart legends use, here applied to
+ * all six charts at once via the shared SECTORS_LEGEND_KEY selection. A sector
+ * is visible unless explicitly set false, matching how LineChart reads the map. */
+function SectorLegend() {
+  const stored = useGameStore((s) => s.chartLegends[SECTORS_LEGEND_KEY]);
+  const setChartLegend = useGameStore((s) => s.setChartLegend);
+  const sel = stored ?? {};
+  const names = DEFAULT_SECTOR_PARAMS.map((p) => p.shortName);
+  const isVisible = (name: string) => sel[name] !== false;
+
+  const onChipClick = (e: React.MouseEvent, name: string) => {
+    const next: Record<string, boolean> = {};
+    if (e.shiftKey) {
+      const alreadyIsolated = names.every((n) => isVisible(n) === (n === name));
+      for (const n of names) next[n] = alreadyIsolated ? true : n === name;
+    } else {
+      for (const n of names) next[n] = isVisible(n);
+      next[name] = !isVisible(name);
+    }
+    setChartLegend(SECTORS_LEGEND_KEY, next);
+  };
+
+  return (
+    <div
+      title="Click a sector to toggle it on every chart · shift-click to isolate it"
+      style={{
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "center",
+        gap: "4px 12px",
+        userSelect: "none",
+      }}
+    >
+      {DEFAULT_SECTOR_PARAMS.map((p, i) => {
+        const name = p.shortName;
+        const vis = isVisible(name);
+        return (
+          <span
+            key={name}
+            title={p.name}
+            onClick={(e) => onChipClick(e, name)}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 5,
+              cursor: "pointer",
+              fontSize: 12,
+            }}
+          >
+            <span
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: "50%",
+                background: vis ? SECTOR_COLORS[i] : "#3a414a",
+              }}
+            />
+            <span style={{ color: vis ? "var(--text)" : "var(--text-dim)" }}>
+              {name}
+            </span>
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
 export function SectorsTab() {
   const run = useViewedRun();
   const axis = useTimeSeriesAxis();
@@ -124,22 +229,49 @@ export function SectorsTab() {
   // latest quarter-end release rather than recomputed from weekly true history.
   const gdpRelease = latestGdpRelease(run);
 
-  const creditGrowthSeries = DEFAULT_SECTOR_PARAMS.map((p, i) => ({
+  // Weekly per-sector series (one line per sector). Output gap and inflation are
+  // small percentages; credit growth is annualised (× 52) like the table column;
+  // leverage is a raw ratio (×).
+  const outputGapSeries = sectorLines(visible, (s) => s.outputGap * 100);
+  const inflationSeries = sectorLines(visible, (s) => s.inflation * 100);
+  const creditGrowthSeries = sectorLines(visible, (s) => s.creditGrowth * 52 * 100);
+  const leverageSeries = sectorLines(visible, (s) => s.leverage);
+
+  // GDP contribution is published quarterly on the GDP release (not weekly), so
+  // it's plotted from the release stream — one step per quarter, matching the
+  // table's "GDP contr." column and the accordion detail panel. Interim (CPI/U)
+  // releases carry no sectorGdpContributions, so they're skipped.
+  const visibleReleases = run.releases.filter(
+    (r) => r.releasedAtWeek >= axis.xMin && r.releasedAtWeek <= axis.xMax,
+  );
+  const gdpContribSeries = DEFAULT_SECTOR_PARAMS.map((p, i) => ({
     name: p.shortName,
     longName: p.name,
     color: SECTOR_COLORS[i],
-    data: visible.map(
-      (s) => [s.week, (s.sectors[i]?.creditGrowth ?? 0) * 52 * 100] as const,
-    ),
+    data: visibleReleases.flatMap((r) => {
+      const c = r.sectorGdpContributions?.[i];
+      return c === undefined ? [] : [[r.releasedAtWeek, c * 100] as const];
+    }),
   }));
 
-  const leverageSeries = DEFAULT_SECTOR_PARAMS.map((p, i) => ({
+  // Δ leverage = trailing-1y change in each sector's leverage (same definition as
+  // the table's "Δ leverage" column, here as a series). The 52-week lookback runs
+  // over the FULL history (not the visible slice) so the line is defined right to
+  // the left edge of the window; points are then filtered to the visible range.
+  // The first warmup year has no year-ago value, so those points are dropped.
+  const dLeverageSeries = DEFAULT_SECTOR_PARAMS.map((p, i) => ({
     name: p.shortName,
     longName: p.name,
     color: SECTOR_COLORS[i],
-    data: visible.map(
-      (s) => [s.week, s.sectors[i]?.leverage ?? p.initialLeverage] as const,
-    ),
+    data: run.history.flatMap((s, idx) => {
+      if (s.week < axis.xMin || s.week > axis.xMax) return [];
+      const yoy = trailingYoYAt(
+        run.history,
+        idx,
+        (h) => h.sectors[i]?.leverage ?? 0,
+      );
+      return yoy === null ? [] : [[s.week, yoy * 100] as const];
+    }),
   }));
 
   return (
@@ -237,19 +369,62 @@ export function SectorsTab() {
       <div
         style={{
           display: "flex",
-          justifyContent: "flex-end",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: 16,
+          flexWrap: "wrap",
         }}
       >
+        <SectorLegend />
         <TimeRangeSelector />
       </div>
 
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "1fr 1fr",
+          gridTemplateColumns: "1fr 1fr 1fr",
           gap: 12,
         }}
       >
+        <div style={PANEL}>
+          <LineChart
+            title="Sector output gap"
+            yName="%"
+            yFormatter={(v) => `${v.toFixed(1)}%`}
+            series={outputGapSeries}
+            refLines={[{ value: 0 }]}
+            height={260}
+            persistKey={SECTORS_LEGEND_KEY}
+            hideLegend
+            {...axis}
+          />
+        </div>
+        <div style={PANEL}>
+          <LineChart
+            title="Sector GDP contribution (trailing 1y)"
+            yName="pp"
+            yFormatter={(v) => `${v.toFixed(2)} pp`}
+            series={gdpContribSeries}
+            refLines={[{ value: 0 }]}
+            height={260}
+            persistKey={SECTORS_LEGEND_KEY}
+            hideLegend
+            {...axis}
+          />
+        </div>
+        <div style={PANEL}>
+          <LineChart
+            title="Sector inflation"
+            yName="%"
+            yFormatter={(v) => `${v.toFixed(1)}%`}
+            series={inflationSeries}
+            refLines={[{ value: 0 }]}
+            height={260}
+            persistKey={SECTORS_LEGEND_KEY}
+            hideLegend
+            {...axis}
+          />
+        </div>
         <div style={PANEL}>
           <LineChart
             title="Sector credit growth (a.r.)"
@@ -257,7 +432,9 @@ export function SectorsTab() {
             yFormatter={(v) => `${v.toFixed(1)}%`}
             series={creditGrowthSeries}
             refLines={[{ value: 0 }]}
-            height={320}
+            height={260}
+            persistKey={SECTORS_LEGEND_KEY}
+            hideLegend
             yScale
             {...axis}
           />
@@ -268,8 +445,23 @@ export function SectorsTab() {
             yName="×"
             yFormatter={(v) => `${v.toFixed(2)}×`}
             series={leverageSeries}
-            height={320}
+            height={260}
+            persistKey={SECTORS_LEGEND_KEY}
+            hideLegend
             yScale
+            {...axis}
+          />
+        </div>
+        <div style={PANEL}>
+          <LineChart
+            title="Sector Δ leverage (trailing 1y)"
+            yName="%"
+            yFormatter={(v) => `${v.toFixed(1)}%`}
+            series={dLeverageSeries}
+            refLines={[{ value: 0 }]}
+            height={260}
+            persistKey={SECTORS_LEGEND_KEY}
+            hideLegend
             {...axis}
           />
         </div>
