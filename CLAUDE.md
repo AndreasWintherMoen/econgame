@@ -147,10 +147,15 @@ calibration philosophy, invariants, and known weak spots — see **`docs/ARCHITE
 - **`docs/recessionary-bias-plan.md`** — recessionary-bias realism refinements; the core fixes
   shipped, the FX/trade re-tune and minor bias-coupled items are still pending.
 
-Known weak spot worth flagging up front: **the foreign nations (peers) are a deliberate
-stub** — a thin mean-field model, not a real economy — and their historical data looks
-unrealistic. Reworking them into a full simulation (parity with the home country) is a
-planned, wanted project. See `docs/ARCHITECTURE.md` → "Known weak spots."
+The foreign peers used to be a thin mean-field stub; that's no longer true. The
+**foreign-nations rework** (done 2026-06) made the 5 peers **full home-parity economies** —
+each runs the same `stepCountry` engine as home (real sectors, household tiers, markets,
+procedural governors), coupled by multilateral trade/FX/commodity contagion, with a read-only
+nation-POV UI. The **events-system overhaul** (done 2026-06) then made events symmetric and
+per-nation on top of that. See `docs/foreign-nations-rework-plan.md` and
+`docs/events-overhaul-build-plan.md`. Remaining tails: a per-archetype event **content sprint**
+(Phase 9), the **originate-at-any-nation** refinement (international/global events are still
+rooted at home), and a full as-built rewrite of the ARCHITECTURE.md peer section.
 
 ## Other notes
 

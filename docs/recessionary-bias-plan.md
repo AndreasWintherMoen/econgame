@@ -56,8 +56,9 @@ real refinements plus the warmup, and explicitly **keeps** two behaviors.
 config.neutralRealRate`, where `neutralRealRate` (0.0098) is a **short-rate** r\*. The long leg
 carries an ~80 bp term premium (`termPremium(120) ≈ termPremiumPerYear·10`), so at the labeled
 neutral nominal rate the blended real rate is ~+30–48 bp above the benchmark — the dial reads
-"neutral" while policy is mildly tight. (Peers already judge neutrality against the short real
-rate they actually use, `peerStep.ts:75-76` — only home is inconsistent.)
+"neutral" while policy is mildly tight. (This is now moot for the home/peer split: since the
+foreign-nations rework, peers and home share one neutral/IS path in `stepCountry` — `peerStep.ts`
+is FX/trade only. Fix 1 below applies uniformly.)
 
 **Fix:** subtract the steady-state (neutral-balance-sheet) term-premium contribution from
 `longReal` before blending, computed from config (`termPremiumPerYear·10`), so the IS curve's
@@ -141,6 +142,13 @@ parameterized this is a cheap add.
 
 ## FX / trade channel (deferred here from the 2026-05 pass — re-tune jointly)
 
+> **⚠️ SUPERSEDED (2026-06).** This section predates the **multilateral-FX/trade rework** and the
+> **foreign-nations rework**. `peerStep.ts` is now ~120 lines and the identifiers referenced below
+> (`fxIndex`, `prevFxIndex`, `homeFxShock`, the `peerStep.ts:332-358`/`351-354` line refs) no longer
+> exist — trade is now `computeNationTrade` (multilateral, frozen prev-frame). **Do NOT apply the
+> "drop the ×DT" recommendation:** the as-built deliberately keeps the per-quarter→weekly `×DT`
+> scaling. Kept for historical context only.
+
 Two FX/trade findings strengthen a *gap* input and want re-calibration alongside the above:
 - **Trade channel ~13× too weak** (`peerStep.ts:351-354`): `netExportsContribution` is
   `×DT`-scaled but added to the freshly-rebuilt aggregate gap (which doesn't accumulate). Drop the
@@ -153,6 +161,12 @@ Two FX/trade findings strengthen a *gap* input and want re-calibration alongside
   `netExportsContribution`. Drop the dead `prevFxIndex`.
 
 ## Related but separate: peer (foreign-nation) volatility
+
+> **⚠️ SUPERSEDED (2026-06).** Peers are no longer a "stub": the **foreign-nations rework** made them
+> full home-parity economies (real sectors / household tiers / markets / governors via `stepCountry`,
+> with per-nation signed `commodityExposure`). The "one aggregate inflation/output equation" framing
+> below is historical; peer histories are now structural. The `commoditySensitivity` insulation
+> asymmetry (last bullet) is resolved — every nation feels its own commodity exposure.
 
 The wild peer swings (e.g. −10% → +20% inflation over a few years) are mostly the **known
 foreign-nations stub**, not this: each peer is one aggregate inflation/output equation with big

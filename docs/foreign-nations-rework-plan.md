@@ -191,7 +191,7 @@ where they are, turning a terrifying whole-codebase type migration into a contai
 extraction + a peer upgrade.
 
 **Home is just the player-flagged archetype nation.** There are already six archetypes in
-`archetypes.ts` — the five peers plus a `"default"` advanced-services one that home implicitly
+`archetypes.ts` — the five peers plus a `"advancedServices"` advanced-services one that home implicitly
 *is*. Principle: **all six nations are built by one uniform generator from their archetype
 (sector composition + dynamics profile); the only thing that makes home special is a "player"
 flag.** At world-generation we build six `CountryEconomy` objects, then place the
@@ -201,7 +201,7 @@ is no longer a hand-named special case, and "choose which nation you play as" is
 which archetype gets the player flag at startup* — **without** the riskier "rip every home
 field into a uniform `countries[]` array" refactor. (You're appointed to one central bank and
 run it; nation choice is a startup decision, not a mid-game swap, so top-level home is fine.)
-Concrete near-term tasks this implies: give the `"default"` archetype a fixed name + a dynamics
+Concrete near-term tasks this implies: give the `"advancedServices"` archetype a fixed name + a dynamics
 profile, and remove the country-name field from the setup screen (the name comes from the
 archetype, like the peers'). The nation-*picker* UI itself is deferred (see Phase 6 / future).
 
@@ -320,7 +320,7 @@ Split the scary refactor into TWO sub-steps with different, complementary safety
 ### Phase 2 — Promote peers to full economies (sim) — DONE 2026-06-02 (commit 7b2d89c)
 **Done:** `nations.ts` builds every nation (home + 5 peers) from its archetype sector composition
 (`archetypes.ts`, finally consumed) + a structural `NationProfile` (r*, target, trade weights, FX
-dynamics); home is the player-flagged `default` archetype and reproduces the old home seed.
+dynamics); home is the player-flagged `advancedServices` archetype and reproduces the old home seed.
 `CountryEconomy` gained id/name/archetypeId/profile + bilateral fxVsHome/fxAnchor/fxShock;
 `MacroState.peers` is now `CountryEconomy[]`. The world loop steps each peer through the SAME
 `stepCountry` as home (its CB = the shared `centralBankPolicy`, deciding quarterly, on its own RNG
@@ -338,7 +338,7 @@ to trade-in for now. Original scope notes below.
   — **finally consume the parked `archetypes.ts` sector compositions** (energy-heavy, agrarian,
   finance-heavy, …) plus the `ARCHETYPE_PROFILES` dynamics knobs. Households, sectors, yield
   curve, markets, credit, financial stress, CB balance sheet. **Home is regenerated through this
-  same path** as the player-flagged `"default"` archetype (give that archetype a fixed name + a
+  same path** as the player-flagged `"advancedServices"` archetype (give that archetype a fixed name + a
   dynamics profile). The player flag is the only asymmetry.
 - Step every peer through `stepCountry`, with `centralBankPolicy` (Phase 0) producing its
   `Decisions`. Build the `stepWorld` loop.

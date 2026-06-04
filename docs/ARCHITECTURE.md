@@ -193,8 +193,14 @@ These have real internal dynamics worth trusting and building on:
     during crises — e.g. a banking crisis or housing bust collapses finance/housing credit
     specifically while leaving healthcare/government roughly untouched.
   - **Per-nation news.** Each nation's news feed is *derived* from `activeEvents` history by
-    `eventRole` (`nationEventLog`) — home sees only what touches it, each peer its own world;
-    the dashboard's colour-graded "Active world events" strip is the only all-nations view.
+    `eventRole` (`nationEventLog`) — home sees only what touches it, each peer its own world. The
+    dashboard's colour-graded "Active world events" strip is **POV-filtered to the same set** (it
+    uses the same `eventRole(ev, viewer) !== "none"` predicate), so a foreign nation's purely-
+    domestic events are NOT shown — switch into a nation's POV to see its domestic life. Both the
+    strip and the news feed classify each event by `relevanceOf` (sim/events.ts, POV-relative):
+    *domestic* (your own), *abroad* (an international event you're a party to), *worldwide*
+    (global), *irrelevant* (a foreign domestic affair — filtered out); the news feed shows it as a
+    small type tag, the strip as a coloured left-edge bar.
   - **Known limitation:** international/global events are still rooted at home (`ownerId="home"`)
     — "originate at any nation" is the next refinement, after which a peer-owned event could
     target home and the strip's amber "involves you" grading would light up. A **content sprint**
@@ -234,7 +240,7 @@ appear in old design docs as a 9th tool but were **never implemented as a player
 "emergency"-flavored effects exist only inside the event system.
 
 **FX intervention** is a *standing* order (`fxFlowQuarterly`, units/quarter), sticky like the
-QE flow. Each week the effect (`effectiveWeekly × fxInterventionElasticity × mult`) is **routed
+QE flow. Each week the effect (`effectiveWeekly × fxRoutingElasticity × mult`) is **routed
 onto the bilateral cross-rates** (every peer's `fxVsHome` is multiplied by `exp(effect)`, clamped),
 so intervention moves the actual cross-rate lines and home's effective index falls out of them
 (multilateral-FX rework Phase 1). Because the routed rates are *stored*, the push **persists** and
@@ -400,8 +406,8 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
 | `sectors.ts` | 10-sector parameters and sector identities. |
 | `households.ts` | 5 income tiers + the default "double trigger". |
 | `markets.ts` | Yield curve, term premium, equity, forward-guidance pricing. |
-| `peers.ts` / `peerStep.ts` | Foreign peers (the stub) + trade/FX coupling + `peerUnemployment`. |
-| `archetypes.ts` | Country sector-composition presets — staged for the peer rework; the id mapping is consumed, the sector-composition data is not yet. |
+| `peers.ts` / `peerStep.ts` | Foreign-peer types/generation + peer FX (bilateral vs home numeraire) & multilateral trade coupling (`computeNationTrade`) + `peerUnemployment`. Peer *economies* run via the shared `stepCountry`. |
+| `archetypes.ts` | Country sector-composition presets (`COUNTRY_ARCHETYPES`), consumed by `nations.ts` (`sectorParamsFor` → `generateCountryEconomy`) to build each nation's real sectors. |
 | `events.ts` | World-event catalog and effect aggregation. |
 | `chairmen.ts` / `traits.ts` | Chair persona, reappointment, trait modifiers. |
 | `clamp.ts` | `softClamp` / `softFloor` limiters. |

@@ -616,7 +616,10 @@ synthetic sweeps couldn't — all of them OUTSIDE the household layer.
    itself is gone. Once an instance is culled, the template is eligible again, so
    *sequential* repeats remain fine. Regression tests added to `events.test.ts`;
    1500-seed sweep confirms the deflation-spiral floor is unchanged-to-slightly-
-   shallower (removing the amplifier can only reduce tail depth).
+   shallower (removing the amplifier can only reduce tail depth). *(Later note: the
+   events-system overhaul split `rollEvent` into `rollDomesticEvent` /
+   `rollInternationalEvent` / `rollChainSuccessors`; this no-self-clone dedup lives
+   in the per-nation roll functions now — grep those, not `rollEvent`.)*
 2. **[FIXED 2026-06-01] Published default rate not floored at 0.** `publish.ts` mapped
    `t.defaultRate + noise` with **no `Math.max(0,…)`** (every other published level
    IS floored). The top tier (true default ~0.08%) could read slightly negative after
@@ -631,17 +634,16 @@ synthetic sweeps couldn't — all of them OUTSIDE the household layer.
 4. **Income-share column sums to 101% — cosmetic, LEFT BY CHOICE.** Integer rounding
    (true shares sum to 1). Andreas doesn't mind the rounding artifact; not worth a fix.
 
-### Confirmed weak spot → THE NEXT PROJECT: foreign-nations peers
-Peers showed **cartoon inflation (15–43%)** with policy rates 7–26% — the deliberate
-thin "mean-field" stub misbehaving (pre-existing, untouched by the household work).
-This contaminates the home FX (peers hyperinflate → home currency appreciates fast,
-index 1.14+) which leaks into home trade/output, so this run's FX/external reads are
-tainted (the domestic story stays clean). **Next: rework the foreign nations into a
-proper simulation** (parity with home) so FX/trade/external shocks become
-trustworthy — the #1 wanted rework in `docs/ARCHITECTURE.md`.
+### Foreign-nations peers — ✅ REWORKED SINCE (2026-06)
+At the time of this analysis peers showed **cartoon inflation (15–43%)** with policy rates
+7–26% — the old thin "mean-field" stub misbehaving, which contaminated home FX/trade. That
+**foreign-nations rework has since shipped**: peers are now full home-parity economies (real
+sectors / household tiers / markets / governors via `stepCountry`, with multilateral trade/FX
+coupling), so FX/external reads are no longer tainted by a stub. See
+`docs/foreign-nations-rework-plan.md`. (Historical note kept for context.)
 
 ### Parked ideas (consolidated, rough value order)
-- **Foreign-nations rework** — the next project (above).
+- ~~**Foreign-nations rework**~~ — ✅ DONE (2026-06), see above.
 - **Event system:** dedup of duplicate events DONE (bug #1, 2026-06-01). Still
   parked: distributional incidence — let events hit tiers differently (austerity &
   energy shocks regressive; pandemic forced-saving/forbearance), being careful not

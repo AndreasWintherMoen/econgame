@@ -211,7 +211,15 @@ and the Phase 9 content sprint above.*
   during the seed-777 Phase-7 playtest.
 
 - ✅ **DONE — [UX FEATURE] Colour-grade the "Active world events" strip by relevance-to-the-viewer.**
-  (The amber "involves you" bucket awaits the originate-at-any-nation refinement to actually fire.)
+  **AS-BUILT differs from the spec below** (the proposal was iterated in play): final buckets are
+  `relevanceOf` (sim/events.ts, type `EventRelevance` in sim/types.ts, shared by strip + news feed):
+  **domestic** (your own domestic event → AMBER), **abroad** (an international event you're a party
+  to → BLUE), **worldwide** (global → VIOLET), **irrelevant** (a foreign nation's own domestic affair
+  → GREY). The strip is **POV-filtered** (it drops "irrelevant" — same `eventRole !== "none"` predicate
+  as the News feed — so a foreign nation's domestic events are hidden; switch to its POV to see them),
+  and the **News & events tab** shows each shock's relevance as a small neutral type tag. The
+  originate-at-any-nation refinement is still what makes "abroad" fully correct for peer wars (home
+  isn't a combatant) + lets a peer-owned event target home. The spec as originally proposed:
   `ActiveEventsBar.tsx` rendered every active event in one amber tone. Grade each row by the
   event's relationship to the viewing nation, derived from `scope` + `eventRole(ev, viewerId)` — a
   *relevance* axis, distinct from the News tab's *kind* axis (decision/shock/release/milestone). Four

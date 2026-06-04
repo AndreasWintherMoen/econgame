@@ -46,7 +46,7 @@ supersession, and events.
 | 2 | `step.ts:336-338` — Phillips α | `alphaPi = pcExpectationsBase + pcExpectationsCredibilityWeight·cred`; more weight on (already-anchored) expectations vs. lagged inflation. **Double-anchors** the Phillips curve. |
 | 3 | `markets.ts:63-67` — guidance pricing | guided rate path blended into expected short rates with weight `cred·forwardGuidanceWeightMultiplier`. |
 | 4 | `chairmen.ts` — reappointment | final-tenure credibility moves the reappointment probability. |
-| 5 | `peerStep.ts` — peers | peers carry their own credibility analog (thin). |
+| 5 | `step.ts` (`stepCountry`) — peers | since the foreign-nations rework each peer runs the **full home-parity** credibility dynamics (a real `credibility` field, not a thin analog); it gates the peer's own crisis fragility. `peerStep.ts` no longer touches credibility. |
 
 And `inflationExpected` itself (consumer #1's output) is consumed by: the displayed real
 rate and the IS curve's `shortReal`/`longReal` (`step.ts:294,308`), the Phillips curve
@@ -162,7 +162,8 @@ sanity-check amendment — see §6.1).
   `max(credInflation, credCommitment)`) that never falls below today's `floor + (1−floor)·cred`
   for *any* chair — else a hawk with low `credCommitment` weakens the deflation-side anchor.
   Keep a derived `credibility` scalar for UI/reappointment to minimize churn. **Peers stay
-  scalar** (resolved §8 open question — they're a stub slated for rework). Re-sweep with a
+  scalar** (resolved §8 open question — peers run the full scalar credibility law of motion via
+  `stepCountry`; the two-sided `credInflation`/`credCommitment` split is home-only for now). Re-sweep with a
   *hawkish low-`credCommitment`* warmup chair (the new worst case).
 
 - **Phase 4 — reputation + legibility (planned, RE-SCOPED).** The law of motion is *already* a
@@ -256,7 +257,7 @@ sanity-check amendment — see §6.1).
   Reputation as a chart is good gameplay *and* realistic, but may over-reveal the model.
   Breakevens (coupled with the IRP) are the immersion-safe way in. Phase 1 added no new chart.
 - **Two-sided defaults & chair traits.** How hawk/dove traits split into `credInflation` vs.
-  `credCommitment` starting values. **Peers: resolved — stay scalar** (a stub slated for rework).
+  `credCommitment` starting values. **Peers: resolved — stay scalar** (they run the full scalar credibility via `stepCountry`; the two-sided split is home-only).
 - **How asymmetric** should build-vs-lose be? The stock already has mild asymmetry; start from
   there. The spiral cap already supplies the scary nonlinearity at the low end.
 - **Should financial stress erode credibility directly?** Today credibility moves only with
