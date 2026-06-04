@@ -661,3 +661,119 @@ describe("events — global broad output destruction (Phase 8)", () => {
     expect(peerEff.supplyShock).toBe(0);
   });
 });
+
+describe("events — Phase 9 content (chains / mutex / two-sided commodity)", () => {
+  const FORCE = 100; // probabilityScale that forces every eligible chain to fire
+  const arch: ArchetypeId = "advancedServices"; // flat affinity — clean baseline
+
+  // --- New chains ---
+  it("a tech mania chains into a bubble pop on expiry", () => {
+    const parent = mkEvent({ templateId: "techMania", tier: 3, ownerId: "home", durationWeeks: 100 });
+    const kids = rollChainSuccessors(mulberry32(1), parent, 200, 2, FORCE, []);
+    expect(kids.map((k) => k.templateId)).toContain("bubblePop");
+  });
+
+  it("a corporate-fraud scandal chains into a bank failure on expiry", () => {
+    const parent = mkEvent({ templateId: "corporateFraud", tier: 3, ownerId: "peer-2", severity: 1.1, durationWeeks: 80 });
+    const kids = rollChainSuccessors(mulberry32(1), parent, 200, 2, FORCE, []);
+    const bank = kids.find((k) => k.templateId === "bankFailure");
+    expect(bank).toBeDefined();
+    expect(bank!.ownerId).toBe("peer-2"); // inherits owner
+    expect(bank!.severity).toBe(1.1); // inherits severity
+  });
+
+  it("a commodity boom chains into an oil glut on expiry (boom→bust commodity cycle)", () => {
+    const parent = mkEvent({ templateId: "commodityBoom", tier: 3, ownerId: "home", durationWeeks: 150 });
+    const kids = rollChainSuccessors(mulberry32(1), parent, 300, 2, FORCE, []);
+    expect(kids.map((k) => k.templateId)).toContain("oilGlut");
+  });
+
+  it("every strike chains into a wage settlement (the pay deal that ends it)", () => {
+    for (const id of ["publicSectorStrike", "healthcareStrike", "transportStrike", "industrialStrike", "energyStrike"] as const) {
+      const parent = mkEvent({ templateId: id, tier: 2, ownerId: "home", durationWeeks: 26 });
+      const kids = rollChainSuccessors(mulberry32(3), parent, 200, 2, FORCE, []);
+      expect(kids.map((k) => k.templateId)).toContain("wageSettlement");
+    }
+  });
+
+  it("techMania→bubblePop→bankFailure cascade is bounded at maxChainDepth (no runaway)", () => {
+    // A depth-2 child (bankFailure spawned by bubblePop) cannot itself chain further.
+    const depth2 = mkEvent({ templateId: "bankFailure", tier: 3, ownerId: "home", durationWeeks: 130, chainDepth: 2 });
+    expect(rollChainSuccessors(mulberry32(1), depth2, 200, 2, FORCE, [])).toHaveLength(0);
+  });
+
+  // --- Commodity / crop mutex ---
+  it("never rolls an oil glut while a commodity boom is active for the owner (and vice-versa)", () => {
+    const boomActive = [mkEvent({ templateId: "commodityBoom", tier: 2, ownerId: "home", durationWeeks: 130 })];
+    const glutActive = [mkEvent({ templateId: "oilGlut", tier: 2, ownerId: "home", durationWeeks: 130 })];
+    let glutWithBoom = 0, glutFree = 0, boomWithGlut = 0;
+    for (let s = 1; s <= 1500; s++) {
+      if (rollDomesticEvent(mulberry32(s), "home", arch, 1, 100, 1.0, boomActive)?.templateId === "oilGlut") glutWithBoom++;
+      if (rollDomesticEvent(mulberry32(s), "home", arch, 1, 100, 1.0, [])?.templateId === "oilGlut") glutFree++;
+      if (rollDomesticEvent(mulberry32(s), "home", arch, 1, 100, 1.0, glutActive)?.templateId === "commodityBoom") boomWithGlut++;
+    }
+    expect(glutWithBoom).toBe(0); // gated by the active boom
+    expect(boomWithGlut).toBe(0); // symmetric
+    expect(glutFree).toBeGreaterThan(0); // freely rollable otherwise
+  });
+
+  it("never rolls a bumper harvest while a crop failure is active for the owner (and vice-versa)", () => {
+    const cropActive = [mkEvent({ templateId: "cropFailure", tier: 2, ownerId: "home", durationWeeks: 130 })];
+    const bumperActive = [mkEvent({ templateId: "bumperHarvest", tier: 2, ownerId: "home", durationWeeks: 130 })];
+    let bumperWithCrop = 0, cropWithBumper = 0;
+    for (let s = 1; s <= 1500; s++) {
+      if (rollDomesticEvent(mulberry32(s), "home", arch, 1, 100, 1.0, cropActive)?.templateId === "bumperHarvest") bumperWithCrop++;
+      if (rollDomesticEvent(mulberry32(s), "home", arch, 1, 100, 1.0, bumperActive)?.templateId === "cropFailure") cropWithBumper++;
+    }
+    expect(bumperWithCrop).toBe(0);
+    expect(cropWithBumper).toBe(0);
+  });
+
+  // --- Two-sided commodity sign ---
+  it("the new downside-commodity events carry a NEGATIVE world-price shock (mirror of the spikes)", () => {
+    for (const id of ["oilGlut", "bumperHarvest"] as const) {
+      for (const ts of templateById(id)!.tiers) {
+        expect(ts.perQuarter?.commodityShock ?? 0).toBeLessThan(0);
+      }
+    }
+    // ...and the boom is the opposite sign (a genuine two-sided pair).
+    for (const ts of templateById("commodityBoom")!.tiers) {
+      expect(ts.perQuarter?.commodityShock ?? 0).toBeGreaterThan(0);
+    }
+  });
+
+  it("a bumper harvest EASES food prices with NO output-gap shock (price / terms-of-trade event)", () => {
+    // The fix for the dashboard wart Andreas spotted: a bumper harvest must NOT make agriculture
+    // read as "running hot" (which would make the procyclical credit accelerator lever farms UP
+    // during a glut — backwards). Modelled as a PRICE event — agriculture supply DOWN (cheaper
+    // food) + a world food-price (commodityShock) collapse — with NO output-gap (demand) shock,
+    // pending the accelerator-profitability rework (planning/credit-accelerator-profitability.md).
+    const bumper = mkEvent({ templateId: "bumperHarvest", tier: 1, ownerId: "home", durationWeeks: WEEKS_PER_QUARTER * 2 });
+    const eff = aggregateCountryEffects([bumper], "home", 0);
+    const ag = eff.sectorShocks.get("agriculture");
+    expect(ag?.supply ?? 0).toBeLessThan(0); // food prices ease (the headline)
+    expect(ag?.demand ?? 0).toBe(0); // neutral output — neither boom nor bust
+    expect(eff.commodityShock).toBeLessThan(0); // world food price collapses
+  });
+
+  // --- Strike family is balanced as a group ---
+  it("the five strikes share one weight and the family is not 5×-inflated", () => {
+    const strikes = EVENT_TEMPLATES.filter((t) => /Strike$/.test(t.id));
+    expect(strikes).toHaveLength(5);
+    const w = strikes[0]!.baseWeight;
+    expect(strikes.every((t) => t.baseWeight === w)).toBe(true); // tuned as a family
+    const familyTotal = strikes.reduce((a, t) => a + t.baseWeight, 0);
+    const heaviest = Math.max(...EVENT_TEMPLATES.filter((t) => !/Strike$/.test(t.id)).map((t) => t.baseWeight));
+    // The whole family aggregates to roughly one common single-category rate, not 5× a normal event.
+    expect(familyTotal).toBeLessThan(heaviest * 1.5);
+  });
+
+  // --- Catalog grew as planned, every new domestic template is reachable ---
+  it("the catalog grew to 39 templates and the new domestic events are rollable", () => {
+    expect(EVENT_TEMPLATES).toHaveLength(39);
+    const domIds = new Set(DOMESTIC_TEMPLATES.map((t) => t.id));
+    for (const id of ["commodityBoom", "oilGlut", "bumperHarvest", "techMania", "corporateFraud", "wageSettlement", "rentShock", "industrialStrike"] as const) {
+      expect(domIds.has(id)).toBe(true);
+    }
+  });
+});

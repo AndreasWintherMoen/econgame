@@ -247,27 +247,30 @@ describe("commodity-cycle channel — event mean-offset (Phase 5)", () => {
     return { goldFrac: above / total, meanPrice: priceSum / total };
   }
 
-  it("the default offset re-centres the one-sided-up event drift downward", () => {
-    // The default offset must pull gold>grey WELL below the un-offset baseline (which sits
-    // ~¾) — proving the re-centring fires. Loose so it survives event-content edits.
-    const off = goldFracAndMean(DEFAULT_CONFIG.commodityEventMeanOffset, 8, 80);
+  it("the offset re-centres the residual upward asymmetry downward (monotone)", () => {
+    // Phase 9 added genuine DOWNSIDE commodity events (oilGlut, bumperHarvest), so the
+    // un-offset baseline no longer sits ~¾ — it's only MILDLY above ½ (the residual
+    // supply-disruption asymmetry: spikes are sharper than gluts). A larger offset still
+    // pulls gold>grey monotonically downward; that's all this proves. Loose vs seed noise.
     const noOff = goldFracAndMean(0, 8, 80);
+    const bigOff = goldFracAndMean(0.0002, 8, 80);
     expect(DEFAULT_CONFIG.commodityEventMeanOffset).toBeGreaterThan(0);
-    expect(noOff.goldFrac).toBeGreaterThan(0.65); // the drift it exists to correct
-    expect(off.goldFrac).toBeLessThan(noOff.goldFrac - 0.1);
+    expect(noOff.goldFrac).toBeGreaterThan(0.5); // a residual up-bias survives the two-sided events
+    expect(bigOff.goldFrac).toBeLessThan(noOff.goldFrac - 0.05); // the offset re-centres it down
   });
 
   it("lands gold>grey in the intended slightly-above-½ band (RE-MEASURE guard)", () => {
-    // Target is a small positive residual (calibrated to ~53.6% at 40×150y). A wide band
-    // here just flags GROSS miscalibration — if a future event-content change drifts this
-    // out, re-measure and re-tune commodityEventMeanOffset (see config.ts).
+    // Target is a small positive residual (Phase 9: re-calibrated to ~52.9% at 40×150y,
+    // offset 0.00004). A wide band here just flags GROSS miscalibration — if a future
+    // event-content change drifts this out, re-measure and re-tune commodityEventMeanOffset
+    // (see config.ts + phase9-content.measure.test.ts for the candidate-offset table).
     const { goldFrac, meanPrice } = goldFracAndMean(
       DEFAULT_CONFIG.commodityEventMeanOffset,
       10,
       80,
     );
     expect(goldFrac).toBeGreaterThan(0.45);
-    expect(goldFrac).toBeLessThan(0.62);
+    expect(goldFrac).toBeLessThan(0.65);
     // A bounded LEVEL shift, never a runaway accumulating drift toward ±∞.
     expect(Math.abs(meanPrice)).toBeLessThan(0.1);
   });

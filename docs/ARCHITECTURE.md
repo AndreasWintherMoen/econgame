@@ -155,12 +155,19 @@ These have real internal dynamics worth trusting and building on:
   (curve-follows-path), reverting toward neutral only past it — see the forward-guidance bullet
   under "Known weak spots & intended reworks".
 - **World events** (`src/sim/events.ts`) — a **two-layer, per-nation** system (the
-  *events-system overhaul*, 2026-06). 17 templated types (bank failure, oil shock, pandemic,
-  bubble pop, peer war, peer coup, fiscal stimulus, productivity boom, sovereign crisis,
-  natural disaster, trade dispute, credit boom, currency crisis, crop failure, fiscal
-  austerity, cyberattack, credit crunch), most with 3 severity tiers, randomized
-  severity/duration (±25%). Effects are hidden — only flavor text shows; the player infers
-  severity from words and downstream data.
+  *events-system overhaul*, 2026-06), with a **39-template catalog** (the *Phase 9 content
+  sprint* grew it 17 → 39). The originals: bank failure, oil shock, pandemic, bubble pop, peer
+  war, peer coup, fiscal stimulus, productivity boom, sovereign crisis, natural disaster, trade
+  dispute, credit boom, currency crisis, crop failure, fiscal austerity, cyberattack, credit
+  crunch. Phase-9 additions (22, concrete thematic causes, net-negative-leaning): corporate
+  fraud, tech mania, **two-sided commodity** (commodity boom / oil glut / bumper harvest), trade
+  deal, external demand slump, resource discovery, gigafactory, data-centre, sporting event,
+  semiconductor shortage, migration wave, brain drain, wage settlement, rent shock, tourism
+  boom, and a 5-type **strike family** (public-sector / healthcare / transport / industrial /
+  energy, tuned as a group). Most have 3 severity tiers, randomized severity/duration (±25%).
+  Per-archetype **affinities** tilt the MIX (a petrostate sees more oil/commodity events, a hub
+  more bank failures) without changing the COUNT. Effects are hidden — only flavor text shows;
+  the player infers severity from words and downstream data.
   - **Two roll layers, every tick.** Each nation (home + each peer) rolls **its own domestic
     event** on an id-salted sub-stream — a fully symmetric world, **no privileged "home"**;
     plus **one** international/global roll on the world stream (global templates like pandemic
@@ -203,9 +210,9 @@ These have real internal dynamics worth trusting and building on:
     small type tag, the strip as a coloured left-edge bar.
   - **Known limitation:** international/global events are still rooted at home (`ownerId="home"`)
     — "originate at any nation" is the next refinement, after which a peer-owned event could
-    target home and the strip's amber "involves you" grading would light up. A **content sprint**
-    (more event variety/flavour across the 6 archetypes) is the deferred payoff. See
-    `docs/events-overhaul-build-plan.md`.
+    target home and the strip's amber "involves you" grading would light up. (The **content
+    sprint** that was the deferred payoff is now DONE — Phase 9 grew the catalog to 39
+    templates.) See `docs/events-overhaul-build-plan.md`.
 - **Chairmen & traits** (`src/sim/chairmen.ts`, `src/sim/traits.ts`) — named chairs with
   term limits and a reappointment check; each chair carries a trait that nudges sim
   parameters (bidirectional — every trait has a downside). Successors are procedurally
@@ -349,9 +356,9 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
   **full simulation with home parity**: each runs the same `stepCountry` engine (real sectors,
   household tiers, markets, procedural governors), coupled by multilateral trade/FX/commodity
   contagion, with a read-only nation-POV UI. The events-system overhaul (2026-06) then made
-  events symmetric and per-nation on top of this. Remaining tails: (a) international/global
-  events still originate at home ("originate at any nation" is the next refinement); (b) a
-  per-archetype **event content sprint** (variety/flavour) is the deferred payoff; (c) a deeper
+  events symmetric and per-nation on top of this, and the Phase 9 **content sprint** (2026-06)
+  grew the catalog to 39 archetype-flavoured templates. Remaining tails: (a) international/global
+  events still originate at home ("originate at any nation" is the next refinement); (c) a deeper
   as-built writeup of the multilateral coupling internals (`stepFx` / `computeNationTrade`) — the
   peer engine is now summarized under "What's genuinely simulated", but its coupling could use a
   dedicated pipeline section. See `docs/foreign-nations-rework-plan.md` and
@@ -367,6 +374,18 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
     an `fxAnchor` fair value (`config.fxPppReversion`), so a persistent real-rate gap parks the
     index at a *bounded* deviation (~0.75–1.05 band) instead of sliding. Any residual below-par
     band center is now a property of that real rate heterogeneity, not a stub artifact.
+- **Credit accelerator keys off real output gap, not profitability — proxy breaks for supply/price
+  shocks (intended rework).** The per-sector financial accelerator (`step.ts`, procyclical term
+  `creditProcyclicality × prevSector.outputGap`) uses the real output gap as its driver. That's a fine
+  proxy for demand shocks (output, prices, incomes rise together) but the real financial accelerator
+  runs through **balance sheets / collateral / income** (nominal), so the proxy inverts when real
+  output and financial health diverge: a **bumper-harvest glut** (volume up, prices/collateral down)
+  would lever farms UP, and an **oil price spike** (energy output-gap down, revenue up) deleverages
+  energy — both backwards. Surfaced by a Phase-9 bumper-harvest playtest; the interim fix ships
+  `bumperHarvest` with no output-gap shock (price/terms-of-trade only). The proper fix — drive the
+  accelerator off a profitability / nominal proxy (output gap blended with the sector price/margin) —
+  is a core, calibrated change deferred to its own scoped task (sweep-gated). *(Design notes are kept
+  in the author's local `planning/` workspace, not committed.)*
 - **Forward-guidance — redesigned, MVP BUILT (2026-05-31).** The old single "rate will be X in Y
   quarters" announcement (neutered at long horizons) is **replaced** by a standing **rate path**: the
   yield curve mean-reverts toward the player's published path within its horizon (curve-follows-path,

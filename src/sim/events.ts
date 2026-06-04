@@ -44,7 +44,30 @@ export type EventTemplateId =
   | "cropFailure"
   | "fiscalAusterity"
   | "cyberAttack"
-  | "creditCrunch";
+  | "creditCrunch"
+  // --- Phase 9 content sprint (21 new; concrete thematic causes, net-negative-leaning) ---
+  | "corporateFraud" // financial: a flagship firm implodes → bankFailure
+  | "techMania" // financial: speculative frenzy → bubblePop
+  | "commodityBoom" // commodity: demand-driven supercycle (price up) ↔ oilGlut
+  | "oilGlut" // commodity: oversupply, price collapse (two-sided) ↔ commodityBoom
+  | "bumperHarvest" // food: record crops crush prices (two-sided) ↔ cropFailure
+  | "tradeDeal" // trade: positive international — liberalization lifts exports
+  | "externalDemandSlump" // trade: global — partners' recession dries up export orders
+  | "resourceDiscovery" // investment: giant find, FX↑, Dutch-disease edge
+  | "gigafactory" // investment: foreign automaker builds a plant (FDI)
+  | "dataCentre" // investment: hyperscale build-out, strains the power grid
+  | "sportingEvent" // demand: hosted World Cup/Olympics, then a comedown
+  | "semiconductorShortage" // supply: chips constrain auto/electronics output
+  | "migrationWave" // labour: workforce grows, eases wage pressure
+  | "brainDrain" // labour: skilled emigration drags productivity
+  | "wageSettlement" // labour: landmark union pay deal → wage-push (chain target)
+  | "rentShock" // housing: shelter inflation, sticky and rate-resistant
+  | "tourismBoom" // demand: services/retail surge
+  | "publicSectorStrike" // strike family (tuned as a group)
+  | "healthcareStrike"
+  | "transportStrike"
+  | "industrialStrike"
+  | "energyStrike";
 
 export type EventTier = 1 | 2 | 3;
 
@@ -1431,6 +1454,1400 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
       },
     ],
   },
+
+  // ===========================================================================
+  // Phase 9 content sprint — 21 new templates. Two governing principles:
+  //   • NET-NEGATIVE by design — the catalog stays skewed more negative than
+  //     positive; the recessionary bias + commodity offset carry "economy mostly
+  //     fine, occasional disasters," so positives are for variety, not to cancel.
+  //   • CONCRETE THEMATIC CAUSES — every event is a real-world "headline" the
+  //     player reasons the consequences of (a hosted World Cup, a chip shortage,
+  //     a fraud scandal), never an abstract financial state ("risk-off").
+  // ===========================================================================
+
+  // 18. Corporate fraud scandal — a flagship firm implodes amid accounting fraud
+  //     (Enron / Wirecard): an equity + confidence shock concentrated in finance
+  //     and the firm's sector, that can topple over-exposed lenders (→ bankFailure).
+  //     The THEMATIC way to get a financial shock — a named scandal, not "risk-off."
+  {
+    id: "corporateFraud",
+    name: "Corporate fraud scandal",
+    baseWeight: 5,
+    tiers: [
+      {
+        tier: 1,
+        weight: 55,
+        durationQuarters: 0,
+        flavorText:
+          "Accounting irregularities surface at a listed company; its shares are halted pending investigation.",
+        peerCanHost: true,
+        trigger: { equityShockMultiplier: 0.985 },
+        peerTrigger: { equityShockMultiplier: 0.985 },
+      },
+      {
+        tier: 2,
+        weight: 30,
+        durationQuarters: 3,
+        rampOutQuarters: 1, // the confidence hit fades as the receivers move in
+        flavorText:
+          "A flagship corporation collapses in an accounting-fraud scandal; auditors and lenders are implicated.",
+        peerCanHost: true,
+        trigger: { equityShockMultiplier: 0.93, credibilityDelta: -0.01 },
+        perQuarter: {
+          demandShock: -0.002,
+          sectorShocks: {
+            finance: { demand: -0.004, credit: -0.012 },
+            tech: { demand: -0.003 },
+          },
+        },
+        peerTrigger: { equityShockMultiplier: 0.93 },
+        peerPerQuarter: { outputGapShock: -0.002 },
+      },
+      {
+        tier: 3,
+        weight: 15,
+        durationQuarters: 6,
+        rampInQuarters: 1,
+        rampOutQuarters: 2, // the web of exposures unwinds slowly
+        flavorText:
+          "A sprawling corporate fraud unravels: a household-name conglomerate is insolvent and contagion reaches its banks.",
+        peerCanHost: true,
+        trigger: {
+          equityShockMultiplier: 0.82,
+          credibilityDelta: -0.02,
+          termPremiumDelta: 0.004,
+        },
+        perQuarter: {
+          demandShock: -0.005,
+          creditGrowthMultiplier: 0.8,
+          sectorShocks: {
+            finance: { demand: -0.008, credit: -0.025 },
+            tech: { demand: -0.006 },
+          },
+        },
+        peerTrigger: { equityShockMultiplier: 0.82 },
+        peerPerQuarter: { outputGapShock: -0.005 },
+      },
+    ],
+    // A big enough fraud topples the banks that funded it (the 2008 / Enron sequence).
+    successors: [{ templateId: "bankFailure", probability: 0.3 }],
+  },
+
+  // 19. Tech / AI / crypto mania — a concrete, nameable speculative frenzy in a hot
+  //     sector. Equity + tech-credit froth that the player can SEE building and must
+  //     decide whether to lean against; chains into the bubble pop on expiry. The
+  //     thematic CAUSE behind a boom-before-the-bust (replaces an abstract "euphoria").
+  {
+    id: "techMania",
+    name: "Tech mania",
+    baseWeight: 4,
+    tiers: [
+      {
+        tier: 1,
+        weight: 50,
+        durationQuarters: 4,
+        rampInQuarters: 1,
+        rampOutQuarters: 1,
+        flavorText:
+          "Investors pile into a buzzy new technology; valuations in the sector run hot.",
+        peerCanHost: true,
+        trigger: { equityShockMultiplier: 1.03 },
+        perQuarter: {
+          sectorShocks: {
+            tech: { demand: 0.006, credit: 0.012 },
+            finance: { credit: 0.008 },
+          },
+        },
+        peerTrigger: { equityShockMultiplier: 1.03 },
+      },
+      {
+        tier: 2,
+        weight: 35,
+        durationQuarters: 6,
+        rampInQuarters: 2,
+        rampOutQuarters: 1,
+        flavorText:
+          "A full-blown tech mania grips markets; startups raise at dizzying valuations and IPOs flood in.",
+        peerCanHost: true,
+        trigger: { equityShockMultiplier: 1.06, credibilityDelta: -0.005 },
+        perQuarter: {
+          demandShock: 0.003,
+          sectorShocks: {
+            tech: { demand: 0.012, credit: 0.030 },
+            finance: { demand: 0.004, credit: 0.015 },
+          },
+        },
+        peerTrigger: { equityShockMultiplier: 1.06 },
+        peerPerQuarter: { outputGapShock: 0.003 },
+      },
+      {
+        tier: 3,
+        weight: 15,
+        durationQuarters: 8,
+        rampInQuarters: 2,
+        rampOutQuarters: 1,
+        flavorText:
+          "Speculative euphoria peaks: a new-technology bubble inflates across equities and venture funding.",
+        peerCanHost: true,
+        trigger: { equityShockMultiplier: 1.10, credibilityDelta: -0.01 },
+        perQuarter: {
+          demandShock: 0.005,
+          sectorShocks: {
+            tech: { demand: 0.018, credit: 0.045 },
+            finance: { demand: 0.006, credit: 0.025 },
+          },
+        },
+        peerTrigger: { equityShockMultiplier: 1.10 },
+        peerPerQuarter: { outputGapShock: 0.005 },
+      },
+    ],
+    // The froth a mania pumps up has to pop. (bubblePop in turn can topple banks —
+    // maxChainDepth=2 caps the techMania→bubblePop→bankFailure cascade there.)
+    successors: [{ templateId: "bubblePop", probability: 0.5 }],
+  },
+
+  // 20. Commodity boom — a demand-driven commodity supercycle (energy + industrial
+  //     metals), the POSITIVE counterpart to the oil-supply shock. The owning EXPORTER
+  //     gets an export-revenue-led domestic boom; the higher world price ripples out via
+  //     the commodity-cycle channel (good for other exporters, a cost-push headache for
+  //     an importer like home). Mutually exclusive with oilGlut (can't boom and glut at
+  //     once); can overshoot INTO a glut on expiry (the commodity cycle turning).
+  {
+    id: "commodityBoom",
+    name: "Commodity boom",
+    baseWeight: 6,
+    tiers: [
+      {
+        tier: 1,
+        weight: 50,
+        durationQuarters: 6,
+        rampInQuarters: 2,
+        rampOutQuarters: 2,
+        flavorText:
+          "Strong global industrial demand lifts energy and metals prices; resource revenues pick up.",
+        perQuarter: {
+          commodityShock: 0.006,
+          sectorShocks: {
+            energy: { demand: 0.005 },
+            mfgDurable: { demand: 0.002 }, // mining & extraction equipment
+          },
+        },
+      },
+      {
+        tier: 2,
+        weight: 35,
+        durationQuarters: 10,
+        rampInQuarters: 2,
+        rampOutQuarters: 3,
+        flavorText:
+          "A commodity supercycle takes hold; export revenues surge and investment pours into extraction.",
+        trigger: { equityShockMultiplier: 1.03 },
+        perQuarter: {
+          demandShock: 0.004,
+          commodityShock: 0.012,
+          sectorShocks: {
+            energy: { demand: 0.010, credit: 0.015 },
+            mfgDurable: { demand: 0.004 },
+          },
+        },
+      },
+      {
+        tier: 3,
+        weight: 15,
+        durationQuarters: 12,
+        rampInQuarters: 3,
+        rampOutQuarters: 3,
+        flavorText:
+          "Runaway resource boom: commodity prices spike and the export economy overheats.",
+        trigger: { equityShockMultiplier: 1.05, credibilityDelta: -0.005 },
+        perQuarter: {
+          demandShock: 0.006,
+          supplyShock: 0.002,
+          commodityShock: 0.020,
+          sectorShocks: {
+            energy: { demand: 0.016, credit: 0.025 },
+            mfgDurable: { demand: 0.005 },
+          },
+        },
+      },
+    ],
+    // Supercycles overshoot: a commodity boom can roll over into a price glut.
+    successors: [{ templateId: "oilGlut", probability: 0.35 }],
+  },
+
+  // 21. Oil glut — an oversupply that craters energy prices (the two-sided DOWNSIDE the
+  //     one-sided oil shock lacked). For the owning EXPORTER it's a revenue / fiscal /
+  //     currency squeeze (energy output down, currency depreciates); for an IMPORTER like
+  //     home the world-price drop is a cheap-energy windfall (the commodity channel in
+  //     step.ts handles the importer side off the negative commodityShock). Mutually
+  //     exclusive with commodityBoom.
+  {
+    id: "oilGlut",
+    name: "Oil glut",
+    baseWeight: 5,
+    tiers: [
+      {
+        tier: 1,
+        weight: 55,
+        durationQuarters: 3,
+        rampOutQuarters: 1, // the price slide is quick; the squeeze grinds down
+        flavorText:
+          "A supply glut pushes oil prices sharply lower; producers feel the squeeze.",
+        perQuarter: {
+          commodityShock: -0.008,
+          sectorShocks: { energy: { demand: -0.006 } },
+        },
+      },
+      {
+        tier: 2,
+        weight: 30,
+        durationQuarters: 6,
+        rampOutQuarters: 2,
+        flavorText:
+          "Oil prices collapse on a glut; the petro-economy's revenues and currency slide.",
+        trigger: { homeFxIndexMultiplier: 0.94, credibilityDelta: -0.01 },
+        perQuarter: {
+          demandShock: -0.005,
+          commodityShock: -0.014,
+          sectorShocks: { energy: { demand: -0.012, credit: -0.015 } },
+        },
+      },
+      {
+        tier: 3,
+        weight: 15,
+        durationQuarters: 10,
+        rampOutQuarters: 3,
+        flavorText:
+          "A prolonged oil-price crash guts the export economy: fiscal revenues evaporate and the currency tumbles.",
+        trigger: {
+          homeFxIndexMultiplier: 0.85,
+          credibilityDelta: -0.02,
+          termPremiumDelta: 0.005,
+          equityShockMultiplier: 0.92,
+        },
+        perQuarter: {
+          demandShock: -0.012,
+          commodityShock: -0.022,
+          sectorShocks: { energy: { demand: -0.020, credit: -0.030 } },
+        },
+      },
+    ],
+  },
+
+  // 22. Bumper harvest — record crops crush food prices. The TWO-SIDED counterpart to the crop
+  //     failure, modelled as a PRICE event, NOT an output swing: agriculture supply− (cheaper food,
+  //     disinflation), and the world food-price collapse (negative commodityShock) carries the terms
+  //     of trade — a NET hit to a food EXPORTER, cheap-food RELIEF to an IMPORTER. It deliberately
+  //     carries NO agriculture output-gap (demand) shock. A bumper harvest does raise real crop
+  //     VOLUME, but the sim's output gap also feeds the procyclical credit accelerator (step.ts), so
+  //     a positive volume shock would make the accelerator lever farms UP during a glut — the
+  //     opposite of reality (a glut crushes farm revenue/collateral → financial STRESS; cf. the
+  //     1980s US farm crisis). The proper fix is to key the accelerator off profitability/nominal
+  //     income rather than real output (see planning/credit-accelerator-profitability.md); once that
+  //     lands, this can honestly show volume UP. Until then NEUTRAL output keeps the dashboard
+  //     coherent. Dual-palette like cropFailure: domestic tiers + a GLOBAL tier. Mutex w/ cropFailure.
+  {
+    id: "bumperHarvest",
+    name: "Bumper harvest",
+    baseWeight: 5,
+    tiers: [
+      {
+        tier: 1,
+        weight: 55,
+        durationQuarters: 2,
+        rampOutQuarters: 1,
+        flavorText:
+          "Ideal weather delivers a record harvest; food prices ease.",
+        perQuarter: {
+          commodityShock: -0.006,
+          // Prices DOWN (supply−, the headline); NO output-gap shock (see header note).
+          sectorShocks: { agriculture: { supply: -0.005 } },
+        },
+      },
+      {
+        tier: 2,
+        weight: 30,
+        durationQuarters: 4,
+        rampOutQuarters: 2,
+        flavorText:
+          "A bumper crop across major growing regions sends food prices tumbling.",
+        perQuarter: {
+          commodityShock: -0.012,
+          sectorShocks: {
+            agriculture: { supply: -0.012 }, // price collapse, no output-gap shock
+            mfgNondurable: { supply: -0.004 }, // cheaper food-processing inputs
+          },
+        },
+      },
+      {
+        tier: 3,
+        weight: 15,
+        durationQuarters: 6,
+        rampOutQuarters: 2,
+        flavorText:
+          "Record harvests worldwide collapse food prices; farm incomes fall even as shelves overflow.",
+        globalScope: true,
+        trigger: { equityShockMultiplier: 0.99 }, // farm-income stress
+        perQuarter: {
+          commodityShock: -0.020,
+          sectorShocks: {
+            agriculture: { supply: -0.020 }, // price collapse, no output-gap shock
+            mfgNondurable: { supply: -0.008 },
+          },
+        },
+        // Inert for the global tier (the broad real-economy flow above already delivers the
+        // agriculture price collapse to every nation scaled by its own farm share — the mirror of
+        // the global-cropFailure path); kept as documentation of the thin proxy.
+        peerPerQuarter: { inflationShock: -0.005 },
+      },
+    ],
+  },
+
+  // 23. Trade deal — the first POSITIVE international event. A liberalization pact lifts
+  //     export-exposed sectors and nudges import prices DOWN (good-news disinflation);
+  //     the named counterparties GAIN too (positive peer spillover, where every other
+  //     international event spills negative). Home-rooted on the international layer.
+  {
+    id: "tradeDeal",
+    name: "Trade deal",
+    baseWeight: 5,
+    tiers: [
+      {
+        tier: 1,
+        weight: 50,
+        durationQuarters: 4,
+        rampInQuarters: 1,
+        flavorText:
+          "A bilateral trade agreement lowers tariffs with a major partner; exporters cheer.",
+        perQuarter: {
+          supplyShock: -0.001,
+          sectorShocks: {
+            mfgDurable: { demand: 0.004 },
+            agriculture: { demand: 0.003 },
+          },
+        },
+        peerTargetCount: 1,
+        peerPerQuarter: { outputGapShock: 0.003, inflationShock: -0.001 },
+      },
+      {
+        tier: 2,
+        weight: 35,
+        durationQuarters: 6,
+        rampInQuarters: 1,
+        rampOutQuarters: 1,
+        flavorText:
+          "A regional trade bloc deepens integration; an export pickup spreads and import prices ease.",
+        trigger: { equityShockMultiplier: 1.02 },
+        perQuarter: {
+          demandShock: 0.003,
+          supplyShock: -0.002,
+          sectorShocks: {
+            mfgDurable: { demand: 0.008 },
+            mfgNondurable: { demand: 0.004 },
+            agriculture: { demand: 0.005 },
+            tech: { demand: 0.004 },
+          },
+        },
+        peerTargetCount: 2,
+        peerPerQuarter: { outputGapShock: 0.005, inflationShock: -0.002 },
+      },
+      {
+        tier: 3,
+        weight: 15,
+        durationQuarters: 10,
+        rampInQuarters: 2,
+        rampOutQuarters: 2,
+        flavorText:
+          "A landmark multilateral accord slashes trade barriers; a synchronized export boom takes hold.",
+        trigger: { equityShockMultiplier: 1.04, credibilityDelta: 0.005 },
+        perQuarter: {
+          demandShock: 0.005,
+          supplyShock: -0.003,
+          sectorShocks: {
+            mfgDurable: { demand: 0.012 },
+            mfgNondurable: { demand: 0.006 },
+            agriculture: { demand: 0.008 },
+            tech: { demand: 0.006 },
+          },
+        },
+        peerTargetCount: 2,
+        peerPerQuarter: { outputGapShock: 0.008, inflationShock: -0.003 },
+      },
+    ],
+  },
+
+  // 24. External demand slump — your trading partners fall into recession and export
+  //     orders dry up. The missing DEMAND-side external shock (we had the cost-push trade
+  //     war and the positive trade deal, but nothing for "the world just stops buying").
+  //     Globally scoped: the export-sector demand loss lands on EVERY nation scaled by its
+  //     own export-heavy sectors, so a manufacturing heavyweight suffers most. Purely
+  //     demand-negative → DISINFLATIONARY (the dovish direction), distinct from the
+  //     stagflationary trade war.
+  {
+    id: "externalDemandSlump",
+    name: "External demand slump",
+    baseWeight: 6,
+    tiers: [
+      {
+        tier: 1,
+        weight: 50,
+        durationQuarters: 4,
+        rampInQuarters: 1,
+        rampOutQuarters: 1,
+        flavorText:
+          "Growth slows across major trading partners; export orders soften.",
+        globalScope: true,
+        perQuarter: {
+          demandShock: -0.004,
+          sectorShocks: {
+            mfgDurable: { demand: -0.006 },
+            mfgNondurable: { demand: -0.003 },
+            tech: { demand: -0.003 },
+            agriculture: { demand: -0.003 },
+          },
+        },
+      },
+      {
+        tier: 2,
+        weight: 35,
+        durationQuarters: 6,
+        rampInQuarters: 1,
+        rampOutQuarters: 2,
+        flavorText:
+          "A synchronized global slowdown sets in; world trade contracts and factory orders dry up.",
+        globalScope: true,
+        trigger: { equityShockMultiplier: 0.96 },
+        perQuarter: {
+          demandShock: -0.008,
+          sectorShocks: {
+            mfgDurable: { demand: -0.012 },
+            mfgNondurable: { demand: -0.006 },
+            tech: { demand: -0.006 },
+            agriculture: { demand: -0.005 },
+          },
+        },
+      },
+      {
+        tier: 3,
+        weight: 15,
+        durationQuarters: 10,
+        rampInQuarters: 2,
+        rampOutQuarters: 3,
+        flavorText:
+          "A deep global recession: collapsing external demand hammers exporters worldwide.",
+        globalScope: true,
+        trigger: {
+          equityShockMultiplier: 0.90,
+          credibilityDelta: -0.005,
+          termPremiumDelta: 0.003,
+        },
+        perQuarter: {
+          demandShock: -0.014,
+          creditGrowthMultiplier: 0.8,
+          sectorShocks: {
+            mfgDurable: { demand: -0.020, credit: -0.010 },
+            mfgNondurable: { demand: -0.010 },
+            tech: { demand: -0.010 },
+            agriculture: { demand: -0.008 },
+          },
+        },
+      },
+    ],
+  },
+
+  // 25. Resource discovery — a giant oil/gas/mineral find. An investment boom + a
+  //     currency that STRENGTHENS on the export windfall — but with a Dutch-disease edge:
+  //     the strong currency squeezes the owner's OTHER export sectors (durable mfg,
+  //     agriculture get a demand HIT even as energy booms). Concrete cause of a capital
+  //     inflow (which is why the abstract "capital-inflow surge" was retired in its favour).
+  {
+    id: "resourceDiscovery",
+    name: "Resource discovery",
+    baseWeight: 3,
+    tiers: [
+      {
+        tier: 1,
+        weight: 55,
+        durationQuarters: 6,
+        rampInQuarters: 3,
+        rampOutQuarters: 2,
+        flavorText:
+          "Surveys confirm a sizeable new resource deposit; exploration investment picks up.",
+        perQuarter: {
+          sectorShocks: {
+            energy: { demand: 0.006, credit: 0.010 },
+            mfgDurable: { demand: 0.003 },
+          },
+        },
+      },
+      {
+        tier: 2,
+        weight: 30,
+        durationQuarters: 12,
+        rampInQuarters: 4,
+        rampOutQuarters: 3,
+        flavorText:
+          "A major oil & gas field comes online; export revenues and the currency strengthen.",
+        trigger: { equityShockMultiplier: 1.03, homeFxIndexMultiplier: 1.04 },
+        perQuarter: {
+          demandShock: 0.004,
+          sectorShocks: {
+            energy: { demand: 0.012, credit: 0.015 },
+            // Dutch disease: the strong currency crowds out other exporters.
+            mfgDurable: { demand: -0.003 },
+            agriculture: { demand: -0.002 },
+          },
+        },
+      },
+      {
+        tier: 3,
+        weight: 15,
+        durationQuarters: 16,
+        rampInQuarters: 4,
+        rampOutQuarters: 4,
+        flavorText:
+          "A world-class resource discovery transforms the economy; a gusher of revenue lifts the currency and reshapes investment.",
+        trigger: {
+          equityShockMultiplier: 1.05,
+          homeFxIndexMultiplier: 1.06,
+          credibilityDelta: 0.005,
+        },
+        perQuarter: {
+          demandShock: 0.006,
+          sectorShocks: {
+            energy: { demand: 0.018, credit: 0.025 },
+            mfgDurable: { demand: -0.005 },
+            agriculture: { demand: -0.004 },
+            government: { demand: 0.004 }, // resource revenue funds public spending
+          },
+        },
+      },
+    ],
+  },
+
+  // 26. Gigafactory — a foreign manufacturer builds a flagship plant (FDI). An investment
+  //     wave in durable manufacturing + the construction and supplier cluster around it,
+  //     with a mild FX appreciation from the capital inflow at the top tier. The concrete
+  //     "investment pours in" event (with dataCentre below) that carries the inflow texture.
+  {
+    id: "gigafactory",
+    name: "Gigafactory investment",
+    baseWeight: 4,
+    tiers: [
+      {
+        tier: 1,
+        weight: 55,
+        durationQuarters: 6,
+        rampInQuarters: 2,
+        rampOutQuarters: 2,
+        flavorText:
+          "A foreign manufacturer breaks ground on a new assembly plant.",
+        perQuarter: {
+          sectorShocks: {
+            mfgDurable: { demand: 0.005 },
+            housing: { demand: 0.003 }, // construction
+          },
+        },
+      },
+      {
+        tier: 2,
+        weight: 30,
+        durationQuarters: 10,
+        rampInQuarters: 3,
+        rampOutQuarters: 2,
+        flavorText:
+          "A multinational builds a flagship gigafactory; thousands of jobs and a supplier cluster follow.",
+        trigger: { equityShockMultiplier: 1.02 },
+        perQuarter: {
+          demandShock: 0.003,
+          sectorShocks: {
+            mfgDurable: { demand: 0.010, credit: 0.012 },
+            housing: { demand: 0.004 },
+            tech: { demand: 0.003 },
+          },
+        },
+      },
+      {
+        tier: 3,
+        weight: 15,
+        durationQuarters: 14,
+        rampInQuarters: 4,
+        rampOutQuarters: 3,
+        flavorText:
+          "A landmark foreign-investment wave: several gigafactories anchor a brand-new industrial hub.",
+        trigger: { equityShockMultiplier: 1.04, homeFxIndexMultiplier: 1.02 },
+        perQuarter: {
+          demandShock: 0.005,
+          sectorShocks: {
+            mfgDurable: { demand: 0.016, credit: 0.020 },
+            housing: { demand: 0.006 },
+            tech: { demand: 0.005 },
+          },
+        },
+      },
+    ],
+  },
+
+  // 27. Data-centre build-out — a hyperscale (AI) data-centre wave. Construction + a tech
+  //     investment surge, but it STRAINS THE POWER GRID: electricity demand and prices rise
+  //     (energy demand + supply-price both up), a topical tension the player must weigh
+  //     (growth vs. an energy-driven inflation impulse).
+  {
+    id: "dataCentre",
+    name: "Data-centre boom",
+    baseWeight: 4,
+    tiers: [
+      {
+        tier: 1,
+        weight: 55,
+        durationQuarters: 6,
+        rampInQuarters: 2,
+        rampOutQuarters: 2,
+        flavorText:
+          "Hyperscale data-centre construction breaks ground; power and connectivity demand climbs.",
+        perQuarter: {
+          sectorShocks: {
+            tech: { demand: 0.005 },
+            housing: { demand: 0.003 }, // construction
+            energy: { demand: 0.003, supply: 0.002 }, // grid strain → mild price up
+          },
+        },
+      },
+      {
+        tier: 2,
+        weight: 30,
+        durationQuarters: 10,
+        rampInQuarters: 3,
+        rampOutQuarters: 2,
+        flavorText:
+          "A wave of AI data-centre investment lands; construction booms but the power grid strains.",
+        trigger: { equityShockMultiplier: 1.02 },
+        perQuarter: {
+          demandShock: 0.003,
+          sectorShocks: {
+            tech: { demand: 0.010, credit: 0.012 },
+            housing: { demand: 0.004 },
+            energy: { demand: 0.006, supply: 0.004 },
+          },
+        },
+      },
+      {
+        tier: 3,
+        weight: 15,
+        durationQuarters: 14,
+        rampInQuarters: 4,
+        rampOutQuarters: 3,
+        flavorText:
+          "A hyperscale build-out reshapes the economy: massive tech investment collides with power shortages and rising electricity prices.",
+        trigger: { equityShockMultiplier: 1.04, credibilityDelta: -0.003 },
+        perQuarter: {
+          demandShock: 0.005,
+          supplyShock: 0.002, // electricity-price pass-through
+          sectorShocks: {
+            tech: { demand: 0.016, credit: 0.018 },
+            housing: { demand: 0.005 },
+            energy: { demand: 0.010, supply: 0.008 },
+          },
+        },
+      },
+    ],
+  },
+
+  // 28. Major sporting event hosted (World Cup / Olympics). A construction + tourism boom
+  //     in the run-up and hosting, then a COMEDOWN as the venues empty — modelled as the
+  //     boom's pronounced ramp-OUT (activity built up on stimulus recedes; the post-games
+  //     dip is the unwind off an elevated level, with a small credibility ding at T3 for
+  //     the debt overhang). A visibly-good event with a hangover the player should see
+  //     coming. (A harder post-event recession could be a chained successor later.)
+  {
+    id: "sportingEvent",
+    name: "Major sporting event",
+    baseWeight: 3,
+    tiers: [
+      {
+        tier: 1,
+        weight: 55,
+        durationQuarters: 4,
+        rampInQuarters: 2,
+        rampOutQuarters: 2,
+        flavorText:
+          "The country wins a bid to host a major international tournament; venue construction begins.",
+        perQuarter: {
+          sectorShocks: {
+            housing: { demand: 0.005 }, // construction
+            retail: { demand: 0.003 },
+          },
+        },
+      },
+      {
+        tier: 2,
+        weight: 30,
+        durationQuarters: 6,
+        rampInQuarters: 3,
+        rampOutQuarters: 2,
+        flavorText:
+          "A global sporting event arrives: a construction push and a tourism wave lift the economy — with a comedown to follow.",
+        trigger: { equityShockMultiplier: 1.02 },
+        perQuarter: {
+          demandShock: 0.004,
+          sectorShocks: {
+            housing: { demand: 0.008 },
+            retail: { demand: 0.006 },
+            mfgNondurable: { demand: 0.003 },
+          },
+        },
+      },
+      {
+        tier: 3,
+        weight: 15,
+        durationQuarters: 8,
+        rampInQuarters: 3,
+        rampOutQuarters: 3,
+        flavorText:
+          "The nation hosts a marquee global games; a building boom and tourist surge crest, then fade as the stadiums empty.",
+        trigger: { equityShockMultiplier: 1.03, credibilityDelta: -0.003 }, // the debt overhang
+        perQuarter: {
+          demandShock: 0.006,
+          sectorShocks: {
+            housing: { demand: 0.012 },
+            retail: { demand: 0.008 },
+            mfgNondurable: { demand: 0.004 },
+          },
+        },
+      },
+    ],
+  },
+
+  // 29. Semiconductor shortage — a chip famine constrains auto and electronics output: a
+  //     SUPPLY shock (output down, prices up) concentrated in durable manufacturing and
+  //     tech. Modern, concrete, and a different cost-push channel from energy and food.
+  {
+    id: "semiconductorShortage",
+    name: "Semiconductor shortage",
+    baseWeight: 4,
+    tiers: [
+      {
+        tier: 1,
+        weight: 55,
+        durationQuarters: 3,
+        rampOutQuarters: 1,
+        flavorText:
+          "A semiconductor shortage idles some assembly lines; deliveries slip.",
+        perQuarter: {
+          supplyShock: 0.002,
+          sectorShocks: {
+            mfgDurable: { demand: -0.005, supply: 0.003 },
+            tech: { demand: -0.003 },
+          },
+        },
+      },
+      {
+        tier: 2,
+        weight: 30,
+        durationQuarters: 6,
+        rampInQuarters: 1,
+        rampOutQuarters: 2,
+        flavorText:
+          "A deepening chip shortage forces factory shutdowns; carmakers and electronics firms cut output.",
+        trigger: { equityShockMultiplier: 0.98 },
+        perQuarter: {
+          demandShock: -0.003,
+          supplyShock: 0.004,
+          sectorShocks: {
+            mfgDurable: { demand: -0.012, supply: 0.006 },
+            tech: { demand: -0.008, supply: 0.004 },
+          },
+        },
+      },
+      {
+        tier: 3,
+        weight: 15,
+        durationQuarters: 10,
+        rampInQuarters: 2,
+        rampOutQuarters: 3,
+        flavorText:
+          "A prolonged global chip famine throttles manufacturing; goods shortages and price spikes spread.",
+        trigger: { equityShockMultiplier: 0.95, credibilityDelta: -0.005 },
+        perQuarter: {
+          demandShock: -0.005,
+          supplyShock: 0.007,
+          sectorShocks: {
+            mfgDurable: { demand: -0.020, supply: 0.010 },
+            tech: { demand: -0.012, supply: 0.006 },
+          },
+        },
+      },
+    ],
+  },
+
+  // 30. Migration wave — an immigration surge grows the labour force: output expands and
+  //     wage pressure COOLS (a disinflationary supply-side positive), while the newcomers
+  //     also lift consumption and HOUSING demand (a realistic tension — growth up and wage
+  //     inflation down, but rents pushed up).
+  {
+    id: "migrationWave",
+    name: "Migration wave",
+    baseWeight: 4,
+    tiers: [
+      {
+        tier: 1,
+        weight: 55,
+        durationQuarters: 8,
+        rampInQuarters: 3,
+        rampOutQuarters: 2,
+        flavorText:
+          "A steady inflow of migrant workers eases labour shortages.",
+        perQuarter: {
+          supplyShock: -0.001, // wage pressure eases
+          sectorShocks: {
+            retail: { demand: 0.002 },
+            housing: { demand: 0.002 },
+          },
+        },
+      },
+      {
+        tier: 2,
+        weight: 35,
+        durationQuarters: 12,
+        rampInQuarters: 4,
+        rampOutQuarters: 2,
+        flavorText:
+          "A large immigration wave expands the workforce; wage pressures cool and consumption broadens.",
+        trigger: { equityShockMultiplier: 1.01 },
+        perQuarter: {
+          demandShock: 0.003,
+          supplyShock: -0.003,
+          sectorShocks: {
+            retail: { demand: 0.005 },
+            housing: { demand: 0.005 },
+            mfgNondurable: { demand: 0.003 },
+          },
+        },
+      },
+      {
+        tier: 3,
+        weight: 10,
+        durationQuarters: 16,
+        rampInQuarters: 4,
+        rampOutQuarters: 3,
+        flavorText:
+          "A historic migration surge reshapes the labour market: rapid workforce growth lifts output and tames wage inflation.",
+        trigger: { equityShockMultiplier: 1.02 },
+        perQuarter: {
+          demandShock: 0.005,
+          supplyShock: -0.005,
+          sectorShocks: {
+            retail: { demand: 0.008 },
+            housing: { demand: 0.008 },
+            mfgNondurable: { demand: 0.004 },
+          },
+        },
+      },
+    ],
+  },
+
+  // 31. Brain drain — skilled workers emigrate, hollowing out the high-value sectors. A
+  //     slow productivity / output drag in tech, healthcare and finance with a mild
+  //     cost-push (scarce skills bid up wages). The EM counterpart to the migration wave.
+  {
+    id: "brainDrain",
+    name: "Brain drain",
+    baseWeight: 4,
+    tiers: [
+      {
+        tier: 1,
+        weight: 55,
+        durationQuarters: 8,
+        rampInQuarters: 3,
+        rampOutQuarters: 2,
+        flavorText:
+          "Skilled professionals emigrate for better prospects abroad; some sectors report talent gaps.",
+        perQuarter: {
+          supplyShock: 0.001,
+          sectorShocks: {
+            tech: { demand: -0.004 },
+            healthcare: { demand: -0.003 },
+          },
+        },
+      },
+      {
+        tier: 2,
+        weight: 35,
+        durationQuarters: 12,
+        rampInQuarters: 4,
+        rampOutQuarters: 3,
+        flavorText:
+          "A sustained brain drain hollows out skilled sectors; productivity and innovation suffer.",
+        trigger: { equityShockMultiplier: 0.98, credibilityDelta: -0.005 },
+        perQuarter: {
+          demandShock: -0.003,
+          supplyShock: 0.002,
+          sectorShocks: {
+            tech: { demand: -0.008 },
+            healthcare: { demand: -0.005 },
+            finance: { demand: -0.004 },
+          },
+        },
+      },
+      {
+        tier: 3,
+        weight: 10,
+        durationQuarters: 16,
+        rampInQuarters: 4,
+        rampOutQuarters: 3,
+        flavorText:
+          "An exodus of talent: doctors, engineers and entrepreneurs leave en masse, eroding long-run growth.",
+        trigger: { equityShockMultiplier: 0.96, credibilityDelta: -0.01 },
+        perQuarter: {
+          demandShock: -0.005,
+          supplyShock: 0.003,
+          sectorShocks: {
+            tech: { demand: -0.014 },
+            healthcare: { demand: -0.008 },
+            finance: { demand: -0.006 },
+          },
+        },
+      },
+    ],
+  },
+
+  // 32. National wage settlement — a landmark union pay deal that ripples economy-wide:
+  //     broad WAGE-PUSH inflation (supply+) with a smaller income-driven demand bump. The
+  //     concrete, headline face of a "wage-price spiral" (not the abstract phenomenon), and
+  //     the natural CHAIN TARGET of a strike (strike → pay deal → embedded wage pressure).
+  //     A net-inflationary puzzle the player must lean against.
+  {
+    id: "wageSettlement",
+    name: "National wage settlement",
+    baseWeight: 5,
+    tiers: [
+      {
+        tier: 1,
+        weight: 50,
+        durationQuarters: 4,
+        rampInQuarters: 1,
+        rampOutQuarters: 1,
+        flavorText:
+          "A major union wins an above-inflation pay deal; others line up to follow.",
+        perQuarter: {
+          supplyShock: 0.003,
+          sectorShocks: {
+            mfgDurable: { supply: 0.003 },
+            government: { supply: 0.002 },
+          },
+        },
+      },
+      {
+        tier: 2,
+        weight: 35,
+        durationQuarters: 6,
+        rampInQuarters: 2,
+        rampOutQuarters: 2,
+        flavorText:
+          "A landmark national wage settlement ripples across industries; labour costs jump.",
+        trigger: { credibilityDelta: -0.005 }, // inflation expectations nudge up
+        perQuarter: {
+          demandShock: 0.003,
+          supplyShock: 0.006,
+          sectorShocks: {
+            mfgDurable: { supply: 0.005 },
+            government: { supply: 0.004 },
+            healthcare: { supply: 0.004 },
+            retail: { supply: 0.003 },
+          },
+        },
+      },
+      {
+        tier: 3,
+        weight: 15,
+        durationQuarters: 8,
+        rampInQuarters: 2,
+        rampOutQuarters: 3,
+        flavorText:
+          "Wage-price spiral fears take hold as pay deals chase rising prices economy-wide.",
+        trigger: { credibilityDelta: -0.01 },
+        perQuarter: {
+          demandShock: 0.005,
+          supplyShock: 0.010,
+          sectorShocks: {
+            mfgDurable: { supply: 0.008 },
+            government: { supply: 0.006 },
+            healthcare: { supply: 0.006 },
+            retail: { supply: 0.005 },
+          },
+        },
+      },
+    ],
+  },
+
+  // 33. Rent / housing-affordability shock — a housing shortage drives shelter costs up.
+  //     Concentrated SUPPLY-side inflation in housing (which carries a large CPI weight),
+  //     and deliberately STICKY (long durations, slow ramp-out) and rate-resistant — the
+  //     rate lever bites housing DEMAND, not the structural shortage, so it's a stubborn
+  //     cost-of-living problem rather than a quick demand knock.
+  {
+    id: "rentShock",
+    name: "Housing-affordability crisis",
+    baseWeight: 6,
+    tiers: [
+      {
+        tier: 1,
+        weight: 50,
+        durationQuarters: 6,
+        rampInQuarters: 2,
+        rampOutQuarters: 2,
+        flavorText:
+          "A housing shortage pushes rents and shelter costs higher.",
+        perQuarter: {
+          supplyShock: 0.002,
+          sectorShocks: { housing: { supply: 0.006 } },
+        },
+      },
+      {
+        tier: 2,
+        weight: 35,
+        durationQuarters: 10,
+        rampInQuarters: 2,
+        rampOutQuarters: 3,
+        flavorText:
+          "A full-blown housing-affordability crisis: rents soar and shelter inflation proves stubborn.",
+        trigger: { credibilityDelta: -0.005 },
+        perQuarter: {
+          supplyShock: 0.004,
+          sectorShocks: { housing: { supply: 0.012 } },
+        },
+      },
+      {
+        tier: 3,
+        weight: 15,
+        durationQuarters: 12,
+        rampInQuarters: 3,
+        rampOutQuarters: 4,
+        flavorText:
+          "Shelter costs spiral as housing supply fails to keep up; rents become a cost-of-living flashpoint.",
+        trigger: { credibilityDelta: -0.01 },
+        perQuarter: {
+          supplyShock: 0.007,
+          demandShock: -0.002, // rent burden crowds out other spending
+          sectorShocks: {
+            housing: { supply: 0.020 },
+            retail: { demand: -0.003 },
+          },
+        },
+      },
+    ],
+  },
+
+  // 34. Tourism boom — a surge in international visitors lifts the services economy
+  //     (retail / hospitality), with a little capacity-strain inflation at the top. A
+  //     concrete demand-side positive distinct from fiscal / credit / productivity.
+  {
+    id: "tourismBoom",
+    name: "Tourism boom",
+    baseWeight: 5,
+    tiers: [
+      {
+        tier: 1,
+        weight: 55,
+        durationQuarters: 4,
+        rampInQuarters: 1,
+        rampOutQuarters: 1,
+        flavorText:
+          "A surge in international visitors lifts hotels, restaurants and retail.",
+        perQuarter: {
+          sectorShocks: {
+            retail: { demand: 0.006 },
+            mfgNondurable: { demand: 0.002 },
+          },
+        },
+      },
+      {
+        tier: 2,
+        weight: 35,
+        durationQuarters: 6,
+        rampInQuarters: 1,
+        rampOutQuarters: 2,
+        flavorText:
+          "A tourism boom takes off; the services economy runs hot and seasonal hiring jumps.",
+        trigger: { equityShockMultiplier: 1.02 },
+        perQuarter: {
+          demandShock: 0.004,
+          sectorShocks: {
+            retail: { demand: 0.012 },
+            mfgNondurable: { demand: 0.004 },
+            housing: { demand: 0.003 },
+          },
+        },
+      },
+      {
+        tier: 3,
+        weight: 10,
+        durationQuarters: 8,
+        rampInQuarters: 2,
+        rampOutQuarters: 2,
+        flavorText:
+          "A record tourism wave: the country becomes a must-visit destination and services demand surges.",
+        trigger: { equityShockMultiplier: 1.03 },
+        perQuarter: {
+          demandShock: 0.006,
+          supplyShock: 0.002, // capacity strain
+          sectorShocks: {
+            retail: { demand: 0.018 },
+            mfgNondurable: { demand: 0.005 },
+            housing: { demand: 0.004 },
+          },
+        },
+      },
+    ],
+  },
+
+  // 35–39. STRIKE FAMILY. Five concrete strike types, each its own template so the player
+  //   gets variety ("a transport strike", "a nurses' strike") — but tuned AS A GROUP: each
+  //   carries a modest baseWeight (3) so the FAMILY aggregate (~15) sits at roughly one common
+  //   single-category cadence (≈ a bank-failure-level rate), NOT 5× inflated just because there
+  //   are five flavours. Each is a short output-loss + wage-push (supply) disruption in its
+  //   sector(s), and each can chain into a wage settlement (the pay deal that ends the strike).
+
+  // 35. Public-sector strike — civil servants walk out; broad public-services disruption.
+  {
+    id: "publicSectorStrike",
+    name: "Public-sector strike",
+    baseWeight: 3,
+    tiers: [
+      {
+        tier: 1,
+        weight: 60,
+        durationQuarters: 1,
+        flavorText:
+          "Civil servants stage a one-day walkout over pay.",
+        perQuarter: { sectorShocks: { government: { demand: -0.006 } } },
+      },
+      {
+        tier: 2,
+        weight: 30,
+        durationQuarters: 2,
+        rampOutQuarters: 1,
+        flavorText:
+          "A national public-sector strike shuts schools and government offices.",
+        trigger: { equityShockMultiplier: 0.99 },
+        perQuarter: {
+          demandShock: -0.002,
+          sectorShocks: {
+            government: { demand: -0.012, supply: 0.003 },
+            healthcare: { demand: -0.004 },
+          },
+        },
+      },
+      {
+        tier: 3,
+        weight: 10,
+        durationQuarters: 3,
+        rampOutQuarters: 1,
+        flavorText:
+          "A general strike paralyses the country; public services grind to a halt.",
+        trigger: { equityShockMultiplier: 0.97, credibilityDelta: -0.005 },
+        perQuarter: {
+          demandShock: -0.005,
+          supplyShock: 0.003,
+          sectorShocks: {
+            government: { demand: -0.020, supply: 0.005 },
+            healthcare: { demand: -0.008 },
+            retail: { demand: -0.004 },
+          },
+        },
+      },
+    ],
+    successors: [{ templateId: "wageSettlement", probability: 0.35 }],
+  },
+
+  // 36. Healthcare strike — nurses/doctors walk out (rarely escalates to "general", so 2 tiers).
+  {
+    id: "healthcareStrike",
+    name: "Healthcare strike",
+    baseWeight: 3,
+    tiers: [
+      {
+        tier: 1,
+        weight: 60,
+        durationQuarters: 1,
+        flavorText:
+          "Nurses stage a walkout over staffing and pay.",
+        perQuarter: { sectorShocks: { healthcare: { demand: -0.006 } } },
+      },
+      {
+        tier: 2,
+        weight: 40,
+        durationQuarters: 2,
+        rampOutQuarters: 1,
+        flavorText:
+          "A national health-service strike disrupts hospitals; elective care is suspended.",
+        trigger: { equityShockMultiplier: 0.99 },
+        perQuarter: {
+          demandShock: -0.002,
+          sectorShocks: { healthcare: { demand: -0.014, supply: 0.003 } },
+        },
+      },
+    ],
+    successors: [{ templateId: "wageSettlement", probability: 0.3 }],
+  },
+
+  // 37. Transport strike — rail/trucking/port walkout → a DOMESTIC supply-chain snarl
+  //     (goods can't move): output loss + cost-push across retail and manufacturing.
+  {
+    id: "transportStrike",
+    name: "Transport strike",
+    baseWeight: 3,
+    tiers: [
+      {
+        tier: 1,
+        weight: 60,
+        durationQuarters: 1,
+        flavorText:
+          "A rail strike snarls commutes and freight for a day.",
+        perQuarter: {
+          supplyShock: 0.001,
+          sectorShocks: { retail: { demand: -0.004 } },
+        },
+      },
+      {
+        tier: 2,
+        weight: 30,
+        durationQuarters: 2,
+        rampOutQuarters: 1,
+        flavorText:
+          "A national transport strike halts rail and trucking; supply chains seize up.",
+        trigger: { equityShockMultiplier: 0.98 },
+        perQuarter: {
+          demandShock: -0.002,
+          supplyShock: 0.003,
+          sectorShocks: {
+            retail: { demand: -0.008, supply: 0.004 },
+            mfgDurable: { demand: -0.005, supply: 0.003 },
+            mfgNondurable: { supply: 0.003 },
+          },
+        },
+      },
+      {
+        tier: 3,
+        weight: 10,
+        durationQuarters: 3,
+        rampOutQuarters: 1,
+        flavorText:
+          "Dockworkers and truckers shut the ports; goods pile up and shortages bite.",
+        trigger: { equityShockMultiplier: 0.96, credibilityDelta: -0.003 },
+        perQuarter: {
+          demandShock: -0.004,
+          supplyShock: 0.006,
+          sectorShocks: {
+            retail: { demand: -0.012, supply: 0.006 },
+            mfgDurable: { demand: -0.008, supply: 0.005 },
+            mfgNondurable: { supply: 0.005 },
+          },
+        },
+      },
+    ],
+    successors: [{ templateId: "wageSettlement", probability: 0.3 }],
+  },
+
+  // 38. Industrial strike — factory / auto workers walk out: a durable-manufacturing
+  //     output loss + wage-push. The manufacturing heavyweight's signature labour action.
+  {
+    id: "industrialStrike",
+    name: "Industrial strike",
+    baseWeight: 3,
+    tiers: [
+      {
+        tier: 1,
+        weight: 60,
+        durationQuarters: 1,
+        flavorText:
+          "Assembly-line workers walk out at a major plant.",
+        perQuarter: { sectorShocks: { mfgDurable: { demand: -0.006 } } },
+      },
+      {
+        tier: 2,
+        weight: 30,
+        durationQuarters: 2,
+        rampOutQuarters: 1,
+        flavorText:
+          "A sector-wide industrial strike idles factories; production stalls.",
+        trigger: { equityShockMultiplier: 0.98 },
+        perQuarter: {
+          demandShock: -0.002,
+          supplyShock: 0.002,
+          sectorShocks: {
+            mfgDurable: { demand: -0.014, supply: 0.004 },
+            mfgNondurable: { demand: -0.005 },
+          },
+        },
+      },
+      {
+        tier: 3,
+        weight: 10,
+        durationQuarters: 4,
+        rampOutQuarters: 1,
+        flavorText:
+          "A prolonged auto and manufacturing strike halts industrial output across the country.",
+        trigger: { equityShockMultiplier: 0.96, credibilityDelta: -0.003 },
+        perQuarter: {
+          demandShock: -0.004,
+          supplyShock: 0.004,
+          sectorShocks: {
+            mfgDurable: { demand: -0.022, supply: 0.006 },
+            mfgNondurable: { demand: -0.008, supply: 0.003 },
+          },
+        },
+      },
+    ],
+    successors: [{ templateId: "wageSettlement", probability: 0.35 }],
+  },
+
+  // 39. Energy-sector strike — refinery / utility / mine workers walk out → a DOMESTIC
+  //     energy-supply disruption (distinct from the global oil price: this is the home
+  //     grid/refineries going down).
+  {
+    id: "energyStrike",
+    name: "Energy-sector strike",
+    baseWeight: 3,
+    tiers: [
+      {
+        tier: 1,
+        weight: 60,
+        durationQuarters: 1,
+        flavorText:
+          "Refinery workers stage a walkout; fuel deliveries slow.",
+        perQuarter: { sectorShocks: { energy: { supply: 0.004 } } },
+      },
+      {
+        tier: 2,
+        weight: 30,
+        durationQuarters: 2,
+        rampOutQuarters: 1,
+        flavorText:
+          "A strike at refineries and power utilities disrupts energy supply.",
+        trigger: { equityShockMultiplier: 0.98 },
+        perQuarter: {
+          supplyShock: 0.003,
+          sectorShocks: { energy: { supply: 0.010, demand: -0.004 } },
+        },
+      },
+      {
+        tier: 3,
+        weight: 10,
+        durationQuarters: 3,
+        rampOutQuarters: 1,
+        flavorText:
+          "Energy-sector workers shut down refineries, mines and the grid; fuel shortages and blackouts spread.",
+        trigger: { equityShockMultiplier: 0.96, credibilityDelta: -0.003 },
+        perQuarter: {
+          demandShock: -0.003,
+          supplyShock: 0.006,
+          sectorShocks: { energy: { supply: 0.018, demand: -0.008 } },
+        },
+      },
+    ],
+    successors: [{ templateId: "wageSettlement", probability: 0.3 }],
+  },
 ];
 
 // =============================================================================
@@ -1571,6 +2988,20 @@ export const ARCHETYPE_EVENT_AFFINITY: Record<
     bubblePop: 0.5,
     productivityBoom: 0.6,
     cyberAttack: 0.6,
+    // Phase 9: the petrostate's signature good years and crises — a commodity boom,
+    // the two-sided oil glut, resource finds, and energy/public-sector labour action.
+    commodityBoom: 2.5,
+    oilGlut: 3.0,
+    resourceDiscovery: 2.5,
+    energyStrike: 2.5,
+    publicSectorStrike: 1.5, // outsized public sector
+    migrationWave: 1.5, // Gulf-style migrant labour
+    sportingEvent: 1.3, // petro-states host prestige games
+    brainDrain: 1.2,
+    corporateFraud: 0.7,
+    techMania: 0.5,
+    semiconductorShortage: 0.5,
+    bumperHarvest: 0.6,
   },
   emergingAgrarian: {
     cropFailure: 3.0,
@@ -1581,6 +3012,19 @@ export const ARCHETYPE_EVENT_AFFINITY: Record<
     bubblePop: 0.5,
     productivityBoom: 0.6,
     cyberAttack: 0.5,
+    // Phase 9: the food-exporter's two-sided harvest, talent loss, and tourism upside.
+    bumperHarvest: 3.0,
+    brainDrain: 2.5,
+    tourismBoom: 1.5,
+    resourceDiscovery: 1.2,
+    sportingEvent: 1.2,
+    gigafactory: 1.2,
+    commodityBoom: 1.2,
+    corporateFraud: 0.5,
+    techMania: 0.4,
+    semiconductorShortage: 0.4,
+    dataCentre: 0.4,
+    migrationWave: 0.6, // a source of emigration, not a magnet
   },
   financialHub: {
     bankFailure: 2.5,
@@ -1592,12 +3036,43 @@ export const ARCHETYPE_EVENT_AFFINITY: Record<
     oilShock: 0.6,
     currencyCrisis: 0.5,
     sovereignCrisis: 0.5,
+    // Phase 9: fraud, manias, data-centre capital, expensive housing, migrant magnet.
+    corporateFraud: 1.8,
+    techMania: 2.0,
+    dataCentre: 2.0,
+    rentShock: 2.0, // expensive-housing economy
+    migrationWave: 2.0, // Switzerland/Singapore-style magnet
+    tourismBoom: 1.3,
+    semiconductorShortage: 1.0,
+    gigafactory: 0.6,
+    resourceDiscovery: 0.5,
+    brainDrain: 0.5,
+    industrialStrike: 0.5,
+    energyStrike: 0.5,
+    commodityBoom: 0.4,
+    oilGlut: 0.4,
+    bumperHarvest: 0.4,
   },
   diversifiedEmerging: {
     currencyCrisis: 1.5,
     sovereignCrisis: 1.4,
     cropFailure: 1.2,
     oilShock: 1.2,
+    // Phase 9: a broad EM gets a bit of everything, tilted to FDI + development events.
+    gigafactory: 1.8,
+    resourceDiscovery: 1.5,
+    commodityBoom: 1.5,
+    bumperHarvest: 1.4,
+    brainDrain: 1.8,
+    sportingEvent: 1.5,
+    tourismBoom: 1.4,
+    industrialStrike: 1.5,
+    transportStrike: 1.3,
+    oilGlut: 1.3,
+    semiconductorShortage: 1.2,
+    rentShock: 1.2,
+    wageSettlement: 1.2,
+    migrationWave: 1.3,
   },
   mfgHeavyweight: {
     productivityBoom: 2.0,
@@ -1605,6 +3080,19 @@ export const ARCHETYPE_EVENT_AFFINITY: Record<
     cyberAttack: 1.3,
     oilShock: 0.7,
     cropFailure: 0.7,
+    // Phase 9: the factory economy — FDI plants, industrial action, chip dependence.
+    gigafactory: 2.5,
+    industrialStrike: 2.5,
+    semiconductorShortage: 2.0,
+    transportStrike: 1.5,
+    wageSettlement: 1.5,
+    dataCentre: 1.3,
+    corporateFraud: 1.2,
+    brainDrain: 0.8,
+    tourismBoom: 0.7,
+    bumperHarvest: 0.7,
+    commodityBoom: 0.6, // a commodity importer
+    oilGlut: 0.5,
   },
 };
 
@@ -1637,6 +3125,13 @@ const OPPOSITE_TEMPLATE: Partial<Record<EventTemplateId, EventTemplateId>> = {
   creditCrunch: "creditBoom",
   fiscalStimulus: "fiscalAusterity",
   fiscalAusterity: "fiscalStimulus",
+  // Phase 9: a nation can't have a commodity-price boom and the matching glut/bumper
+  // crash running at once (contradictory price direction). The boom→glut CHAIN still
+  // works (the boom has expired by the time the glut fires — like creditBoom→creditCrunch).
+  commodityBoom: "oilGlut",
+  oilGlut: "commodityBoom",
+  cropFailure: "bumperHarvest",
+  bumperHarvest: "cropFailure",
 };
 
 /** True if `template`'s boom/bust opposite is currently active for the owner (so it must not

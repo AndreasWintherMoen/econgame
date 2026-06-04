@@ -700,7 +700,11 @@ export const DEFAULT_CONFIG: SimConfig = {
   // magnitudes × durations). Re-calibrated in Phase 8 (40 seeds × 150y sweep) 0.00018 → 0.00015
   // after the envelope-coverage ramps SPREAD each commodity event's injection over its build/
   // unwind (lower peak forcing → less mean drift → the old offset over-corrected to ~49%).
-  commodityEventMeanOffset: 0.00015,
+  // Phase 9 (content sprint) added genuine DOWNSIDE commodity events (oilGlut, bumperHarvest →
+  // negative commodityShock), which now do most of the "keep the mean honest" work the offset
+  // once did alone — so the offset SHRINKS 0.00015 → 0.00004 (40×150y: gold>grey 52.9%, mean
+  // +0.013, in the ~52–55% target band, mean comfortably positive = deflation-safe).
+  commodityEventMeanOffset: 0.00004,
   peerInitGapSigma: 0.005,
   peerInitInflationSigma: 0.005,
   peerInitFxSigma: 0.05,

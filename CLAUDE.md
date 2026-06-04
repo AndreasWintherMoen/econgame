@@ -166,10 +166,14 @@ The foreign peers used to be a thin mean-field stub; that's no longer true. The
 each runs the same `stepCountry` engine as home (real sectors, household tiers, markets,
 procedural governors), coupled by multilateral trade/FX/commodity contagion, with a read-only
 nation-POV UI. The **events-system overhaul** (done 2026-06) then made events symmetric and
-per-nation on top of that. See `docs/foreign-nations-rework-plan.md` and
-`docs/events-overhaul-build-plan.md`. Remaining tails: a per-archetype event **content sprint**
-(Phase 9), the **originate-at-any-nation** refinement (international/global events are still
-rooted at home), and a full as-built rewrite of the ARCHITECTURE.md peer section.
+per-nation on top of that. The **Phase 9 content sprint** (done 2026-06) then grew the event
+catalog **17 → 39 templates** (22 new — commodity boom / oil glut / bumper harvest two-sided
+commodity, a strike family, trade deal, external demand slump, FDI gigafactory & data-centre,
+sporting event, migration / brain-drain, rent shock, wage settlement, etc.), each archetype-
+flavoured via affinities, net-negative-leaning by design. See `docs/foreign-nations-rework-plan.md`
+and `docs/events-overhaul-build-plan.md`. Remaining tails: the **originate-at-any-nation**
+refinement (international/global events are still rooted at home), and a full as-built rewrite of
+the ARCHITECTURE.md peer section.
 
 ## Other notes
 

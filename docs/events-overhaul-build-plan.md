@@ -1,12 +1,13 @@
 # Events-system overhaul — concrete build plan
 
-**Status: ✅ COMPLETE (Phases 0–8, 2026-06).** All phases shipped + verified + committed to
+**Status: ✅ COMPLETE (Phases 0–9, 2026-06).** All phases shipped + verified + committed to
 master; the as-built model is documented in `docs/ARCHITECTURE.md` (→ "World events"). The two
 predecessor docs it superseded (`events-overhaul-plan.md` directions, `event-envelopes-plan.md`)
 have been **retired/deleted** (folded into ARCHITECTURE.md + this doc; git history preserves them).
 This doc is retained for the design rationale + the **Polish backlog** (below — the boom/bust,
-global-supply, envelope-coverage and colour-grade items are now DONE; what remains is the
-originate-at-any-nation refinement and the Phase 9 content sprint).
+global-supply, envelope-coverage and colour-grade items are now DONE). **Phase 9 (the content
+sprint) is DONE too** — the catalog is 17 → 39 templates. The only remaining tail is the
+originate-at-any-nation refinement.
 
 This is item 3 of `foreign-nations-rework-plan.md`. It's sequenced after the multilateral-FX
 rework because cross-nation event spillover should ride the trade/FX/commodity coupling that
@@ -139,15 +140,76 @@ layer.** (Judge scores: this synthesis 33/40, full-unified 31, minimal-single-ro
   commodity event's injection). Event rates unchanged (home-POV ~7.5/decade). Suite already
   exercises events broadly (the deliberately events-OFF tests isolate non-event dynamics — left as
   is). Old plan docs retired; ARCHITECTURE.md updated.
-- **Phase 9 — Content sprint (PLACEHOLDER — NOT YET DETAILED).** The deliberately-deferred payoff
-  of the overhaul: once Phases 0–8 have settled the template format (so events authored now won't
-  need reworking), write a **batch of new event content** for *variety and flavour* across all 6
-  archetypes — distinct from the handful of downside/commodity/`creditCrunch` events Phases 5–6 add
-  for purely *mechanical* reasons. **This needs its own detailing pass before building** (per-
-  archetype gaps, boom/upside/downside variety, which existing templates feel thin, how many to
-  add). Recorded here only so we don't forget it — the mechanics overhaul above is *not* the same
-  thing as growing the catalog. *(Phase 8 retires the two planning docs; carry this reminder over
-  into ARCHITECTURE.md or a fresh content-sprint note so it survives that cleanup.)*
+- **Phase 9 — Content sprint (✅ DONE, 2026-06-04).** The deliberately-deferred payoff
+  of the overhaul: with Phases 0–8 having settled the template format, grow the catalog from **17 →
+  39 templates** (22 new) for variety and flavour across all 6 archetypes. Brainstormed live with
+  Andreas; two governing design principles came out of that and are now memory-pinned:
+  - **Net-negative by design.** The catalog stays skewed *more negative than positive*. The
+    recessionary-bias machinery + the commodity mean-offset already encode "economy mostly fine,
+    with occasional disasters," so positive events exist for *variety*, NOT to cancel the negatives
+    to zero. Don't mirror every negative with a positive; don't avoid a good negative idea.
+  - **Concrete thematic causes, not financial symptoms.** Every event is a real-world "headline"
+    happening (a hosted World Cup, a chip shortage, a fraud scandal, a rail strike) that the player
+    reasons the macro consequences of — NOT an abstract economic *state* dressed up as an exogenous
+    cause ("market euphoria", "global risk-off", "pension margin calls"), which feels arbitrary.
+    This killed three earlier candidates and reframed two survivors (a "tech/AI/crypto mania" gives
+    the froth a concrete cause that chains to bubblePop; a "national wage settlement" is the
+    headline face of a wage-price spiral). It also retired the abstract "capital-inflow surge" in
+    favour of concrete inflow causes (resource discovery, gigafactory/data-centre FDI).
+
+  **The 22 new templates** (sign: ＋ positive / − negative / ↕ two-sided · → chain):
+  - *Financial:* **corporateFraud** (−, flagship firm implodes → bankFailure), **techMania**
+    (＋→−, speculative frenzy → bubblePop).
+  - *Commodity/energy:* **commodityBoom** (＋, demand-driven supercycle; cost-push for import-heavy
+    home), **oilGlut** (↕, oversupply craters prices — exporter revenue crisis / importer windfall).
+  - *Food:* **bumperHarvest** (↕, record crops crush food prices — exporter terms-of-trade hit /
+    importer relief; mirror of cropFailure).
+  - *Trade/external:* **tradeDeal** (＋, international — the first positive cross-border event),
+    **externalDemandSlump** (−, global — partners' recession dries up export orders).
+  - *Real economy / investment / labour:* **resourceDiscovery** (＋, giant find → investment + FX
+    appreciation, Dutch-disease edge), **gigafactory** (＋, foreign automaker builds a plant — FDI +
+    durable-mfg jobs), **dataCentre** (＋, hyperscale build-out — construction + tech, strains the
+    power grid), **sportingEvent** (＋ then comedown — construction/tourism surge, post-games
+    hangover), **semiconductorShortage** (−, chips constrain auto/electronics output),
+    **migrationWave** (＋, labour force grows, eases wage pressure), **brainDrain** (−, skilled
+    emigration drags productivity), **wageSettlement** (−, landmark union pay deal → broad wage-push;
+    chain target from a strike), **rentShock** (−, shelter inflation, sticky and rate-resistant),
+    **tourismBoom** (＋, services/retail demand).
+  - *Strike family (−), tuned AS A GROUP* so "a strike happened" lands at one sensible single-category
+    cadence (each type ≈ ⅕ of a normal recurring weight — five flavours must not 5× the strike rate):
+    **publicSectorStrike**, **healthcareStrike**, **transportStrike** (domestic supply-chain snarl),
+    **industrialStrike** (factory/auto), **energyStrike** (refinery/utility/mine).
+
+  **Affinities:** every new *domestic* template gets `ARCHETYPE_EVENT_AFFINITY` entries so each
+  archetype's good years and signature crises feel distinct (petrostate → commodityBoom/oilGlut/
+  energyStrike; agrarian → bumperHarvest/brainDrain; mfg heavyweight → gigafactory/industrialStrike/
+  semiconductorShortage/externalDemandSlump; hub → corporateFraud/techMania/dataCentre; etc.) — MIX
+  not COUNT, per the existing design. International templates (tradeDeal) stay home-rooted/un-tilted
+  until originate-at-any-nation. **Mutex:** commodityBoom↔oilGlut and cropFailure↔bumperHarvest join
+  `OPPOSITE_TEMPLATE` (a nation can't have a commodity price boom and the matching glut at once).
+  **No new fragility-gated crises** — the new events are exogenous/thematic; the vulnerability gate
+  stays on currency/sovereign only.
+
+  **Dropped / deferred:** *sanctions* (needs a foreign-**relationship** mechanic to trigger non-
+  arbitrarily — pairs with originate-at-any-nation), the abstract *capital-inflow surge*, *pension-
+  fund blowup* and *global risk-off* (financial symptoms, not headline causes). *Endogenous*
+  capital-inflow (attractiveness-gated, mirroring the fragility gate) noted as a future upgrade.
+
+  **Verification + calibration (as-built).** Baselines pre-change (master): spiral floor worst
+  −13.94% / deep>10% 25/1000 (1000 seeds); gold>grey 54.4% @ offset 0.00015; home load ~7.5/decade.
+  **Result:** the new downside commodity events (oil glut, bumper harvest) supply genuine negative
+  commodityShock and now do most of the "keep the mean honest" work the offset did alone, so the
+  offset **shrinks 0.00015 → 0.00004** (Andreas signed off the value from a candidate-offset table:
+  gold>grey 52.9%, mean +0.013, in the ~52–55% band, mean comfortably positive = deflation-safe).
+  Spiral floor at the new offset (1000 seeds): worst −14.76% (one outlier seed ~0.8pp deeper) but
+  the distribution is **shallower** elsewhere (p5 −9.01%→−8.10%, deep>10% **25→16**, deep>5%
+  282→205, mean gap −0.50%→−0.15%) — the expanded catalog does NOT deepen the spiral; anchor holds.
+  235 tests pass (24 new: new chains, commodity/crop mutex, two-sided sign, strike-family balance,
+  catalog=39); typecheck + production build clean; 8 multi-decade scenarios NaN-free; the fire-rate
+  harness confirms every new template fires at sane rates (strike family ~0.45/decade home, world
+  ~1.1) and the marquee events stay present though individually rarer (variety at constant load).
+  Tooling: `src/sim/phase9-content.measure.test.ts` (light by default; `MEAS_SEEDS=40 MEAS_YEARS=150`
+  for the precise calibration). RE-MEASURE the offset if event rates/severities change again.
 
 ---
 
