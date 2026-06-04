@@ -17,7 +17,12 @@ import type { ArchetypeId } from "./archetypes";
 import type { RNG } from "./rng";
 import type { SectorId } from "./sectors";
 import { DT, WEEKS_PER_QUARTER } from "./time";
-import type { CountryEconomy, MacroState, QuarterEvent } from "./types";
+import type {
+  CountryEconomy,
+  EventRelevance,
+  MacroState,
+  QuarterEvent,
+} from "./types";
 
 /** The event-template ids, as a literal union (instead of bare `string`) so the catalog,
  * the affinity table, and the crisis set are type-checked against typos. */
@@ -1455,6 +1460,21 @@ export function eventRole(ev: ActiveEvent, nationId: string): EventRole {
   return "none";
 }
 
+/** How an event relates to a nation, POV-relative (the classification the world-events strip
+ * colours by and the news feed tags): "yours" (its own DOMESTIC event), "abroad" (an
+ * INTERNATIONAL event it's a party to — owner of a non-domestic event, or a named target),
+ * "worldwide" (a GLOBAL event, hits everyone), or "irrelevant" (a foreign nation's own domestic
+ * affair that doesn't touch it). Priority: global first, then the nation's role + the scope. The
+ * SAME event reads differently from each seat — a peer's domestic event is "irrelevant" from
+ * yours but "yours" from the peer's. Pure; built on `eventRole`. */
+export function relevanceOf(ev: ActiveEvent, nationId: string): EventRelevance {
+  if (ev.scope === "global") return "worldwide";
+  const role = eventRole(ev, nationId);
+  if (role === "owner") return ev.scope === "domestic" ? "yours" : "abroad";
+  if (role === "target") return "abroad";
+  return "irrelevant";
+}
+
 /** Reconstruct a nation's EVENT news — the shocks/booms it actually lived through —
  * from the weekly history. Each ActiveEvent fires on exactly ONE tick (its startWeek),
  * so it appears in exactly one snapshot's `activeEvents` with `startWeek === week`; scan
@@ -1485,6 +1505,7 @@ export function nationEventLog(
         week: ev.startWeek,
         kind: "shock",
         text: `${templateById(ev.templateId)?.name ?? "Event"}: ${ev.flavorText}`,
+        relevance: relevanceOf(ev, nationId),
       });
     }
   }

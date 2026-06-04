@@ -1,40 +1,20 @@
 import { useGameStore } from "../state/store";
-import { type ActiveEvent, eventRole, templateById } from "../sim/events";
+import { eventRole, relevanceOf, templateById } from "../sim/events";
 import { WEEKS_PER_QUARTER } from "../sim/time";
-import { currentMacro } from "../sim/types";
+import { type EventRelevance, currentMacro } from "../sim/types";
 import { useViewedNation } from "./useViewed";
 
-/** How an event relates to the viewing nation — a RELEVANCE axis (distinct from the News
- * tab's KIND axis), used to colour-grade the strip. POV-relational (grades against
- * `viewerId`), so the SAME event reads differently from each seat: a peer's domestic event is
- * "irrelevant" from your POV but "yours" from that peer's. Priority: global scope first (it
- * hits everyone), then your relationship to a non-global event. Buckets:
- *   • yours       — your OWN domestic event
- *   • abroad      — an INTERNATIONAL event you're caught up in (a trade dispute you're in, a
- *                   peer war; later a peer-owned event targeting you) — happening between
- *                   nations, but it concerns you
- *   • worldwide   — a global event (hits everyone, including you)
- *   • irrelevant  — a foreign nation's own DOMESTIC affair that doesn't touch you (the strip
- *                   filters these out — switch to that nation's POV to see them). */
-type Relevance = "worldwide" | "yours" | "abroad" | "irrelevant";
-const REL_META: Record<Relevance, { color: string; label: string }> = {
+/** Colour + label for each relevance bucket. The CLASSIFICATION (relevanceOf) lives in
+ * sim/events.ts, shared with the news-feed type tag; here we only style it. POV-relational, so
+ * the same event reads differently from each seat (a peer's domestic event is "irrelevant" from
+ * your POV but "yours" from that peer's). The strip filters out "irrelevant" entirely, so that
+ * grey only ever styles the boundary — switch to a nation's POV to see its domestic life. */
+const REL_META: Record<EventRelevance, { color: string; label: string }> = {
   worldwide: { color: "#b392f0", label: "worldwide" }, // violet — global, hits everyone
   yours: { color: "#ffb84d", label: "yours" }, // amber — your own economy
   abroad: { color: "#4ea1ff", label: "abroad" }, // blue — international, you're a party
   irrelevant: { color: "#6b7682", label: "irrelevant" }, // grey — a foreign domestic affair
 };
-function relevanceOf(ev: ActiveEvent, viewerId: string): Relevance {
-  if (ev.scope === "global") return "worldwide";
-  const role = eventRole(ev, viewerId);
-  // "yours" is reserved for your OWN domestic event. An INTERNATIONAL event you're a party to —
-  // today always home-owned (a trade dispute you're in, a peer war the engine roots at home);
-  // later a peer-owned one targeting you — is a multi-nation affair, so it grades "abroad", same
-  // as being a named target. Everything else (a foreign nation's purely-domestic event that
-  // doesn't touch you) is "irrelevant" — and the strip filters those out entirely.
-  if (role === "owner") return ev.scope === "domestic" ? "yours" : "abroad";
-  if (role === "target") return "abroad";
-  return "irrelevant";
-}
 
 const PANEL: React.CSSProperties = {
   background: "var(--bg-panel)",

@@ -16,11 +16,28 @@ import { useViewedNation, useViewedRun } from "./useViewed";
 
 const ROW: React.CSSProperties = {
   display: "grid",
-  gridTemplateColumns: "100px 90px 1fr",
+  gridTemplateColumns: "100px 90px 1fr auto",
   gap: 8,
   padding: "6px 10px",
   borderBottom: "1px solid #1a2026",
   fontSize: 13,
+};
+
+/** Relevance tag for event SHOCKS (yours / abroad / worldwide). Deliberately NEUTRAL (no
+ * relevance colour) so it doesn't fight the KIND colour already on the row — it's a quiet
+ * metadata pill, not a second colour-code. Other kinds (decisions / releases / milestones)
+ * carry no relevance, so they get no tag. */
+const REL_TAG: React.CSSProperties = {
+  justifySelf: "end",
+  alignSelf: "center",
+  fontSize: 10,
+  color: "var(--text-dim)",
+  textTransform: "uppercase",
+  letterSpacing: 0.5,
+  border: "1px solid var(--border)",
+  borderRadius: 4,
+  padding: "1px 6px",
+  whiteSpace: "nowrap",
 };
 
 const KIND_COLORS: Record<EventKind, string> = {
@@ -393,6 +410,11 @@ export function EventsTab() {
                 {ev.kind}
               </span>
               <span>{ev.text}</span>
+              {ev.relevance ? (
+                <span style={REL_TAG}>{ev.relevance}</span>
+              ) : (
+                <span />
+              )}
             </div>
           ))}
         </div>

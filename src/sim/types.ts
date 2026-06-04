@@ -334,11 +334,21 @@ export interface PublishedStats {
 
 export type EventKind = "decision" | "shock" | "release" | "milestone";
 
+/** How an event relates to the nation whose feed it appears in (POV-relative) — a presentation
+ * classification derived from the event's scope + the viewer's role (see `relevanceOf` in
+ * events.ts). "yours" = its own domestic event; "abroad" = an international event it's a party to;
+ * "worldwide" = a global event; "irrelevant" = a foreign nation's own domestic affair. Drives the
+ * world-events strip colouring AND the news-feed type tag. */
+export type EventRelevance = "yours" | "abroad" | "worldwide" | "irrelevant";
+
 export interface QuarterEvent {
   /** Week the event was logged. */
   week: number;
   kind: EventKind;
   text: string;
+  /** For derived event SHOCKS only: how the event relates to the nation whose feed this is.
+   * Unset for the nation's own decisions / stat releases / governor milestones. */
+  relevance?: EventRelevance;
 }
 
 export interface RunState {
