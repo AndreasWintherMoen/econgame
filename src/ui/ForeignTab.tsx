@@ -3,9 +3,9 @@ import { LineChart } from "../charts/LineChart";
 import { useTimeSeriesAxis } from "../charts/useTimeSeriesAxis";
 import { quarterLabel, useGameStore } from "../state/store";
 import { COUNTRY_ARCHETYPES } from "../sim/archetypes";
-import type { SimConfig } from "../sim/config";
 import { nationEventLog } from "../sim/events";
-import { type PeerCountry, peerUnemployment } from "../sim/peers";
+import type { NationId } from "../sim/nations";
+import { type PeerCountry } from "../sim/peers";
 import { WEEKS_PER_QUARTER } from "../sim/time";
 import {
   type EventKind,
@@ -110,7 +110,7 @@ const SECTION_LABEL: React.CSSProperties = {
 
 
 export function ForeignTab() {
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<NationId | null>(null);
   const run = useGameStore((s) => s.run);
   if (!run) return null;
   const cur = currentMacro(run);
@@ -136,7 +136,7 @@ function PeerOverview({
   onSelect,
 }: {
   cur: MacroState;
-  onSelect: (id: string) => void;
+  onSelect: (id: NationId) => void;
 }) {
   const setViewedCountry = useGameStore((s) => s.setViewedCountry);
   return (
@@ -236,11 +236,11 @@ function PeerDetail({
   const config = useGameStore((s) => s.config);
   const arch = COUNTRY_ARCHETYPES[peer.archetypeId];
   const realRate = peer.policyRate - peer.inflationExpected;
-  // Peer unemployment isn't simulated as state — derive it via Okun's law (see
-  // peerUnemployment in sim/peers). The displayed "natural" reference uses the
-  // same global natural rate the home economy uses.
+  // Peers are full economies — read the real simulated unemployment (lagged
+  // partial-adjustment with labour-hoarding/hysteresis, see stepCountry), not an
+  // Okun proxy. The "natural" reference uses the same global natural rate as home.
   const NATURAL_U = config.initialNaturalU;
-  const unemployment = peerUnemployment(peer.outputGap, config);
+  const unemployment = peer.unemployment;
 
   // Build per-peer time series from run.history. Filter to the visible window
   // so charts with auto-scaled y-axes fit the selected range, not the full run.
@@ -269,7 +269,7 @@ function PeerDetail({
   );
   const fxSeries = series.map(({ week, p }) => [week, p.fxVsHome] as const);
   const unemploymentSeries = series.map(
-    ({ week, p }) => [week, peerUnemployment(p.outputGap, config) * 100] as const,
+    ({ week, p }) => [week, p.unemployment * 100] as const,
   );
   const equitySeries = series.map(({ week, p }) => [week, p.markets.equityIndex] as const);
 
@@ -460,11 +460,7 @@ interface PeerNewsEntry {
   seq: number;
 }
 
-function buildPeerNews(
-  peer: PeerCountry,
-  run: RunState,
-  config: SimConfig,
-): PeerNewsEntry[] {
+function buildPeerNews(peer: PeerCountry, run: RunState): PeerNewsEntry[] {
   const out: PeerNewsEntry[] = [];
 
   for (let i = 1; i < run.history.length; i++) {
@@ -477,7 +473,7 @@ function buildPeerNews(
 
     // Quarter-end stats release (mirrors home's PublishedStats cadence).
     if (week > 0 && week % WEEKS_PER_QUARTER === 0) {
-      const u = peerUnemployment(curPeer.outputGap, config);
+      const u = curPeer.unemployment;
       const q = Math.floor(week / WEEKS_PER_QUARTER);
       out.push({
         week,
@@ -516,8 +512,7 @@ function buildPeerNews(
 }
 
 function PeerEvents({ peer, run }: { peer: PeerCountry; run: RunState }) {
-  const config = useGameStore((s) => s.config);
-  const news = buildPeerNews(peer, run, config);
+  const news = buildPeerNews(peer, run);
 
   return (
     <div>

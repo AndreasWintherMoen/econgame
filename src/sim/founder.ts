@@ -8,15 +8,16 @@ import type { Decisions, MacroState, CountryEconomy } from "./types";
 //
 // One reaction rule per lever, operating on any country's economy. The player's
 // home warmup runs it via `founderTaylorDecisions` (a thin wrapper with the
-// default parameters); the foreign-nations rework runs the SAME brain for each
-// peer central bank (foreign-nations-rework-plan.md Phase 2). All behavioural
-// gains/coefficients live in a `CentralBankParams` struct so Phase 6 can give
-// each archetype/personality its own values WITHOUT touching this logic — the
-// brain is identical for every nation, only the parameters differ.
+// default parameters); each foreign peer central bank runs the SAME brain. All
+// behavioural gains/coefficients live in a `CentralBankParams` struct, so each
+// archetype/personality gets its own values WITHOUT touching this logic — the
+// brain is identical for every nation, only the parameters differ (the per-nation
+// values come from archetypeBaseParams + effectiveCbParams in governors.ts).
 //
-// It reads a country's macro state directly (the warmup founder isn't constrained
-// by release lag); Phase 3 will feed each peer its own RELEASED stats instead,
-// mirroring the player's information handicap on home. The function therefore
+// It reads a country's macro state directly — each CB reacts to its own nation's
+// TRUE quarterly state by design (the warmup founder isn't release-lag-constrained,
+// and a peer CB sees its own truth, not the player's lagged releases). Feeding peers
+// their own RELEASED stats instead is a deferred parity refinement. The function
 // takes a `CountryEconomy` (home is one; each peer is one), reading only fields
 // every country has.
 //
@@ -25,23 +26,23 @@ import type { Decisions, MacroState, CountryEconomy } from "./types";
 //
 // Coverage today: the **policy rate** (Taylor rule) plus **QE at the zero lower
 // bound** and a **countercyclical macroprudential lean** (housing LTV + capital
-// buffer). The other levers are held at defaults *by design*: FX intervention is
-// a managed-float behavior (an emerging-market personality trait, wired when the
-// brain gets FX params in Phase 6), reserve ratio is not an active modern tool,
-// and guidance is left null so the brain never publishes a path it might deviate
-// from (which would self-inflict surprise-stress). Every rule is calibrated to be
+// buffer), plus **FX intervention** for managed-float archetypes (off by default —
+// free floaters — but turned on per-archetype via archetypeBaseParams.fxInterventionGain).
+// The remaining levers are held at defaults *by design*: reserve ratio is dormant unless an
+// active-EM archetype turns it on, and guidance is left null so the brain never publishes a
+// path it might deviate from (which would self-inflict surprise-stress). Every rule is calibrated to be
 // **dormant in a calm economy** (levers sit at their defaults when credit is near
 // trend and the economy isn't at the floor) and only act in stressed runs, so the
 // player's inherited-state distribution stays centred while the worst-case tail
 // improves.
 
 /** Behavioural parameters for the shared central-bank brain. Every nation runs
- * the identical reaction logic below; only these values differ. In Phase 2 all
- * nations use `DEFAULT_CB_PARAMS`; Phase 6 gives each archetype/personality its
- * own struct (hawkish = higher inflation coef, macropru-active = higher LTV/cap
- * gains, etc.). The state-sized increments (`rateStep`/`ltvStep`/`capStep`) match
- * the player's control bumps, so the AI never leaves a value the player couldn't
- * also set. */
+ * the identical reaction logic below; only these values differ. `DEFAULT_CB_PARAMS`
+ * is the neutral baseline; each archetype/personality gets its own struct (hawkish =
+ * higher inflation coef, macropru-active = higher LTV/cap gains, etc.) via
+ * archetypeBaseParams + effectiveCbParams (governors.ts). The state-sized increments
+ * (`rateStep`/`ltvStep`/`capStep`) match the player's control bumps, so the AI never
+ * leaves a value the player couldn't also set. */
 export interface CentralBankParams {
   // Policy-rate Taylor rule.
   taylorInflationCoef: number;
@@ -100,9 +101,9 @@ export interface CentralBankParams {
   reserveRatioDeadband: number;
 }
 
-/** The neutral, archetype-agnostic parameters. These are the constants the
- * warmup founder was originally calibrated with; Phase 2 runs every nation on
- * them, Phase 6 differentiates. */
+/** The neutral, archetype-agnostic parameters — the constants the warmup founder
+ * was calibrated with, and the baseline that archetypeBaseParams / effectiveCbParams
+ * (governors.ts) perturb to differentiate each nation's central bank. */
 export const DEFAULT_CB_PARAMS: CentralBankParams = {
   taylorInflationCoef: 1.5,
   taylorOutputCoef: 0.5,

@@ -5,6 +5,7 @@ import {
   useGameStore,
 } from "../state/store";
 import { nationEventLog } from "../sim/events";
+import type { NationId } from "../sim/nations";
 import type {
   EventKind,
   MacroState,
@@ -296,7 +297,7 @@ function nationFeed(
   run: RunState,
   viewedRun: RunState,
   isHome: boolean,
-  nationId: string,
+  nationId: NationId,
 ): QuarterEvent[] {
   const shocks = nationEventLog(run.history, nationId);
   const feed = isHome

@@ -858,8 +858,9 @@ function stepPeerNation(
   const evPeer = w.evByPeerId.get(prevPeer.id)!;
 
   // CB decides on quarter boundaries; holds its stance between (the player's
-  // quarterly cadence). centralBankPolicy reads the peer's TRUE state in Phase 2;
-  // Phase 3 switches it to the peer's own released stats.
+  // quarterly cadence). centralBankPolicy reads the peer's TRUE state by design (a
+  // peer CB reacts to its own truth, not the player's lagged releases); feeding it
+  // the peer's own released stats instead is a deferred parity refinement.
   const decisions: Decisions = w.firstTickOfQuarter
     ? centralBankPolicy(prevPeer, peerConfig, effectiveCbParams(prevPeer))
     : heldDecisions(prevPeer);

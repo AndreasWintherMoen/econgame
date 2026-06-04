@@ -4,8 +4,11 @@
 // perturbations and uses the game-start initial conditions). The sector
 // composition comes from COUNTRY_ARCHETYPES (archetypes.ts); the macro structural
 // knobs (r*, inflation target, trade weights, FX dynamics) come from the spec
-// below. Per-nation CB *behaviour* is NOT here — every nation runs the shared
-// centralBankPolicy with DEFAULT_CB_PARAMS until Phase 6 differentiates them.
+// below. Per-nation CB *behaviour* is NOT here either — every nation runs the shared
+// centralBankPolicy, but its reaction params are differentiated: archetypeBaseParams
+// layers the archetype's FX/RRR regime on DEFAULT_CB_PARAMS, and effectiveCbParams
+// (governors.ts / governorPersonality.ts) then perturbs that by the sitting governor's
+// personality.
 
 import { COUNTRY_ARCHETYPES, type ArchetypeId } from "./archetypes";
 import type { SimConfig } from "./config";
@@ -29,11 +32,31 @@ import type {
   SectorState,
 } from "./types";
 
+/** Every nation id as a runtime list — the single source of truth for the closed,
+ * fixed set of nation identities (home + the five peers; the count is fixed, see
+ * NATION_SPECS). `NationId` is derived from it so the list and the type can never
+ * drift. Use it for validation/iteration over all nations. */
+export const NATION_IDS = [
+  "home",
+  "peer-1",
+  "peer-2",
+  "peer-3",
+  "peer-4",
+  "peer-5",
+] as const;
+
+/** A nation's stable identity, drawn from the closed set in `NATION_IDS`. A literal
+ * union per the project's strict-id convention (cf. ArchetypeId / SectorId): it keys
+ * the per-nation released-stats map, salts each nation's RNG sub-stream, tags event
+ * owners/targets, and drives the nation-POV UI. Home is just one member — there is no
+ * privileged "home"/"default" id type; any nation can become the player's. */
+export type NationId = (typeof NATION_IDS)[number];
+
 /** A nation's structural definition: which archetype (→ sector composition), its
  * name, its inflation-target mandate, and its NationProfile (the macro physics
  * constants). Initial conditions are derived from these + the config. */
 export interface NationSpec {
-  id: string;
+  id: NationId;
   archetypeId: ArchetypeId;
   /** Whether this is the player's nation. The player's nation uses the game-start initial
    * conditions and no random perturbation; the others start at their own neutral with a

@@ -1,5 +1,6 @@
 import { del, get, keys, set } from "idb-keyval";
 import type { ChairmanRecord } from "../sim/chairmen";
+import type { NationId } from "../sim/nations";
 import { mulberry32 } from "../sim/rng";
 import type {
   Decisions,
@@ -102,8 +103,8 @@ export interface SerializedRun {
   noiseRngState: number;
   history: MacroState[];
   releases: PublishedStats[];
-  /** Per-foreign-nation release streams, keyed by nation id. */
-  peerReleases: Record<string, PublishedStats[]>;
+  /** Per-foreign-nation release streams, keyed by nation id (home excluded). */
+  peerReleases: Partial<Record<NationId, PublishedStats[]>>;
   events: QuarterEvent[];
   decisions: Decisions[];
 }
@@ -129,7 +130,7 @@ export function serializeRun(run: RunState): SerializedRun {
     history: [...run.history],
     releases: [...run.releases],
     peerReleases: Object.fromEntries(
-      Object.entries(run.peerReleases).map(([k, v]) => [k, [...v]]),
+      Object.entries(run.peerReleases).map(([k, v]) => [k, [...(v ?? [])]]),
     ),
     events: [...run.events],
     decisions: [...run.decisions],

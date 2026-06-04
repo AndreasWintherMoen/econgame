@@ -1,5 +1,6 @@
 import { useGameStore } from "../state/store";
 import { eventRole, relevanceOf, templateById } from "../sim/events";
+import type { NationId } from "../sim/nations";
 import { WEEKS_PER_QUARTER } from "../sim/time";
 import { type EventRelevance, currentMacro } from "../sim/types";
 import { useViewedNation } from "./useViewed";
@@ -90,14 +91,12 @@ export function ActiveEventsBar() {
 
   // Resolve a nation id to a display name, EXCLUDING the viewer itself (you're not listed as a
   // party to your own event). Home resolves to the home nation name; peers via the peer list.
-  const nameOf = (id: string): string | null =>
+  const nameOf = (id: NationId): string | null =>
     id === viewer.id
       ? null
       : id === "home"
         ? cur.name
-        : id === "world"
-          ? null
-          : (cur.peers.find((p) => p.id === id)?.name ?? null);
+        : (cur.peers.find((p) => p.id === id)?.name ?? null);
 
   if (shown.length === 0) {
     return (

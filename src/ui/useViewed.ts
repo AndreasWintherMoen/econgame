@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import type { NationId } from "../sim/nations";
 import { currentMacro, type RunState } from "../sim/types";
 import { useGameStore } from "../state/store";
 
@@ -39,7 +40,7 @@ export function useViewedRun(): RunState | null {
 }
 
 /** The viewed nation's id / name / whether it's home — for banners and titles. */
-export function useViewedNation(): { id: string; isHome: boolean; name: string } {
+export function useViewedNation(): { id: NationId; isHome: boolean; name: string } {
   const run = useGameStore((s) => s.run);
   const id = useGameStore((s) => s.viewedCountryId);
   const isHome = id === "home";

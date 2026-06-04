@@ -2,6 +2,7 @@ import type { ArchetypeId } from "./archetypes";
 import type { ChairmanRecord } from "./chairmen";
 import type { ActiveEvent } from "./events";
 import type { TierState } from "./households";
+import type { NationId } from "./nations";
 import type { RNG } from "./rng";
 import type { SectorId } from "./sectors";
 
@@ -96,11 +97,11 @@ export interface NationProfile {
 /** A foreign central-bank governor's personality: a small set of behavioural
  * leanings that perturb the shared `CentralBankParams` reaction function (see
  * governors.ts `applyGovernorPersonality`). Each axis is centred on 0 = neutral
- * (no effect); positive/negative shift the brain in the named direction. The
- * Phase-6 FOUNDATION leaves every governor neutral (all axes 0/undefined), so the
- * reaction function is unchanged; the collaborative tuning pass assigns per-
- * archetype/per-governor values. Kept as optional fields so the foundation can
- * carry it everywhere while the tuning later fills the dials. */
+ * (no effect); positive/negative shift the brain in the named direction. Each
+ * governor is sampled around its archetype's institutional centres (see
+ * ARCHETYPE_PERSONALITY in governorPersonality.ts) plus run-to-run noise, so a
+ * peer's central bank has a distinct lean. Fields stay optional — an unset axis
+ * simply means no quirk on that dimension. */
 export interface GovernorPersonality {
   /** + → tougher on inflation, more tolerant of slack (taylorInflationCoef↑, taylorOutputCoef↓). */
   hawkishness?: number;
@@ -142,7 +143,7 @@ export interface GovernorRecord {
 export interface CountryEconomy {
   /** Stable id (home = "home"; peers = "peer-1" … "peer-5"). Salts the nation's
    * RNG sub-stream and keys trade/FX/event lookups. */
-  id: string;
+  id: NationId;
   /** Display name (from the archetype). */
   name: string;
   /** Which archetype this nation was generated from. */
@@ -191,11 +192,11 @@ export interface CountryEconomy {
   /** Latent AR(1) bilateral-FX shock. */
   fxShock: number;
   /** Trade-weighted FX index — the nation's OWN effective exchange rate, oriented
-   * so **>1 = stronger than baseline** (1.0). For home it's the trade-weighted
-   * average of home-vs-peer rates (the inverse of the peer basket) folded with any
-   * intervention; for a peer it currently tracks its fxVsHome (a home-centric proxy
-   * until multilateral trade lands in Phase 6). Higher ⇒ stronger currency ⇒ drags
-   * net exports. */
+   * so **>1 = stronger than baseline** (1.0). For every nation it's the trade-weighted
+   * multilateral cross-rate from `computeNationTrade` (peerStep.ts): home is the
+   * numeraire (fxVsHome = 1.0), with its FX-intervention routing folded into the partner
+   * cross-rates it reads; each peer's index is built the same way from its rates vs all
+   * partners. Higher ⇒ stronger currency ⇒ drags net exports. */
   fxIndex: number;
   /** Sticky FX-intervention stance: signed flow (units/quarter) applied to the FX
    * market each quarter until the player changes it. >0 = sell home / buy foreign
@@ -362,9 +363,9 @@ export interface RunState {
   /** Per-foreign-nation released-stats streams, keyed by nation id ("peer-1" …).
    * Each peer publishes its own noisy/lagged figures on the same cadence as home,
    * so the nation-POV UI shows released stats (not true state) for every country —
-   * the same information the player has on home (immersion). Home's stream stays
-   * the top-level `releases`. */
-  peerReleases: Record<string, readonly PublishedStats[]>;
+   * the same information the player has on home (immersion). Partial because home is
+   * excluded — its stream stays the top-level `releases` (no "home" key here). */
+  peerReleases: Partial<Record<NationId, readonly PublishedStats[]>>;
   events: readonly QuarterEvent[];
   decisions: readonly Decisions[];
   /** The economy's randomness: shocks, event rolls, reappointment dice. */

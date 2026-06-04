@@ -42,13 +42,6 @@ export function outputGapTone(gap: number): Tone {
   return "bad";
 }
 
-/** Equity index relative to baseline 100. */
-export function equityTone(idx: number): Tone {
-  if (idx < 80) return "bad";
-  if (idx > 110) return "good";
-  return "neutral";
-}
-
 /** Annualized stock-market return judged against the risk-free (10y nominal) rate.
  * Healthy equities clear the long yield by an equity risk premium of ~2–12 pp;
  * below the long yield is worse than bonds, above 12 pp signals bubble risk. */

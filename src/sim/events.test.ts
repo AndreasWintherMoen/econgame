@@ -9,7 +9,6 @@ import {
   type EventTierSpec,
   DOMESTIC_TEMPLATES,
   aggregateCountryEffects,
-  aggregateHomeEffects,
   cullExpired,
   flowEnvelope,
   isActive,
@@ -94,7 +93,7 @@ describe("events — home effect aggregation", () => {
     // Sum the weekly DT-scaled contribution across the 13 weeks it is active.
     let sum = 0;
     for (let w = 0; w < WEEKS_PER_QUARTER; w++) {
-      sum += aggregateHomeEffects(cullExpired([ev], w), null).demandShock;
+      sum += aggregateCountryEffects(cullExpired([ev], w), "home", -1).demandShock;
     }
     expect(sum).toBeCloseTo(quarterly, 6);
   });
@@ -136,7 +135,7 @@ describe("events — home effect aggregation", () => {
     });
     let sum = 0;
     for (let w = 0; w < WEEKS_PER_QUARTER; w++) {
-      const eff = aggregateHomeEffects(cullExpired([ev], w), null);
+      const eff = aggregateCountryEffects(cullExpired([ev], w), "home", -1);
       sum += eff.sectorShocks.get(sectorId)?.[channel] ?? 0;
     }
     expect(sum).toBeCloseTo(quarterly, 6);
@@ -147,11 +146,13 @@ describe("events — home effect aggregation", () => {
     const delta = found.spec.trigger!.credibilityDelta!;
     const ev = mkEvent({ templateId: found.templateId, tier: found.tier });
 
-    // As the newly-fired event: trigger applies.
-    expect(aggregateHomeEffects([], ev).credibilityDelta).toBeCloseTo(delta, 6);
-    // As a surviving active event (passed in activeEvents, not as newEvent):
-    // the trigger must NOT re-fire each subsequent week.
-    expect(aggregateHomeEffects([ev], null).credibilityDelta).toBe(0);
+    // On the event's firing week (currentWeek === startWeek): trigger applies.
+    expect(
+      aggregateCountryEffects([ev], "home", ev.startWeek).credibilityDelta,
+    ).toBeCloseTo(delta, 6);
+    // As a surviving active event evaluated on a later week (the −1 sentinel here
+    // never matches startWeek): the trigger must NOT re-fire each subsequent week.
+    expect(aggregateCountryEffects([ev], "home", -1).credibilityDelta).toBe(0);
   });
 
   it("a one-shot (durationWeeks = 0) event applies its trigger but no per-quarter flow", () => {
@@ -165,7 +166,7 @@ describe("events — home effect aggregation", () => {
       tier: found.tier,
       durationWeeks: 0,
     });
-    const eff = aggregateHomeEffects([], ev0);
+    const eff = aggregateCountryEffects([ev0], "home", ev0.startWeek);
     expect(eff.credibilityDelta).toBeCloseTo(found.spec.trigger!.credibilityDelta!, 6);
     expect(eff.demandShock).toBe(0); // per-quarter suppressed for a 0-duration newEvent
   });
@@ -179,8 +180,8 @@ describe("events — home effect aggregation", () => {
       scope: "domestic",
       targets: [],
     });
-    // Even passed as the newly-fired event, a peer-owned locus touches no home field.
-    const eff = aggregateHomeEffects([ev], ev);
+    // Even on its own firing week, a peer-owned locus touches no home field.
+    const eff = aggregateCountryEffects([ev], "home", ev.startWeek);
     expect(eff.credibilityDelta).toBe(0);
     expect(eff.equityShockMultiplier).toBe(1);
     expect(eff.homeFxIndexMultiplier).toBe(1);
@@ -191,7 +192,9 @@ describe("events — home effect aggregation", () => {
     const found = findTier((ts) => ts.trigger?.credibilityDelta !== undefined);
     const delta = found.spec.trigger!.credibilityDelta!;
     const ev2 = mkEvent({ templateId: found.templateId, tier: found.tier, severity: 2 });
-    expect(aggregateHomeEffects([], ev2).credibilityDelta).toBeCloseTo(delta * 2, 6);
+    expect(
+      aggregateCountryEffects([ev2], "home", ev2.startWeek).credibilityDelta,
+    ).toBeCloseTo(delta * 2, 6);
   });
 });
 
@@ -257,7 +260,7 @@ describe("events — archetype affinity (mix not count) + vulnerability gate", (
     let fires = 0;
     let hit = 0;
     for (let seed = 1; seed <= 8000; seed++) {
-      const ev = rollDomesticEvent(mulberry32(seed), "x", arch, vuln, 100, 1, []);
+      const ev = rollDomesticEvent(mulberry32(seed), "home", arch, vuln, 100, 1, []);
       if (ev) {
         fires++;
         if (pred(ev.templateId)) hit++;
@@ -272,7 +275,7 @@ describe("events — archetype affinity (mix not count) + vulnerability gate", (
     const countFires = (arch: ArchetypeId, vuln: number) => {
       let n = 0;
       for (let seed = 1; seed <= 4000; seed++) {
-        if (rollDomesticEvent(mulberry32(seed), "x", arch, vuln, 100, 0.3, [])) n++;
+        if (rollDomesticEvent(mulberry32(seed), "home", arch, vuln, 100, 0.3, [])) n++;
       }
       return n;
     };
@@ -297,7 +300,7 @@ describe("events — archetype affinity (mix not count) + vulnerability gate", (
       const tally = new Map<string, number>();
       let fires = 0;
       for (let seed = 1; seed <= 6000; seed++) {
-        const ev = rollDomesticEvent(mulberry32(seed), "x", arch, 1, 100, 1, []);
+        const ev = rollDomesticEvent(mulberry32(seed), "home", arch, 1, 100, 1, []);
         if (ev) {
           fires++;
           tally.set(ev.templateId, (tally.get(ev.templateId) ?? 0) + 1);
@@ -495,10 +498,10 @@ describe("events — nationEventLog (per-nation news, Phase 7)", () => {
     ({ week, activeEvents }) as unknown as MacroState;
 
   // Three firing events across the world's life: a home-owned domestic one, a peer-1-owned
-  // domestic one, and a "world"-owned international one whose targets are home + peer-1.
+  // domestic one, and a peer-3-owned international one whose targets are home + peer-1.
   const homeEv = mkEvent({ templateId: "creditBoom", tier: 2, ownerId: "home", startWeek: 5, flavorText: "home credit boom" });
   const peerEv = mkEvent({ templateId: "creditCrunch", tier: 2, ownerId: "peer-1", startWeek: 10, flavorText: "peer-1 credit crunch" });
-  const intlEv = mkEvent({ templateId: "tradeWar", tier: 2, ownerId: "world", scope: "international", targets: ["home", "peer-1"], startWeek: 15, flavorText: "global trade war" });
+  const intlEv = mkEvent({ templateId: "tradeWar", tier: 2, ownerId: "peer-3", scope: "international", targets: ["home", "peer-1"], startWeek: 15, flavorText: "global trade war" });
   // Each event persists past its firing tick (still in activeEvents one week later) — the
   // log must surface it exactly ONCE, on its startWeek.
   const history: MacroState[] = [

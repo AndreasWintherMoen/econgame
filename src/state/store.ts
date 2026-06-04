@@ -7,7 +7,7 @@ import {
 import { DEFAULT_CONFIG, type SimConfig } from "../sim/config";
 import { founderTaylorDecisions } from "../sim/founder";
 import { createInitialRun } from "../sim/init";
-import { sectorParamsFor } from "../sim/nations";
+import { NATION_IDS, type NationId, sectorParamsFor } from "../sim/nations";
 import { publishInterimStats, publishQuarterlyStats } from "../sim/publish";
 import { hashStringToU32, mix32, mulberry32 } from "../sim/rng";
 import { step } from "../sim/step";
@@ -52,8 +52,9 @@ export const TIME_RANGE_WEEKS: Readonly<Record<TimeRange, number>> = {
 
 /** The player's in-progress decisions. Derived from the sim's Decisions type so
  * adding a lever to Decisions forces it to appear here (and in the bridge) too —
- * only the guidance shape differs (the UI tracks just target+horizon; the sim's
- * announcedAtWeek/evaluated are filled in by buildDecisionsFromPending). */
+ * only the guidance shape differs: the UI edits a draft RatePathRevision (the
+ * staged schedule of rate-path adjustments), which buildDecisionsFromPending
+ * passes straight through into the sim's Decisions. */
 export type PendingDecisions = Omit<Decisions, "guidance"> & {
   guidance: RatePathRevision | null;
 };
@@ -84,8 +85,8 @@ interface GameStore {
    * mode (nation POV): every read-only tab renders that nation's economy + its own
    * released stats, interactive controls + time advance are disabled, and a back
    * button returns home. Session-only UI state (not serialized). */
-  viewedCountryId: string;
-  setViewedCountry: (id: string) => void;
+  viewedCountryId: NationId;
+  setViewedCountry: (id: NationId) => void;
 
   /** Per-chart legend visibility prefs: chartId → (series name → visible).
    * Persisted here so a user's show/hide choices survive chart remounts and
@@ -143,11 +144,16 @@ function readSeedFromUrl(): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-/** The viewed-nation id from `?nation=…` (the lightweight nation-POV deep link). */
-function readViewedFromUrl(): string | null {
+/** The viewed-nation id from `?nation=…` (the lightweight nation-POV deep link).
+ * The query param is untrusted, so it's VALIDATED against the known nation ids here —
+ * an unknown/garbage value reads as null (→ defaults to home), so `viewedCountryId`
+ * downstream is always a real NationId. */
+function readViewedFromUrl(): NationId | null {
   if (typeof window === "undefined") return null;
   const raw = new URLSearchParams(window.location.search).get("nation");
-  return raw && raw.length > 0 ? raw : null;
+  return raw && (NATION_IDS as readonly string[]).includes(raw)
+    ? (raw as NationId)
+    : null;
 }
 
 function freshSeed(): number {
@@ -167,15 +173,14 @@ function pendingFromMacro(m: MacroState): PendingDecisions {
   };
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- atWeek used again in Stage 4 (annual-cadence gating)
-function buildDecisionsFromPending(p: PendingDecisions, _atWeek: number): Decisions {
+function buildDecisionsFromPending(p: PendingDecisions): Decisions {
   return {
     policyRate: p.policyRate,
     discountRate: p.discountRate,
     reserveRatio: p.reserveRatio,
     qeQuarterly: p.qeQuarterly,
-    // The rate-path revision passes straight through; step applies it (only at the
-    // annual assessment boundary — Stage 4).
+    // The rate-path revision passes straight through; step applies it only at the
+    // annual Q1 assessment boundary (gated inside step.ts via isQ1Assessment).
     guidance: p.guidance,
     housingLtvCap: p.housingLtvCap,
     capitalRatioMin: p.capitalRatioMin,
@@ -209,10 +214,12 @@ function publishPeerReleases(
   newState: MacroState,
   kind: "interim" | "quarterly",
   config: SimConfig,
-): Record<string, readonly PublishedStats[]> {
+): Partial<Record<NationId, readonly PublishedStats[]>> {
   const week = newState.week;
   const yearAgo = stateAtWeek(run.history, week - WEEKS_PER_YEAR);
-  const out: Record<string, readonly PublishedStats[]> = { ...run.peerReleases };
+  const out: Partial<Record<NationId, readonly PublishedStats[]>> = {
+    ...run.peerReleases,
+  };
   const asState = (eco: MacroState["peers"][number], w: number): MacroState => ({
     ...eco,
     week: w,
@@ -623,7 +630,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const s = get();
     if (!s.run || s.animating) return;
     const startWeek = currentMacro(s.run).week;
-    const decisions = buildDecisionsFromPending(s.pending, startWeek + 1);
+    const decisions = buildDecisionsFromPending(s.pending);
     const token = s.animationToken + 1;
 
     set({
@@ -675,8 +682,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     // skipped quarter is identical to a watched one (the player may have nudged
     // sliders mid-animation; those apply next quarter, not retroactively).
     const decisions =
-      s.activeDecisions ??
-      buildDecisionsFromPending(s.pending, s.activeQuarterStartWeek + 1);
+      s.activeDecisions ?? buildDecisionsFromPending(s.pending);
     // Bump the token so the in-flight setTimeout tick aborts when it fires.
     set({ animationToken: s.animationToken + 1 });
 
@@ -740,10 +746,6 @@ export const useGameStore = create<GameStore>((set, get) => ({
     await removeSlot(id);
   },
 }));
-
-export function clampRate(rate: number, min = 0, max = 0.25): number {
-  return Math.max(min, Math.min(max, rate));
-}
 
 if (typeof window !== "undefined") {
   (window as unknown as { __store: typeof useGameStore }).__store = useGameStore;

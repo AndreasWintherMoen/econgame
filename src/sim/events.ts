@@ -14,6 +14,7 @@
 // and from observable downstream effects on the dashboard.
 
 import type { ArchetypeId } from "./archetypes";
+import type { NationId } from "./nations";
 import type { RNG } from "./rng";
 import type { SectorId } from "./sectors";
 import { DT, WEEKS_PER_QUARTER } from "./time";
@@ -167,8 +168,9 @@ export interface EventTemplate {
   successors?: readonly ChainSuccessor[];
 }
 
-/** Geographic reach of an event. Drives news/UI labelling; Phase 2 also gives
- * "global" its own rich-for-all aggregation semantics. */
+/** Geographic reach of an event. Drives news/UI labelling, and "global" carries its own
+ * rich-for-all aggregation semantics (every nation gets the real-economy flow, scaled by
+ * its own sectors — see the globalBystander branch in aggregateCountryEffects). */
 export type EventScope = "domestic" | "international" | "global";
 
 export interface ActiveEvent {
@@ -179,14 +181,15 @@ export interface ActiveEvent {
   flavorText: string;
   /** Nations additionally affected by thin spillover (the event's targets /
    * counterparties). Excludes the owner. (Was `peerTargets`.) */
-  targets: readonly string[];
-  /** The nation that originates / hosts the event and gets the RICH effects: a nation
-   * id, or "home" for the player. (Phase 2 adds a "world" sentinel for a nominal global
-   * origin.) Replaces the old `hostKind: "home"|"peer"` + `peerTargets` locus. */
-  ownerId: string;
+  targets: readonly NationId[];
+  /** The nation that originates / hosts the event and gets the RICH effects. International
+   * and global events are currently rooted at "home" (the observer-owner); the
+   * originate-at-any-nation refinement would let any nation host one. Replaces the old
+   * `hostKind: "home"|"peer"` + `peerTargets` locus. */
+  ownerId: NationId;
   /** domestic = self-contained at the owner; international = owner + named counterparties
-   * in `targets`; global = world-spanning. Phase 1: a label — the rich/thin gating is
-   * driven purely by ownerId/targets; Phase 2 gives "global" all-nations-rich semantics. */
+   * in `targets`; global = world-spanning. The rich/thin gating is driven by ownerId/targets,
+   * and a global scope additionally routes the rich real-economy flow to every nation. */
   scope: EventScope;
   /** Set when a chain spawned this event (Phase 6): the parent's template id. */
   parentTemplateId?: EventTemplateId;
@@ -1434,7 +1437,7 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
 // Helpers
 // =============================================================================
 
-export function templateById(id: string): EventTemplate | undefined {
+export function templateById(id: EventTemplateId): EventTemplate | undefined {
   return EVENT_TEMPLATES.find((t) => t.id === id);
 }
 
@@ -1454,7 +1457,7 @@ export type EventRole = "owner" | "target" | "none";
  * update this IN LOCKSTEP with the aggregator — never give news a global-visibility rule the
  * effect path doesn't share, or the feed would surface shocks a nation never actually feels.
  * Used by nationEventLog + the foreign overview. */
-export function eventRole(ev: ActiveEvent, nationId: string): EventRole {
+export function eventRole(ev: ActiveEvent, nationId: NationId): EventRole {
   if (ev.ownerId === nationId) return "owner";
   if (ev.targets.includes(nationId)) return "target";
   return "none";
@@ -1467,7 +1470,7 @@ export function eventRole(ev: ActiveEvent, nationId: string): EventRole {
  * affair that doesn't touch it). Priority: global first, then the nation's role + the scope. The
  * SAME event reads differently from each seat — a peer's domestic event is "irrelevant" from
  * "irrelevant" from yours but "domestic" from the peer's. Pure; built on `eventRole`. */
-export function relevanceOf(ev: ActiveEvent, nationId: string): EventRelevance {
+export function relevanceOf(ev: ActiveEvent, nationId: NationId): EventRelevance {
   if (ev.scope === "global") return "worldwide";
   const role = eventRole(ev, nationId);
   if (role === "owner") return ev.scope === "domestic" ? "domestic" : "abroad";
@@ -1485,7 +1488,7 @@ export function relevanceOf(ev: ActiveEvent, nationId: string): EventRelevance {
  * Pure over (history, nationId); same shape the engine used to push home-centrically. */
 export function nationEventLog(
   history: readonly MacroState[],
-  nationId: string,
+  nationId: NationId,
 ): QuarterEvent[] {
   const out: QuarterEvent[] = [];
   const seen = new Set<string>(); // defensive: one entry per (owner, template, startWeek)
@@ -1640,7 +1643,7 @@ const OPPOSITE_TEMPLATE: Partial<Record<EventTemplateId, EventTemplateId>> = {
  * be rolled/chained this tick). `activeForOwner` is the owner's active template-id set. */
 function oppositeActive(
   templateId: EventTemplateId,
-  activeForOwner: ReadonlySet<string>,
+  activeForOwner: ReadonlySet<EventTemplateId>,
 ): boolean {
   const opp = OPPOSITE_TEMPLATE[templateId];
   return opp !== undefined && activeForOwner.has(opp);
@@ -1670,7 +1673,7 @@ function sampleSeverityDuration(
  * and the trigger multiplier. */
 export function rollDomesticEvent(
   rng: RNG,
-  ownerId: string,
+  ownerId: NationId,
   archetypeId: ArchetypeId,
   vulnFactor: number,
   currentWeek: number,
@@ -1719,10 +1722,10 @@ function selectCounterparties(
   rng: RNG,
   peers: readonly CountryEconomy[],
   count: number,
-): string[] {
+): NationId[] {
   const pool = peers.map((p) => p.id).sort();
   const n = Math.min(count, pool.length);
-  const out: string[] = [];
+  const out: NationId[] = [];
   for (let i = 0; i < n; i++) {
     const idx = Math.floor(rng.next() * pool.length);
     const picked = pool.splice(idx, 1)[0];
@@ -1758,7 +1761,7 @@ export function rollInternationalEvent(
   if (!tier) return null;
 
   let scope: EventScope;
-  let targets: string[];
+  let targets: NationId[];
   if (tier.globalScope) {
     scope = "global";
     targets = peers.map((p) => p.id).sort(); // sorted → order-independent
@@ -1886,8 +1889,8 @@ export function cullExpired(
  * premium nudges); a nation merely TARGETED by another's event gets a thinner
  * spillover (an aggregate demand/supply hit + equity/FX nudge). `fxMultiplier`
  * is this nation's FX multiplier — applied to home's fxIndex or a peer's fxVsHome
- * by the world loop. (Formerly two functions: aggregateHomeEffects /
- * aggregatePeerEffects.) */
+ * by the world loop. (Formerly split into a home-only and a thin-peer aggregator,
+ * now unified — home is just the nation whose id is "home".) */
 export interface AggregatedCountryEffects {
   demandShock: number;
   supplyShock: number;
@@ -1901,9 +1904,6 @@ export interface AggregatedCountryEffects {
   homeFxIndexMultiplier: number;
   termPremiumDelta: number;
 }
-
-/** @deprecated name kept for the back-compat wrapper; use AggregatedCountryEffects. */
-export type AggregatedHomeEffects = AggregatedCountryEffects;
 
 const NEUTRAL_HOME: AggregatedCountryEffects = {
   demandShock: 0,
@@ -1991,11 +1991,11 @@ export function flowEnvelope(
  * Per-quarter flow specs are `× DT × severity`; one-shot triggers fire on the event's
  * start week and aren't DT-scaled.
  *
- * Replaces the old aggregateHomeEffects (home only) + aggregatePeerEffects (thin
- * peer); home is just the nation whose id is "home". */
+ * Unifies what were once two functions (a home-only and a thin-peer aggregator)
+ * into one symmetric path; home is just the nation whose id is "home". */
 export function aggregateCountryEffects(
   activeEvents: readonly ActiveEvent[],
-  nationId: string,
+  nationId: NationId,
   currentWeek: number,
 ): AggregatedCountryEffects {
   const acc: AggregatedCountryEffects = {
@@ -2120,28 +2120,4 @@ export function aggregateCountryEffects(
   }
 
   return acc;
-}
-
-/** Home's event effects — the `aggregateCountryEffects` special case for the
- * player nation. (Home is never a thin target, so `currentWeek` is irrelevant.) */
-export function aggregateHomeEffects(
-  activeEvents: readonly ActiveEvent[],
-  newEvent: ActiveEvent | null,
-): AggregatedHomeEffects {
-  // Test-compat shim over the unified aggregator: merge the just-fired event into the
-  // set and evaluate at its startWeek (so its trigger fires this tick), with surviving
-  // events assumed to have started earlier — the −1 sentinel when nothing fires keeps
-  // any surviving trigger from re-firing. The world loop calls aggregateCountryEffects
-  // directly with the already-merged activeEvents.
-  // NOTE: evaluating at the event's own startWeek samples the flow envelope at tau ≈ 0.5,
-  // i.e. the very START of any ramp-in — so a ramped tier's FLOW comes back attenuated
-  // here (correct for "first week of a ramped event", but not full-strength). This shim is
-  // test-only; production reads aggregateCountryEffects with the real currentWeek. A future
-  // caller wanting plateau flow should call aggregateCountryEffects directly.
-  const merged =
-    newEvent && !activeEvents.includes(newEvent)
-      ? [...activeEvents, newEvent]
-      : activeEvents;
-  const currentWeek = newEvent ? newEvent.startWeek : -1;
-  return aggregateCountryEffects(merged, "home", currentWeek);
 }

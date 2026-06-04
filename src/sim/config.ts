@@ -34,14 +34,6 @@ export interface SimConfig {
   /** Extra adjust-speed per unit of |inflation deviation|. Big deviations decay credibility faster. */
   credibilityDecayDeviationCoef: number;
   credibilityDeviationScale: number;
-  /** Credibility delta on a forward-guidance hit (within band). */
-  guidanceHitBonus: number;
-  /** Credibility delta on a forward-guidance miss (signed magnitude). Applied at
-   * FULL strength when the player supersedes an unevaluated guidance, but scaled
-   * by miss size (min(1, dev/guidanceMissFullScaleBand)) on a horizon miss. */
-  guidanceMissPenalty: number;
-  /** Width of the "hit" band, in annualized rate fraction. */
-  guidanceHitBand: number;
 
   neutralRealRate: number;
   potentialGrowthAnnual: number;
@@ -337,64 +329,6 @@ export interface SimConfig {
   peerInitFxSigma: number;
   /** σ for peer initial GDP-size dispersion (multiplicative). */
   peerInitSizeSigma: number;
-  /** Baseline cap on |Δ policyRate| per quarter for peer central banks (in
-   * fractional rate units). Most CB moves are ≤200 bp; the cap can expand
-   * further in true crises via peerMaxMoveCrisisScale. */
-  peerMaxRateMovePerQuarter: number;
-  /** Base inertia threshold used (× peerReversalThresholdMultiplier) to gate
-   * REVERSALS: a peer needs a much larger desired move to flip direction than to
-   * continue. NOTE: the normal continuation deadband is a separate hardcoded
-   * 5 bp noise floor + 25 bp quantisation in peerStep.ts, not this field. */
-  peerMinRateMoveThreshold: number;
-  /** Scale (in fractional rate units) over which a peer's smoothing weight
-   * decays as the un-smoothed Taylor target drifts away from current rate.
-   * Smaller value = smoothing breaks down faster (peer reacts more decisively
-   * in crises). At target gap = scale, smoothing weight is multiplied by
-   * 1/e ≈ 0.37. At 4× scale, by ~0.018 (essentially off). Without this damper,
-   * heavy smoothing + the inertia threshold can trap peers in catastrophic
-   * deflation/inflation while their desired move is chronically too small to
-   * fire. */
-  peerSmoothingCrisisScale: number;
-  /** Lower bound on the *effective* smoothing weight after the crisis damper.
-   * Even in extreme conditions, peers retain some inertia — they don't go
-   * full "ignore last quarter's rate". Floor 0.85 = peer moves at most 15%
-   * of the remaining target gap per quarter, which combined with 25 bp
-   * quantisation produces a deadband of roughly ±83 bp around the Taylor
-   * target. Below that, peer holds; above it, peer makes 25-50 bp moves.
-   * Encodes the gradualist real-CB preference: many small steps rather than
-   * fewer large ones. Adaptive cap and damper still let large gaps produce
-   * larger moves. */
-  peerSmoothingFloor: number;
-  /** Scale at which the peer's per-quarter rate-move cap *expands*. The
-   * effective cap = peerMaxRateMovePerQuarter × max(1, targetGap / scale).
-   * E.g. with scale = 0.05 (500 bp) and gap = 10 pp, cap doubles. Lets peer
-   * CBs make Volcker-style 200-500 bp moves in true hyperinflations rather
-   * than chasing inflation up indefinitely at +100 bp/q. */
-  peerMaxMoveCrisisScale: number;
-  /** Hard ceiling on peer nominal policy rate. Was 25%; raised so peers can
-   * actually fight hyperinflation (Brazil/Turkey/Argentina-style episodes
-   * have hit 30–80%). */
-  peerNominalRateCeiling: number;
-  /** Coefficient on 1-quarter inflation momentum (Δ inflation vs. start of
-   * last quarter). Captures sudden acceleration / deceleration. 0.4 ⇒ each
-   * pp/q of inflation change adds 40 bp to the Taylor target. Kept modest
-   * because 1q changes are noisy — the YoY coef does most of the trend work. */
-  peerTaylorInflationMomentumCoef: number;
-  /** Coefficient on year-over-year inflation momentum (Δ inflation vs. start
-   * of the same quarter one year ago). Catches slow-burn drift that a
-   * single-quarter view misses. Smaller than the 1q coef because the YoY
-   * window already aggregates 4 quarters of change. */
-  peerTaylorInflationMomentumCoefYoY: number;
-  /** Coefficient on 1-quarter output-gap momentum. */
-  peerTaylorOutputMomentumCoef: number;
-  /** Coefficient on year-over-year output-gap momentum. */
-  peerTaylorOutputMomentumCoefYoY: number;
-  /** Multiplier on the inertia threshold when the peer's desired move would
-   * REVERSE the previous quarter's actual move (cut after hike or vice versa).
-   * Captures the real-world reluctance to flip-flop — CBs strongly prefer
-   * consistency, and a reversal needs much stronger justification than a
-   * continuation. 3 ⇒ peer needs ~3× more signal to reverse direction. */
-  peerReversalThresholdMultiplier: number;
 
   // --- Debt-service ratio (DSR), unified realistic version (Phase D) ---------
   // A single DSR that is BOTH what the player sees (~5–15% of income, like the
@@ -564,22 +498,8 @@ export interface SimConfig {
   /** Stress impulse per (excess policy-rate move)². Reuses the small-move
    * threshold so 25 bp adjustments stay free. */
   financialStressPolicyRateSensitivity: number;
-  /** Multiplicative discount on the policy-rate pulse when an unevaluated
-   * forward guidance is in place AND the move is toward the guidance target.
-   * 0 = no discount, 1 = pulse fully cancelled. 0.7 ≈ "telegraphed moves cause
-   * 70% less market shock." Moves *against* an active guidance are NOT
-   * discounted — they're surprise reversals and arguably more shocking. */
-  guidanceStressDiscount: number;
   /** Spread (added to effectiveRealRate) per unit of financialStress. */
   financialStressToSpread: number;
-  /** Stress pulse added when the player supersedes unevaluated guidance. */
-  guidanceSupersedeStressPulse: number;
-  /** Max stress pulse on a guidance miss (scaled by miss size, same scale used
-   * for the credibility penalty: full at ≥100 bp miss, linear below). */
-  guidanceMissStressPulse: number;
-  /** Miss size (annualized rate fraction) at which the guidance-miss credibility
-   * penalty and stress pulse hit full strength; linearly scaled below. */
-  guidanceMissFullScaleBand: number;
 
   // --- Stress composition (weights that build the sector/tier stress indices
   // fed into the aggregate financialStress) ---
@@ -628,9 +548,6 @@ export const DEFAULT_CONFIG: SimConfig = {
   credibilityAdjustSpeed: 0.05,
   credibilityDecayDeviationCoef: 2.0,
   credibilityDeviationScale: 15,
-  guidanceHitBonus: 0.05,
-  guidanceMissPenalty: 0.10,
-  guidanceHitBand: 0.0025, // 25 bp
 
   neutralRealRate: 0.0098,
   potentialGrowthAnnual: 0.02,
@@ -788,17 +705,6 @@ export const DEFAULT_CONFIG: SimConfig = {
   peerInitInflationSigma: 0.005,
   peerInitFxSigma: 0.05,
   peerInitSizeSigma: 0.20,
-  peerMaxRateMovePerQuarter: 0.02, // 200 bp
-  peerMinRateMoveThreshold: 0.0025, // 25 bp — peer can make standard 25 bp moves
-  peerSmoothingCrisisScale: 0.025, // 250 bp ⇒ smoothing damps ~37% at this gap
-  peerSmoothingFloor: 0.85, // peer retains ≥85% inertia (≤15% move/q of gap)
-  peerMaxMoveCrisisScale: 0.05, // 500 bp ⇒ cap doubles when gap reaches this
-  peerNominalRateCeiling: 0.50, // 50% nominal ceiling (vs old 25%)
-  peerTaylorInflationMomentumCoef: 0.4,
-  peerTaylorInflationMomentumCoefYoY: 0.5,
-  peerTaylorOutputMomentumCoef: 0.2,
-  peerTaylorOutputMomentumCoefYoY: 0.25,
-  peerReversalThresholdMultiplier: 3.0,
 
   dsrAmortizationRate: 0.06, // ~17yr avg maturity ⇒ the bulk of a ~12% DSR
   dsrMortgageSpread: 0.02, // 200 bp over policy
@@ -860,11 +766,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   financialStressReserveSensitivity: 1500,
   financialStressDiscountSensitivity: 1500,
   financialStressPolicyRateSensitivity: 3000,
-  guidanceStressDiscount: 0.70,
   financialStressToSpread: 0.005, // stress=1.0 ⇒ +50 bp on effective real rate
-  guidanceSupersedeStressPulse: 0.20,
-  guidanceMissStressPulse: 0.30,
-  guidanceMissFullScaleBand: 0.01, // 100 bp
 
   structuralCreditTrendAnnual: 0.02, // tracks potentialGrowthAnnual ⇒ stationary leverage
   creditProcyclicality: 0.25, // own-gap pull on credit, scaled by sector credit-elasticity

@@ -4,6 +4,7 @@ import { mulberry32 } from "../sim/rng";
 import { generateChairName } from "../sim/chairmen";
 import {
   CHAIR_TRAITS,
+  type ChairTraitId,
   type ChairTraitInstance,
   type Tier,
   rollTraits,
@@ -108,7 +109,7 @@ export function RunSetup() {
   const seedValid = Number.isFinite(seedNum);
   const traitsValid = traits.length === TRAIT_COUNT;
 
-  const selectTrait = (id: string, tier: Tier) => {
+  const selectTrait = (id: ChairTraitId, tier: Tier) => {
     // Click the tier already selected for this trait → deselect.
     setTraits((cur) => {
       const existing = cur[0];

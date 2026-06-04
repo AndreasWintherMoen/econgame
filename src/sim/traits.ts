@@ -11,8 +11,22 @@ import type { RNG } from "./rng";
 
 export type Tier = 1 | 2 | 3;
 
+/** The fixed catalog of chair-trait ids (see CHAIR_TRAITS). A closed domain, so a
+ * literal union: a typo'd or dropped trait id becomes a compile error, and CHAIR_TRAITS
+ * is checked to carry exactly these ids. Add a trait here and to the catalog together. */
+export type ChairTraitId =
+  | "inflationHawk"
+  | "bondMarketDarling"
+  | "plainSpoken"
+  | "cryptic"
+  | "bankFriendly"
+  | "independent"
+  | "politicallySavvy"
+  | "housingSpecialist"
+  | "fxHawk";
+
 export interface ChairTraitInstance {
-  traitId: string;
+  traitId: ChairTraitId;
   tier: Tier;
 }
 
@@ -58,7 +72,7 @@ export interface DescriptionLine {
 }
 
 export interface ChairTrait {
-  id: string;
+  id: ChairTraitId;
   name: string;
   description: readonly DescriptionLine[];
   effects: ChairModifierEffects;
@@ -314,6 +328,9 @@ export const CHAIR_TRAITS: readonly ChairTrait[] = [
   },
 ];
 
+// Takes a plain string (not ChairTraitId) because this is the lookup at the
+// deserialization boundary: a persisted trait id may not match the current catalog,
+// in which case the caller relies on the undefined return.
 export function traitById(id: string): ChairTrait | undefined {
   return CHAIR_TRAITS.find((t) => t.id === id);
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mulberry32 } from "./rng";
 import {
   CHAIR_TRAITS,
+  type ChairTraitId,
   type ChairTraitInstance,
   combineModifiers,
   NEUTRAL_MODIFIERS,
@@ -12,7 +13,7 @@ import {
   traitById,
 } from "./traits";
 
-const T = (traitId: string, tier: Tier = 2): ChairTraitInstance => ({
+const T = (traitId: ChairTraitId, tier: Tier = 2): ChairTraitInstance => ({
   traitId,
   tier,
 });
