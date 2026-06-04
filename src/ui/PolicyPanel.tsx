@@ -298,15 +298,18 @@ export function PolicyPanel() {
       </div>
 
       {/* Full-width: absorbs the cell freed by folding discount into the corridor box,
-          and gives the two macropru dials room to sit side by side. */}
+          and gives the three macropru dials room to sit side by side. */}
       <div style={{ ...SECTION, gridColumn: "1 / -1" }}>
         <MacroprudentialSection
           curHousingLtv={cur.housingLtvCap}
           curCapMin={cur.capitalRatioMin}
+          curDtiCap={cur.householdDtiCap}
           pendingHousingLtv={pending.housingLtvCap}
           pendingCapMin={pending.capitalRatioMin}
+          pendingDtiCap={pending.householdDtiCap}
           setHousingLtv={(v) => patchPending({ housingLtvCap: clamp(v, 0.1, 1.5) })}
           setCapMin={(v) => patchPending({ capitalRatioMin: clamp(v, 0.0, 0.5) })}
+          setDtiCap={(v) => patchPending({ householdDtiCap: clamp(v, 1.0, 4.0) })}
         />
       </div>
 
@@ -431,33 +434,42 @@ function FxInterventionSection({
 function MacroprudentialSection({
   curHousingLtv,
   curCapMin,
+  curDtiCap,
   pendingHousingLtv,
   pendingCapMin,
+  pendingDtiCap,
   setHousingLtv,
   setCapMin,
+  setDtiCap,
 }: {
   curHousingLtv: number;
   curCapMin: number;
+  curDtiCap: number;
   pendingHousingLtv: number;
   pendingCapMin: number;
+  pendingDtiCap: number;
   setHousingLtv: (v: number) => void;
   setCapMin: (v: number) => void;
+  setDtiCap: (v: number) => void;
 }) {
   const ltvDelta = pendingHousingLtv - curHousingLtv;
   const capDelta = pendingCapMin - curCapMin;
+  const dtiDelta = pendingDtiCap - curDtiCap;
   return (
     <div>
       <div style={HEADER_ROW}>
         <h3 style={TITLE}>Macroprudential</h3>
         <span style={CURRENT}>
           LTV {(curHousingLtv * 100).toFixed(0)}% · cap min{" "}
-          {(curCapMin * 100).toFixed(1)}%
+          {(curCapMin * 100).toFixed(1)}% · DTI ≤ {(curDtiCap * 100).toFixed(0)}%
         </span>
       </div>
       <div style={HINT}>
         Targets specific channels without moving the policy rate. Lower housing
-        LTV cap restricts mortgage credit (housing only). Higher capital ratio
-        minimum tightens lending across all sectors.
+        LTV cap restricts mortgage credit (housing only); higher capital ratio
+        minimum tightens lending across all sectors; lower household DTI cap
+        throttles borrowing against income (bites first on the most-levered
+        households, and only in a credit boom).
       </div>
       <div
         style={{
@@ -548,6 +560,48 @@ function MacroprudentialSection({
           {Math.abs(capDelta) < 1e-6
             ? "no change"
             : `${capDelta > 0 ? "+" : ""}${(capDelta * 10_000).toFixed(0)} bp`}
+        </span>
+      </div>
+      <div style={ROW}>
+        <span style={{ fontSize: 12, color: "var(--text-dim)" }}>Household DTI cap:</span>
+        <button
+          type="button"
+          style={BTN}
+          onClick={() => setDtiCap(pendingDtiCap - 0.25)}
+        >
+          −25 pp
+        </button>
+        <button
+          type="button"
+          style={BTN}
+          onClick={() => setDtiCap(curDtiCap)}
+        >
+          revert
+        </button>
+        <button
+          type="button"
+          style={BTN}
+          onClick={() => setDtiCap(pendingDtiCap + 0.25)}
+        >
+          +25 pp
+        </button>
+        <input
+          style={INPUT}
+          type="number"
+          step={5}
+          min={100}
+          max={400}
+          value={(pendingDtiCap * 100).toFixed(0)}
+          onChange={(e) => {
+            const v = Number.parseFloat(e.target.value);
+            if (Number.isFinite(v)) setDtiCap(v / 100);
+          }}
+        />
+        <span style={{ fontSize: 12, color: "var(--text-dim)" }}>%</span>
+        <span style={{ fontSize: 11, color: "var(--text-dim)", marginLeft: 4 }}>
+          {Math.abs(dtiDelta) < 1e-6
+            ? "no change"
+            : `${dtiDelta > 0 ? "+" : ""}${(dtiDelta * 100).toFixed(0)} pp`}
         </span>
       </div>
       </div>

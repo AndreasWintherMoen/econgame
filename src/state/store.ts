@@ -169,6 +169,7 @@ function pendingFromMacro(m: MacroState): PendingDecisions {
     guidance: null,
     housingLtvCap: m.housingLtvCap,
     capitalRatioMin: m.capitalRatioMin,
+    householdDtiCap: m.householdDtiCap,
     fxIntervention: m.fxFlowQuarterly,
   };
 }
@@ -184,6 +185,7 @@ function buildDecisionsFromPending(p: PendingDecisions): Decisions {
     guidance: p.guidance,
     housingLtvCap: p.housingLtvCap,
     capitalRatioMin: p.capitalRatioMin,
+    householdDtiCap: p.householdDtiCap,
     fxIntervention: p.fxIntervention,
   };
 }
@@ -443,6 +445,7 @@ const INITIAL_PENDING: PendingDecisions = {
   guidance: null,
   housingLtvCap: DEFAULT_CONFIG.defaultHousingLtvCap,
   capitalRatioMin: DEFAULT_CONFIG.defaultCapitalRatioMin,
+  householdDtiCap: DEFAULT_CONFIG.defaultHouseholdDtiCap,
   fxIntervention: 0,
 };
 

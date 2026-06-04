@@ -282,6 +282,8 @@ function deriveDecisionEvents(
       out.push({ week: w, kind: "decision", text: `Housing LTV cap ${fmtPct(prev.housingLtvCap, 0)} → ${fmtPct(cur.housingLtvCap, 0)}` });
     if (cur.capitalRatioMin !== prev.capitalRatioMin)
       out.push({ week: w, kind: "decision", text: `Capital ratio min ${fmtPct(prev.capitalRatioMin, 1)} → ${fmtPct(cur.capitalRatioMin, 1)}` });
+    if (cur.householdDtiCap !== prev.householdDtiCap)
+      out.push({ week: w, kind: "decision", text: `Household DTI cap ${fmtPct(prev.householdDtiCap, 0)} → ${fmtPct(cur.householdDtiCap, 0)}` });
     if (cur.fxFlowQuarterly !== prev.fxFlowQuarterly) {
       // From the nation's own seat: >0 sells its own currency (weakens it,
       // accumulates reserves), <0 buys it (defends, spends reserves).

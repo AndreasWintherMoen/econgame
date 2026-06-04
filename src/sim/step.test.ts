@@ -36,6 +36,7 @@ function decisions(overrides: Partial<Decisions> = {}): Decisions {
     guidance: null,
     housingLtvCap: DEFAULT_CONFIG.defaultHousingLtvCap,
     capitalRatioMin: DEFAULT_CONFIG.defaultCapitalRatioMin,
+    householdDtiCap: DEFAULT_CONFIG.defaultHouseholdDtiCap,
     fxIntervention: 0,
     ...overrides,
   };
@@ -796,6 +797,61 @@ describe("Phase 3 monetary tools", () => {
     expect(t3OnHiked.stress).toBeGreaterThan(t3OffHiked.stress);
   });
 
+  it("a tight household DTI cap restrains boom leverage and cushions the later hike", () => {
+    // Same DTI credit cycle ON in both arms; the ONLY difference is the macpropru
+    // DTI cap — capped at the median tier's anchor (1.6×) vs the default (3.0×,
+    // non-binding). The cap should throttle the boom-time build-up, so the capped
+    // arm enters the subsequent hike less levered and takes less debt-service /
+    // stress damage. Proves the lever transmits through the household channel.
+    let capped = createCalmInitialState(noShockConfig);
+    let uncapped = createCalmInitialState(noShockConfig);
+    const rCap = mulberry32(11);
+    const rUncap = mulberry32(11);
+    const easeRate = NEUTRAL_RATE - 0.015;
+    const hikeRate = NEUTRAL_RATE + 0.03;
+    const tightCap = decisions({ policyRate: easeRate, householdDtiCap: 1.6 });
+    const looseCap = decisions({ policyRate: easeRate }); // default 3.0 = inert
+    for (let i = 0; i < 24 * WEEKS_PER_QUARTER; i++) {
+      capped = step(capped, tightCap, rCap, noShockConfig).state;
+      uncapped = step(uncapped, looseCap, rUncap, noShockConfig).state;
+    }
+    const t3Capped = capped.tiers.find((t) => t.id === "t3")!;
+    const t3Uncapped = uncapped.tiers.find((t) => t.id === "t3")!;
+    // The cap held the median tier's boom leverage well below the uncapped arm.
+    expect(t3Capped.debtToIncome).toBeLessThan(t3Uncapped.debtToIncome - 0.05);
+    // …while a low-leverage tier with ample headroom (t1, anchor 0.4) is untouched.
+    const t1Capped = capped.tiers.find((t) => t.id === "t1")!;
+    const t1Uncapped = uncapped.tiers.find((t) => t.id === "t1")!;
+    expect(Math.abs(t1Capped.debtToIncome - t1Uncapped.debtToIncome)).toBeLessThan(0.01);
+    // Now hike both: the less-levered capped arm takes less debt-service / stress.
+    for (let i = 0; i < 8 * WEEKS_PER_QUARTER; i++) {
+      capped = step(capped, decisions({ policyRate: hikeRate, householdDtiCap: 1.6 }), rCap, noShockConfig).state;
+      uncapped = step(uncapped, decisions({ policyRate: hikeRate }), rUncap, noShockConfig).state;
+    }
+    const t3CapHiked = capped.tiers.find((t) => t.id === "t3")!;
+    const t3UncapHiked = uncapped.tiers.find((t) => t.id === "t3")!;
+    expect(t3CapHiked.debtServiceRatio).toBeLessThan(t3UncapHiked.debtServiceRatio);
+    expect(t3CapHiked.stress).toBeLessThan(t3UncapHiked.stress);
+  });
+
+  it("the household DTI cap is inert at its default (no baseline drift)", () => {
+    // At the default 3.0× cap the gate is fully open for every tier in every normal
+    // scenario, so an explicit default cap must reproduce the no-cap trajectory bit
+    // for bit — guarding against the lever silently shifting the calibrated baseline.
+    const easeRate = NEUTRAL_RATE - 0.02;
+    const { a: implicit, b: explicitDefault } = runPaired(
+      40,
+      decisions({ policyRate: easeRate }),
+      decisions({ policyRate: easeRate, householdDtiCap: DEFAULT_CONFIG.defaultHouseholdDtiCap }),
+      7,
+    );
+    for (const id of ["t1", "t2", "t3", "t4", "t5"] as const) {
+      const a = implicit.tiers.find((t) => t.id === id)!;
+      const b = explicitDefault.tiers.find((t) => t.id === id)!;
+      expect(b.debtToIncome).toBeCloseTo(a.debtToIncome, 10);
+    }
+  });
+
   it("precautionary saving rises in a recession and deepens the gap (paradox of thrift)", () => {
     // Two arms, identical sustained tightening: ON (default) vs OFF (the
     // saving→gap drag disabled). The tightening opens a negative gap; saving rises
@@ -906,6 +962,7 @@ describe("Phase 3 monetary tools", () => {
       housingLeverageDeviation: 0,
       housingCreditNet: 0,
       equityGap,
+      dtiCap: DEFAULT_CONFIG.defaultHouseholdDtiCap,
     });
     let boom = base;
     let crash = base;

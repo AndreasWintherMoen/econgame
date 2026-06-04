@@ -367,6 +367,10 @@ export function centralBankPolicy(
     guidance: null, // never publishes a path (no self-inflicted surprises)
     housingLtvCap,
     capitalRatioMin,
+    // Household DTI cap held at its (non-binding) default — the brain doesn't
+    // actively lean on it yet; leaning EM governors against the household credit
+    // cycle is a possible later refinement.
+    householdDtiCap: config.defaultHouseholdDtiCap,
     // FX intervention: 0 (free float) unless the archetype is a managed float.
     fxIntervention: cbFxIntervention(eco, params),
   };

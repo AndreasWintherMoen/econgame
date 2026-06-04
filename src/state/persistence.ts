@@ -91,7 +91,9 @@ import type {
 // (CountryEconomy.discountSpread / Decisions.discountSpread) instead of an absolute
 // `discountRate`. The corridor floats with the policy rate. Pre-v37 saves carry the
 // old absolute field, so reject them.
-const SCHEMA_VERSION = 37;
+// v38: new macroprudential lever — household DTI cap (CountryEconomy.householdDtiCap /
+// Decisions.householdDtiCap). Pre-v38 saves lack the field, so reject them.
+const SCHEMA_VERSION = 38;
 const KEY_PREFIX = "slot:";
 export const AUTOSAVE_ID = "autosave";
 

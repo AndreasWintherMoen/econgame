@@ -281,6 +281,7 @@ export function generateCountryEconomy(
     qeFlowQuarterly: 0,
     housingLtvCap: config.defaultHousingLtvCap,
     capitalRatioMin: config.defaultCapitalRatioMin,
+    householdDtiCap: config.defaultHouseholdDtiCap,
     inflation,
     inflationExpected: inflation,
     inflationExpectedShort: inflation,

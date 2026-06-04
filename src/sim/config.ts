@@ -244,6 +244,12 @@ export interface SimConfig {
   housingLtvReference: number;
   /** Reference capital ratio against which credit growth is scaled. */
   capitalRatioReference: number;
+  /** Default household DTI cap — the macroprudential ceiling on household
+   * debt-to-income (3.0 = 300% of annual income). Set well above every tier's
+   * structural anchor so it is NON-BINDING by default (the lever only bites once the
+   * player tightens it against a credit boom); 1.0 = a hard ceiling at one year of
+   * income. See dtiCapGateBand for how it throttles leverage build-up. */
+  defaultHouseholdDtiCap: number;
 
   /** Trade contribution to home output gap per unit of (peer gap × openness). */
   tradePeerGapElasticity: number;
@@ -399,6 +405,13 @@ export interface SimConfig {
    * Keeps a sustained boom/bust bounded without a hard clamp. */
   householdDtiSoftBand: number;
   householdDtiHardBand: number;
+  /** DTI-cap gate band: the DTI range (in income-multiples) over which the
+   * macroprudential DTI cap throttles new leverage build-up to zero. The build-up
+   * impulse is scaled by clamp01((dtiCap − DTI) / dtiCapGateBand): full at ≥band
+   * below the cap, tapering to zero AT the cap. Only the build-up (boom) side is
+   * gated — deleveraging and the reversion to anchor are never blocked, so a cap
+   * never forces households below their structural baseline. */
+  dtiCapGateBand: number;
   // --- Countercyclical precautionary saving (Phase C) -----------------------
   // In a downturn households save more (precautionary motive — fear of job loss),
   // which mechanically cuts consumption and, via the existing consumption→gap
@@ -666,6 +679,9 @@ export const DEFAULT_CONFIG: SimConfig = {
   defaultCapitalRatioMin: 0.10,
   housingLtvReference: 0.80,
   capitalRatioReference: 0.10,
+  // 300% of income: above the deepest boom DTI any tier reaches (t3 ≈ 2.3 at the
+  // hard band), so the cap is inert at default and only bites once tightened.
+  defaultHouseholdDtiCap: 3.0,
 
   tradePeerGapElasticity: 0.15,
   tradeFxElasticity: 0.05,
@@ -727,6 +743,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   householdDtiReversion: 0.035, // per quarter ⇒ ~5yr DTI-gap half-life
   householdDtiSoftBand: 0.25, // linear within ±25% of the anchor
   householdDtiHardBand: 0.45, // asymptote at ±45% of the anchor
+  dtiCapGateBand: 0.5, // build-up gate closes over the 0.5-DTI band below the cap
   // Precautionary saving — calibrated by sweep (Phase C). gain 1.2 gives a
   // realistic ~+2.5pp aggregate saving swing in a moderate recession (cf. the
   // IMF's +2.3pp in the GFC). gap-elasticity 0.2 makes it a clear paradox-of-thrift

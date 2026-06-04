@@ -165,6 +165,11 @@ export interface CountryEconomy {
   qeFlowQuarterly: number;
   housingLtvCap: number;
   capitalRatioMin: number;
+  /** Macroprudential household DTI cap (debt-to-income ceiling, income-multiples;
+   * 3.0 = 300%). Throttles household leverage BUILD-UP as a tier nears the cap —
+   * the household-balance-sheet channel, distinct from housingLtvCap (collateral)
+   * and capitalRatioMin (bank-side). Non-binding at the default; lower = tighter. */
+  householdDtiCap: number;
   inflation: number;
   /** Long-run (5–10y) anchored inflation expectation: credibility-weighted blend
    * of target and realized, floored by expectationsAnchorFloor. Drives the Phillips
@@ -287,6 +292,9 @@ export interface Decisions {
   housingLtvCap: number;
   /** Minimum bank capital ratio, fraction (0.10 default). Higher = tighter; affects all sectors. */
   capitalRatioMin: number;
+  /** Household DTI cap (income-multiples; 3.0 default, non-binding). Lower = tighter;
+   * throttles household leverage build-up. See CountryEconomy.householdDtiCap. */
+  householdDtiCap: number;
   /** FX intervention this quarter. Signed. Positive = sell home, buy foreign (home depreciates). */
   fxIntervention: number;
 }

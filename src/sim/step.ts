@@ -230,6 +230,13 @@ export function stepCountry(
         text: `Capital ratio min ${fmtPct(prev.capitalRatioMin, 1)} → ${fmtPct(decisions.capitalRatioMin, 1)}`,
       });
     }
+    if (decisions.householdDtiCap !== prev.householdDtiCap) {
+      events.push({
+        week: newWeek,
+        kind: "decision",
+        text: `Household DTI cap ${fmtPct(prev.householdDtiCap, 0)} → ${fmtPct(decisions.householdDtiCap, 0)}`,
+      });
+    }
   }
 
   // 2. Forward guidance — roll the standing rate-path schedule forward. The path is
@@ -523,6 +530,7 @@ export function stepCountry(
       // household DTI credit cycle — see stepTiers / householdDtiCreditGain.
       housingCreditNet: housingSector.creditGrowth - trendWeekly,
       equityGap,
+      dtiCap: decisions.householdDtiCap,
     },
     config,
   );
@@ -708,6 +716,7 @@ export function stepCountry(
     qeFlowQuarterly: decisions.qeQuarterly,
     housingLtvCap: decisions.housingLtvCap,
     capitalRatioMin: decisions.capitalRatioMin,
+    householdDtiCap: decisions.householdDtiCap,
     inflation,
     inflationExpected,
     inflationExpectedShort,
@@ -775,6 +784,7 @@ export function stepCountry(
     qeFlowQuarterly: decisions.qeQuarterly,
     housingLtvCap: decisions.housingLtvCap,
     capitalRatioMin: decisions.capitalRatioMin,
+    householdDtiCap: decisions.householdDtiCap,
     inflation,
     inflationExpected,
     inflationExpectedShort,
@@ -815,6 +825,7 @@ function heldDecisions(eco: CountryEconomy): Decisions {
     guidance: null,
     housingLtvCap: eco.housingLtvCap,
     capitalRatioMin: eco.capitalRatioMin,
+    householdDtiCap: eco.householdDtiCap,
     fxIntervention: eco.fxFlowQuarterly,
   };
 }

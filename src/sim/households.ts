@@ -186,6 +186,9 @@ export interface HouseholdContext {
    * crash) — the bias-corrected deviation of the equity index from its slow trend.
    * Drives the K-shaped income-share asset tilt. One-tick-lagged (prev markets). */
   equityGap: number;
+  /** Macroprudential household DTI cap (income-multiples). Throttles each tier's
+   * leverage build-up as its DTI nears the cap — see the gate in stepTiers. */
+  dtiCap: number;
 }
 
 /** Realistic household debt-service ratio (fraction of income): principal
@@ -250,9 +253,23 @@ export function stepTiers(
     const creditAppetite = anchor / MEAN_DTI;
     const creditImpulse =
       config.householdDtiCreditGain * creditAppetite * context.housingCreditNet;
+    // Macroprudential DTI cap: throttle leverage BUILD-UP as this tier nears the
+    // cap (headroom → 0 AT the cap), tapering over dtiCapGateBand of DTI. Only the
+    // positive (boom) impulse is gated — deleveraging and the reversion to anchor
+    // are never blocked, so a cap can't force a tier below its structural baseline.
+    // Non-binding when there's ample headroom (the realistic "bites only when
+    // stretched" property), and — because tiers share one absolute cap — it binds
+    // first on the most-levered median/upper-middle tiers. This is the household-
+    // balance-sheet channel, separate from the housing-sector LTV cap.
+    const buildGate = Math.max(
+      0,
+      Math.min(1, (context.dtiCap - tier.debtToIncome) / config.dtiCapGateBand),
+    );
+    const gatedImpulse =
+      creditImpulse > 0 ? creditImpulse * buildGate : creditImpulse;
     const dtiReversion =
       config.householdDtiReversion * (anchor - tier.debtToIncome) * DT;
-    const rawDti = tier.debtToIncome + creditImpulse + dtiReversion;
+    const rawDti = tier.debtToIncome + gatedImpulse + dtiReversion;
     const debtToIncome = Math.max(
       0.01,
       anchor +

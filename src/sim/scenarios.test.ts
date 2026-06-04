@@ -37,6 +37,7 @@ function decisions(overrides: Partial<Decisions> = {}): Decisions {
     guidance: null,
     housingLtvCap: DEFAULT_CONFIG.defaultHousingLtvCap,
     capitalRatioMin: DEFAULT_CONFIG.defaultCapitalRatioMin,
+    householdDtiCap: DEFAULT_CONFIG.defaultHouseholdDtiCap,
     fxIntervention: 0,
     ...overrides,
   };
