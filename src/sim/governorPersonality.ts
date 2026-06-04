@@ -7,7 +7,7 @@
 // individual leaders who run a bit harder or softer than the house style.
 //
 // The centers below were chosen to make each archetype feel like its real-world
-// analogues (see docs/foreign-nations-rework-plan.md → Phase 6):
+// analogues (the per-archetype analogues are documented on `ArchetypeId` in archetypes.ts):
 //   • energyExporter (Russia/Kazakhstan): tolerates commodity-boom inflation → dovish.
 //   • emergingAgrarian (Kenya/Pakistan): inflation-prone, reactive, least
 //     institutionalised → mildly dovish, fast-moving, HIGH governor variance.

@@ -361,8 +361,7 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
   events still originate at home ("originate at any nation" is the next refinement); (c) a deeper
   as-built writeup of the multilateral coupling internals (`stepFx` / `computeNationTrade`) — the
   peer engine is now summarized under "What's genuinely simulated", but its coupling could use a
-  dedicated pipeline section. See `docs/foreign-nations-rework-plan.md`. The old "don't tune the
-  stub" warning no longer applies.
+  dedicated pipeline section. The old "don't tune the stub" warning no longer applies.
   - *FX drift (was: home currency slid one-way for decades) — partially addressed.* The peer
     FX update applied UIP carry drift with **no long-run anchor**, so any persistent
     home-vs-peer real-rate gap compounded multiplicatively to the `[0.2, 5.0]` clamp (the

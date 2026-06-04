@@ -639,8 +639,8 @@ At the time of this analysis peers showed **cartoon inflation (15–43%)** with 
 7–26% — the old thin "mean-field" stub misbehaving, which contaminated home FX/trade. That
 **foreign-nations rework has since shipped**: peers are now full home-parity economies (real
 sectors / household tiers / markets / governors via `stepCountry`, with multilateral trade/FX
-coupling), so FX/external reads are no longer tainted by a stub. See
-`docs/foreign-nations-rework-plan.md`. (Historical note kept for context.)
+coupling), so FX/external reads are no longer tainted by a stub. See `docs/ARCHITECTURE.md`.
+(Historical note kept for context.)
 
 ### Parked ideas (consolidated, rough value order)
 - ~~**Foreign-nations rework**~~ — ✅ DONE (2026-06), see above.
