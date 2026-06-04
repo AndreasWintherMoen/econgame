@@ -267,8 +267,8 @@ function deriveDecisionEvents(
     const w = cur.week;
     if (cur.policyRate !== prev.policyRate)
       out.push({ week: w, kind: "decision", text: `${fmtBp(cur.policyRate - prev.policyRate)} policy rate → ${fmtPct(cur.policyRate)}` });
-    if (cur.discountRate !== prev.discountRate)
-      out.push({ week: w, kind: "decision", text: `${fmtBp(cur.discountRate - prev.discountRate)} discount rate → ${fmtPct(cur.discountRate)}` });
+    if (cur.discountSpread !== prev.discountSpread)
+      out.push({ week: w, kind: "decision", text: `${fmtBp(cur.discountSpread - prev.discountSpread)} discount spread → ${fmtPct(cur.discountSpread, 2)} over policy` });
     if (cur.reserveRatio !== prev.reserveRatio)
       out.push({ week: w, kind: "decision", text: `Reserve ratio ${fmtPct(prev.reserveRatio, 1)} → ${fmtPct(cur.reserveRatio, 1)}` });
     if (cur.qeFlowQuarterly !== prev.qeFlowQuarterly) {

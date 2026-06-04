@@ -163,7 +163,7 @@ function freshSeed(): number {
 function pendingFromMacro(m: MacroState): PendingDecisions {
   return {
     policyRate: m.policyRate,
-    discountRate: m.discountRate,
+    discountSpread: m.discountSpread,
     reserveRatio: m.reserveRatio,
     qeQuarterly: m.qeFlowQuarterly,
     guidance: null,
@@ -176,7 +176,7 @@ function pendingFromMacro(m: MacroState): PendingDecisions {
 function buildDecisionsFromPending(p: PendingDecisions): Decisions {
   return {
     policyRate: p.policyRate,
-    discountRate: p.discountRate,
+    discountSpread: p.discountSpread,
     reserveRatio: p.reserveRatio,
     qeQuarterly: p.qeQuarterly,
     // The rate-path revision passes straight through; step applies it only at the
@@ -437,7 +437,7 @@ export function releaseMonthName(releasedAtWeek: number, baseYear = 1990): strin
 
 const INITIAL_PENDING: PendingDecisions = {
   policyRate: DEFAULT_CONFIG.initialPolicyRate,
-  discountRate: DEFAULT_CONFIG.initialDiscountRate,
+  discountSpread: DEFAULT_CONFIG.defaultDiscountSpread,
   reserveRatio: DEFAULT_CONFIG.initialReserveRatio,
   qeQuarterly: 0,
   guidance: null,

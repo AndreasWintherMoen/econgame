@@ -30,7 +30,7 @@ import type { Decisions } from "./types";
 
 const NEUTRAL: Decisions = {
   policyRate: DEFAULT_CONFIG.initialPolicyRate,
-  discountRate: DEFAULT_CONFIG.initialPolicyRate + DEFAULT_CONFIG.defaultDiscountSpread,
+  discountSpread: DEFAULT_CONFIG.defaultDiscountSpread,
   reserveRatio: DEFAULT_CONFIG.initialReserveRatio,
   qeQuarterly: 0,
   guidance: null,

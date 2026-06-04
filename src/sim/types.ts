@@ -151,7 +151,13 @@ export interface CountryEconomy {
   /** Static structural parameters (see NationProfile). */
   profile: NationProfile;
   policyRate: number;
-  discountRate: number;
+  /** Standing-facility (discount-window) rate expressed as a spread OVER the policy
+   * rate — the upper edge of the policy corridor. The realised discount rate is
+   * `policyRate + discountSpread`. The sim only ever reads the spread (a wider spread
+   * tightens credit; see discountSpreadEffect in step.ts), so the corridor floats with
+   * the policy rate automatically and moving the policy rate alone never jiggles this
+   * channel. ~0.5% is a neutral spread (config.defaultDiscountSpread). */
+  discountSpread: number;
   reserveRatio: number;
   cbBalanceSheet: number;
   /** Sticky CB open-market stance: signed flow added to the balance sheet each
@@ -267,7 +273,10 @@ export interface MacroState extends CountryEconomy {
 
 export interface Decisions {
   policyRate: number;
-  discountRate: number;
+  /** Discount-window rate as a spread OVER the policy rate (0 = no premium). The
+   * upper edge of the policy corridor; a wider spread tightens credit. See
+   * CountryEconomy.discountSpread for why this is stored relative, not absolute. */
+  discountSpread: number;
   reserveRatio: number;
   /** Total QE/QT amount for the quarter; distributed evenly across weeks. */
   qeQuarterly: number;

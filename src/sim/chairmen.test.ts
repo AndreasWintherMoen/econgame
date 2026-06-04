@@ -15,7 +15,7 @@ import type { Decisions, MacroState } from "./types";
 function decisions(overrides: Partial<Decisions> = {}): Decisions {
   return {
     policyRate: DEFAULT_CONFIG.initialPolicyRate,
-    discountRate: DEFAULT_CONFIG.initialDiscountRate,
+    discountSpread: DEFAULT_CONFIG.defaultDiscountSpread,
     reserveRatio: DEFAULT_CONFIG.initialReserveRatio,
     qeQuarterly: 0,
     guidance: null,

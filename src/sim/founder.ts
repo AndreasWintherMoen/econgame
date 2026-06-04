@@ -356,9 +356,10 @@ export function centralBankPolicy(
   );
   return {
     policyRate,
-    // Hold the discount-policy spread at its default so the brain never
-    // accidentally triggers a discount-spread stress pulse.
-    discountRate: policyRate + config.defaultDiscountSpread,
+    // Hold the discount spread at its default so the brain never accidentally
+    // triggers a discount-spread stress pulse. (The corridor floats with the
+    // policy rate automatically now that the spread is stored relative.)
+    discountSpread: config.defaultDiscountSpread,
     // Reserve ratio: dormant (held at neutral) for advanced economies; an active
     // credit-cycle tool for the EM archetypes (per their base params).
     reserveRatio: cbReserveRatio(eco, config, params),

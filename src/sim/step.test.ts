@@ -30,7 +30,7 @@ const noShockConfig = {
 function decisions(overrides: Partial<Decisions> = {}): Decisions {
   return {
     policyRate: DEFAULT_CONFIG.initialPolicyRate,
-    discountRate: DEFAULT_CONFIG.initialDiscountRate,
+    discountSpread: DEFAULT_CONFIG.defaultDiscountSpread,
     reserveRatio: DEFAULT_CONFIG.initialReserveRatio,
     qeQuarterly: 0,
     guidance: null,
@@ -94,12 +94,9 @@ describe("step (closed-economy macro core)", () => {
       DEFAULT_CONFIG.neutralRealRate + DEFAULT_CONFIG.initialInflationTarget;
     const s = runFor(
       80,
-      // Keep the discount spread at its neutral default so only the policy-rate
-      // channel is under test.
-      decisions({
-        policyRate: neutralNominal,
-        discountRate: neutralNominal + DEFAULT_CONFIG.defaultDiscountSpread,
-      }),
+      // The discount spread stays at its neutral default (the decisions() helper),
+      // so only the policy-rate channel is under test.
+      decisions({ policyRate: neutralNominal }),
       1,
     );
     expect(Math.abs(s.outputGap)).toBeLessThan(0.002);
@@ -260,30 +257,22 @@ describe("step (closed-economy macro core)", () => {
     // the credibility partial-update should drag credibility down. Hikes are
     // more reliable here than cuts since the −1% nominal yield floor caps the
     // long-rate response to extreme cuts under mean-reverting expectations.
-    // Move the discount rate WITH the policy rate so this is a clean tightening
-    // — leaving discount at its default would invert the corridor and inject a
-    // perverse discount-spread *easing* that partly offsets the hike. (With the
-    // Fix-2 cushioning the economy is more resilient, so the tightening must be
-    // a genuine one to clearly disinflate.)
+    // A clean, deep tightening. The discount spread floats with the policy rate now,
+    // so a bare policy hike keeps the corridor neutral on its own — no paired discount
+    // move needed. (With the Fix-2 cushioning the economy is more resilient, so the
+    // tightening must be a genuine one to clearly disinflate.)
     const hikedRate = DEFAULT_CONFIG.initialPolicyRate + 0.06;
-    const s = runFor(
-      40,
-      decisions({
-        policyRate: hikedRate,
-        discountRate: hikedRate + DEFAULT_CONFIG.defaultDiscountSpread,
-      }),
-      11,
-    );
+    const s = runFor(40, decisions({ policyRate: hikedRate }), 11);
     expect(s.credibility).toBeLessThan(DEFAULT_CONFIG.initialCredibility);
   });
 });
 
 describe("Phase 3 monetary tools", () => {
-  it("a discount-rate hike (above default spread) tightens output", () => {
+  it("a wider discount spread (above the default) tightens output", () => {
     const { a: baseline, b: tighter } = runPaired(
       12,
       decisions(),
-      decisions({ discountRate: DEFAULT_CONFIG.initialDiscountRate + 0.02 }),
+      decisions({ discountSpread: DEFAULT_CONFIG.defaultDiscountSpread + 0.02 }),
       100,
     );
     expect(tighter.outputGap).toBeLessThan(baseline.outputGap);
@@ -627,7 +616,7 @@ describe("Phase 3 monetary tools", () => {
             inflationExpected: -0.03,
             outputGap: -0.08,
             policyRate: startingRate,
-            discountRate: startingRate + DEFAULT_CONFIG.defaultDiscountSpread,
+            discountSpread: DEFAULT_CONFIG.defaultDiscountSpread,
             sectors: p.sectors.map((s) => ({ ...s, inflation: -0.05 })),
           }
         : p,
@@ -759,8 +748,8 @@ describe("Phase 3 monetary tools", () => {
   it("household DTI builds under sustained easing and deleverages under tightening", () => {
     const { a: ease, b: tighten } = runPaired(
       40,
-      decisions({ policyRate: NEUTRAL_RATE - 0.03, discountRate: NEUTRAL_RATE - 0.03 + 0.005 }),
-      decisions({ policyRate: NEUTRAL_RATE + 0.03, discountRate: NEUTRAL_RATE + 0.03 + 0.005 }),
+      decisions({ policyRate: NEUTRAL_RATE - 0.03 }),
+      decisions({ policyRate: NEUTRAL_RATE + 0.03 }),
       5,
     );
     const anchor = 1.6; // t3 initialDebtToIncome
@@ -787,8 +776,8 @@ describe("Phase 3 monetary tools", () => {
     const easeRate = NEUTRAL_RATE - 0.015; // above ZLB so leverage builds with cost
     const hikeRate = NEUTRAL_RATE + 0.03;
     for (let i = 0; i < 24 * WEEKS_PER_QUARTER; i++) {
-      on = step(on, decisions({ policyRate: easeRate, discountRate: easeRate + 0.005 }), rOn, noShockConfig).state;
-      off = step(off, decisions({ policyRate: easeRate, discountRate: easeRate + 0.005 }), rOff, offConfig).state;
+      on = step(on, decisions({ policyRate: easeRate }), rOn, noShockConfig).state;
+      off = step(off, decisions({ policyRate: easeRate }), rOff, offConfig).state;
     }
     const t3OnLevered = on.tiers.find((t) => t.id === "t3")!;
     const t3OffFlat = off.tiers.find((t) => t.id === "t3")!;
@@ -796,8 +785,8 @@ describe("Phase 3 monetary tools", () => {
     expect(t3OnLevered.debtToIncome).toBeGreaterThan(t3OffFlat.debtToIncome + 0.1);
     // Now hike both for a few years and let the leverage bite.
     for (let i = 0; i < 8 * WEEKS_PER_QUARTER; i++) {
-      on = step(on, decisions({ policyRate: hikeRate, discountRate: hikeRate + 0.005 }), rOn, noShockConfig).state;
-      off = step(off, decisions({ policyRate: hikeRate, discountRate: hikeRate + 0.005 }), rOff, offConfig).state;
+      on = step(on, decisions({ policyRate: hikeRate }), rOn, noShockConfig).state;
+      off = step(off, decisions({ policyRate: hikeRate }), rOff, offConfig).state;
     }
     const t3OnHiked = on.tiers.find((t) => t.id === "t3")!;
     const t3OffHiked = off.tiers.find((t) => t.id === "t3")!;
@@ -816,7 +805,7 @@ describe("Phase 3 monetary tools", () => {
     let off = createCalmInitialState(offConfig);
     const rOn = mulberry32(5);
     const rOff = mulberry32(5);
-    const hike = decisions({ policyRate: NEUTRAL_RATE + 0.045, discountRate: NEUTRAL_RATE + 0.05 });
+    const hike = decisions({ policyRate: NEUTRAL_RATE + 0.045 });
     for (let i = 0; i < 16 * WEEKS_PER_QUARTER; i++) {
       on = step(on, hike, rOn, noShockConfig).state;
       off = step(off, hike, rOff, offConfig).state;
@@ -837,12 +826,12 @@ describe("Phase 3 monetary tools", () => {
     const rng = mulberry32(5);
     const hikeRate = NEUTRAL_RATE + 0.04;
     for (let i = 0; i < 8 * WEEKS_PER_QUARTER; i++) {
-      s = step(s, decisions({ policyRate: hikeRate, discountRate: hikeRate + 0.005 }), rng, noShockConfig).state;
+      s = step(s, decisions({ policyRate: hikeRate }), rng, noShockConfig).state;
     }
     const savingInSlump = s.tiers.find((t) => t.id === "t3")!.savingRate;
     expect(savingInSlump).toBeGreaterThan(paramsForTier("t3").savingsRate + 0.005);
     for (let i = 0; i < 30 * WEEKS_PER_QUARTER; i++) {
-      s = step(s, decisions({ policyRate: NEUTRAL_RATE, discountRate: NEUTRAL_RATE + 0.005 }), rng, noShockConfig).state;
+      s = step(s, decisions({ policyRate: NEUTRAL_RATE }), rng, noShockConfig).state;
     }
     // Back near baseline once the economy has recovered (no ratchet).
     const t3 = s.tiers.find((t) => t.id === "t3")!;
@@ -852,7 +841,7 @@ describe("Phase 3 monetary tools", () => {
   it("debt-service ratio is realistic, rises on hikes for the middle tier, flat for the net-saver top tier", () => {
     const calm = runFor(
       20,
-      decisions({ policyRate: NEUTRAL_RATE, discountRate: NEUTRAL_RATE + 0.005 }),
+      decisions({ policyRate: NEUTRAL_RATE }),
       3,
     );
     const t3calm = calm.tiers.find((t) => t.id === "t3")!;
@@ -867,8 +856,8 @@ describe("Phase 3 monetary tools", () => {
     // intended; here we test the near-term pass-through.)
     const { a: hold, b: hike } = runPaired(
       3,
-      decisions({ policyRate: NEUTRAL_RATE, discountRate: NEUTRAL_RATE + 0.005 }),
-      decisions({ policyRate: NEUTRAL_RATE + 0.03, discountRate: NEUTRAL_RATE + 0.035 }),
+      decisions({ policyRate: NEUTRAL_RATE }),
+      decisions({ policyRate: NEUTRAL_RATE + 0.03 }),
       4,
     );
     const t3 = (s: typeof hold) => s.tiers.find((t) => t.id === "t3")!.debtServiceRatio;
@@ -885,7 +874,7 @@ describe("Phase 3 monetary tools", () => {
     const rng = mulberry32(7);
     const hikeRate = NEUTRAL_RATE + 0.04;
     for (let i = 0; i < WEEKS_PER_QUARTER; i++) {
-      s = step(s, decisions({ policyRate: hikeRate, discountRate: hikeRate + 0.005 }), rng, noShockConfig).state;
+      s = step(s, decisions({ policyRate: hikeRate }), rng, noShockConfig).state;
     }
     // After one quarter the middle tier's effective debt rate has started moving
     // toward the policy rate but is nowhere near fully repriced — the lock-in lag.
@@ -897,7 +886,7 @@ describe("Phase 3 monetary tools", () => {
   it("income shares stay near their anchors (and sum to 1) in calm", () => {
     const s = runFor(
       40,
-      decisions({ policyRate: NEUTRAL_RATE, discountRate: NEUTRAL_RATE + 0.005 }),
+      decisions({ policyRate: NEUTRAL_RATE }),
       3,
     );
     expect(Math.abs(s.tiers.reduce((a, t) => a + t.incomeShare, 0) - 1)).toBeLessThan(1e-9);
@@ -952,7 +941,7 @@ describe("Phase 3 monetary tools", () => {
             0.4 * s.outputGap,
         );
         for (let w = 0; w < WEEKS_PER_QUARTER; w++) {
-          s = step(s, decisions({ policyRate: rate, discountRate: rate + 0.005 }), rng, DEFAULT_CONFIG).state;
+          s = step(s, decisions({ policyRate: rate }), rng, DEFAULT_CONFIG).state;
         }
         // Income shares are always a valid distribution.
         expect(Math.abs(s.tiers.reduce((a, t) => a + t.incomeShare, 0) - 1)).toBeLessThan(1e-6);
@@ -976,7 +965,7 @@ describe("Phase 3 monetary tools", () => {
   it("household DTI holds near its anchor at neutral with no shocks", () => {
     const s = runFor(
       40,
-      decisions({ policyRate: NEUTRAL_RATE, discountRate: NEUTRAL_RATE + 0.005 }),
+      decisions({ policyRate: NEUTRAL_RATE }),
       3,
     );
     // Each tier's DTI should sit within a few % of its frozen anchor — the credit
@@ -1257,10 +1246,7 @@ describe("near-term inflation expectation (two horizons, Phase 1)", () => {
     // and the short series must not drift away from the long anchor.
     const neutral =
       DEFAULT_CONFIG.neutralRealRate + DEFAULT_CONFIG.initialInflationTarget;
-    const d = decisions({
-      policyRate: neutral,
-      discountRate: neutral + DEFAULT_CONFIG.defaultDiscountSpread,
-    });
+    const d = decisions({ policyRate: neutral });
     const rng = mulberry32(1);
     let s = createCalmInitialState(noShockConfig);
     for (let w = 0; w < WEEKS_PER_QUARTER; w++) {
@@ -1304,7 +1290,6 @@ describe("surprise → stress / credibility (forward-guidance MVP Stage 3)", () 
       s,
       decisions({
         policyRate: r,
-        discountRate: r + DEFAULT_CONFIG.defaultDiscountSpread,
         guidance: null,
       }),
       rng,

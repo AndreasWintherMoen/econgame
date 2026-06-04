@@ -58,7 +58,7 @@ const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
 function decisions(rate: number): Decisions {
   return {
     policyRate: rate,
-    discountRate: rate + DEFAULT_CONFIG.defaultDiscountSpread,
+    discountSpread: DEFAULT_CONFIG.defaultDiscountSpread,
     reserveRatio: DEFAULT_CONFIG.initialReserveRatio,
     qeQuarterly: 0,
     guidance: null,

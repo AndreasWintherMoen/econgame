@@ -87,7 +87,11 @@ import type {
 // `events` log; each nation's feed DERIVES them from `activeEvents` history via
 // `nationEventLog`. No shape change, but a pre-v36 save's `events` still holds the old
 // pushed shocks, which would double against the derived ones — so reject it cleanly.
-const SCHEMA_VERSION = 36;
+// v37: discount-window rate is now stored as a SPREAD over the policy rate
+// (CountryEconomy.discountSpread / Decisions.discountSpread) instead of an absolute
+// `discountRate`. The corridor floats with the policy rate. Pre-v37 saves carry the
+// old absolute field, so reject them.
+const SCHEMA_VERSION = 37;
 const KEY_PREFIX = "slot:";
 export const AUTOSAVE_ID = "autosave";
 

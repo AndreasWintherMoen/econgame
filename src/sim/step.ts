@@ -179,7 +179,7 @@ export function stepCountry(
   //    decision-change events fire automatically only on the first tick when
   //    prev still carries the old values.
   const policyRate = decisions.policyRate;
-  const discountRate = decisions.discountRate;
+  const discountSpread = decisions.discountSpread;
   const reserveRatio = decisions.reserveRatio;
   // QE is distributed evenly across the 13 weeks of the quarter.
   const cbBalanceSheet = Math.max(
@@ -195,11 +195,11 @@ export function stepCountry(
         text: `${fmtBp(policyRate - prev.policyRate)} policy rate → ${fmtPct(policyRate)}`,
       });
     }
-    if (discountRate !== prev.discountRate) {
+    if (discountSpread !== prev.discountSpread) {
       events.push({
         week: newWeek,
         kind: "decision",
-        text: `${fmtBp(discountRate - prev.discountRate)} discount rate → ${fmtPct(discountRate)}`,
+        text: `${fmtBp(discountSpread - prev.discountSpread)} discount spread → ${fmtPct(discountSpread, 2)} over policy`,
       });
     }
     if (reserveRatio !== prev.reserveRatio) {
@@ -287,7 +287,7 @@ export function stepCountry(
   const stateForCurve: MacroState = {
     ...prev,
     policyRate,
-    discountRate,
+    discountSpread,
     reserveRatio,
     cbBalanceSheet,
     guidance,
@@ -321,7 +321,7 @@ export function stepCountry(
     config.isLongRateWeight * longReal;
   const discountSpreadEffect =
     config.isDiscountSpreadSensitivity *
-    (discountRate - policyRate - config.defaultDiscountSpread);
+    (discountSpread - config.defaultDiscountSpread);
   const reservesEffect =
     config.reservesDampening * (reserveRatio - config.reservesNeutral);
   // Use prev.financialStress so the spread reflects last week's stress (avoids
@@ -568,9 +568,7 @@ export function stepCountry(
     return acc + params.incomeShare * t.stress;
   }, 0);
   const reserveDelta = Math.abs(reserveRatio - prev.reserveRatio);
-  const discountSpreadDelta = Math.abs(
-    discountRate - policyRate - (prev.discountRate - prev.policyRate),
-  );
+  const discountSpreadDelta = Math.abs(discountSpread - prev.discountSpread);
   const reserveExcess = Math.max(
     0,
     reserveDelta - config.financialStressSmallMoveThreshold,
@@ -704,7 +702,7 @@ export function stepCountry(
     governors: prev.governors,
     week: newWeek,
     policyRate,
-    discountRate,
+    discountSpread,
     reserveRatio,
     cbBalanceSheet,
     qeFlowQuarterly: decisions.qeQuarterly,
@@ -771,7 +769,7 @@ export function stepCountry(
     fxAnchor: prev.fxAnchor,
     fxShock: prev.fxShock,
     policyRate,
-    discountRate,
+    discountSpread,
     reserveRatio,
     cbBalanceSheet,
     qeFlowQuarterly: decisions.qeQuarterly,
@@ -811,7 +809,7 @@ export function stepCountry(
 function heldDecisions(eco: CountryEconomy): Decisions {
   return {
     policyRate: eco.policyRate,
-    discountRate: eco.discountRate,
+    discountSpread: eco.discountSpread,
     reserveRatio: eco.reserveRatio,
     qeQuarterly: eco.qeFlowQuarterly,
     guidance: null,

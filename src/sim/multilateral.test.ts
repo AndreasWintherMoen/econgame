@@ -16,7 +16,7 @@ const NEUTRAL =
 function decisions(fxIntervention: number): Decisions {
   return {
     policyRate: NEUTRAL,
-    discountRate: NEUTRAL + DEFAULT_CONFIG.defaultDiscountSpread,
+    discountSpread: DEFAULT_CONFIG.defaultDiscountSpread,
     reserveRatio: DEFAULT_CONFIG.initialReserveRatio,
     qeQuarterly: 0,
     guidance: null,

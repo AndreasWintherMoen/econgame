@@ -45,7 +45,7 @@ const SHOCKS_NO_EVENTS: SimConfig = {
 function decisions(overrides: Partial<Decisions> = {}): Decisions {
   return {
     policyRate: DEFAULT_CONFIG.initialPolicyRate,
-    discountRate: DEFAULT_CONFIG.initialDiscountRate,
+    discountSpread: DEFAULT_CONFIG.defaultDiscountSpread,
     reserveRatio: DEFAULT_CONFIG.initialReserveRatio,
     qeQuarterly: 0,
     guidance: null,
@@ -84,7 +84,7 @@ function holdRun(
 ): MacroState[] {
   let s = createCalmInitialState(config, mulberry32(seed));
   const stepRng = mulberry32(seed * 1_000_003);
-  const d = decisions({ policyRate: rate, discountRate: rate + config.defaultDiscountSpread });
+  const d = decisions({ policyRate: rate });
   const out: MacroState[] = [s];
   for (let q = 0; q < quarters; q++) {
     s = runOneQuarter(s, d, stepRng, config);

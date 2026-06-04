@@ -229,7 +229,6 @@ export interface SimConfig {
    * hoarding costs bite (~−0.5% to −1% in practice; cf. SNB −0.75%, ECB/BOJ/
    * Riksbank negative-rate episodes). Shared so player and AI always share a bound. */
   nominalRateFloor: number;
-  initialDiscountRate: number;
   initialReserveRatio: number;
   initialCbBalanceSheet: number;
   /** Starting stock of FX reserves — the ammunition for buying home currency to
@@ -659,7 +658,6 @@ export const DEFAULT_CONFIG: SimConfig = {
   initialPotentialGDP: 100.0,
   initialPolicyRate: 0.025,
   nominalRateFloor: -0.01, // effective lower bound (~−1%), shared by player + AI
-  initialDiscountRate: 0.030,
   initialReserveRatio: 0.10,
   initialCbBalanceSheet: 100,
   initialFxReserves: 100,

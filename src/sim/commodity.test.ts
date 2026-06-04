@@ -36,7 +36,7 @@ const NEUTRAL =
 function heldDecisions(rate: number): Decisions {
   return {
     policyRate: rate,
-    discountRate: rate + DEFAULT_CONFIG.defaultDiscountSpread,
+    discountSpread: DEFAULT_CONFIG.defaultDiscountSpread,
     reserveRatio: DEFAULT_CONFIG.initialReserveRatio,
     qeQuarterly: 0,
     guidance: null,

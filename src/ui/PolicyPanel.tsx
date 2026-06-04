@@ -208,17 +208,23 @@ export function PolicyPanel() {
 
   // Floor at the shared effective lower bound (config.nominalRateFloor, ~−1%) so
   // the player can cut into negative territory exactly like the AI central banks
-  // (SNB/ECB/BOJ-style). Discount shares the floor so a neutral discount spread
-  // stays reachable when the policy rate is negative.
+  // (SNB/ECB/BOJ-style). The discount window is now a SPREAD over the policy rate,
+  // so it needs no floor of its own — the corridor floats with the rate.
   const setPolicy = (v: number) =>
     patchPending({ policyRate: clamp(v, DEFAULT_CONFIG.nominalRateFloor, 0.25) });
-  const setDiscount = (v: number) =>
-    patchPending({ discountRate: clamp(v, DEFAULT_CONFIG.nominalRateFloor, 0.3) });
+  // Discount window as a premium over the policy rate, 0–1.00% (the corridor's upper
+  // edge). It tracks the policy rate automatically, so this spread is all the player sets.
+  const setDiscountSpread = (v: number) =>
+    patchPending({ discountSpread: clamp(v, 0, 0.01) });
   const setReserve = (v: number) =>
     patchPending({ reserveRatio: clamp(v, 0, 0.50) });
 
   return (
     <div style={GRID}>
+      {/* Policy corridor: the headline rate plus the discount-window spread that
+          sits above it. Grouped in one box because the discount rate is no longer an
+          independent lever — it floats with the policy rate, and the player only sets
+          how far above it sits. */}
       <div style={SECTION}>
         <RateRow
           title="Federal Funds Rate"
@@ -230,19 +236,28 @@ export function PolicyPanel() {
           reset={() => setPolicy(cur.policyRate)}
           min={DEFAULT_CONFIG.nominalRateFloor * 100}
         />
-      </div>
-
-      <div style={SECTION}>
-        <RateRow
-          title="Discount Rate"
-          hint="What banks pay to borrow from the central bank. Raises (vs policy rate) tighten credit conditions."
-          current={cur.discountRate}
-          pending={pending.discountRate}
-          bumpBp={(b) => setDiscount(pending.discountRate + b / 10_000)}
-          setExact={setDiscount}
-          reset={() => setDiscount(cur.discountRate)}
-          min={DEFAULT_CONFIG.nominalRateFloor * 100}
-        />
+        <div
+          style={{
+            borderTop: "1px solid var(--border)",
+            margin: "12px 0 0",
+            paddingTop: 12,
+          }}
+        >
+          <RateRow
+            title="Discount spread"
+            hint="The discount-window rate as a premium over the policy rate — the top of the policy corridor. Wider = tighter credit conditions. It tracks the policy rate automatically, so moving the rate above leaves it unchanged."
+            current={cur.discountSpread}
+            pending={pending.discountSpread}
+            bumpBp={(b) => setDiscountSpread(pending.discountSpread + b / 10_000)}
+            setExact={setDiscountSpread}
+            reset={() => setDiscountSpread(cur.discountSpread)}
+            bumps={[-25, -10, 10, 25]}
+            step={0.05}
+            min={0}
+            max={1}
+            decimals={2}
+          />
+        </div>
       </div>
 
       <div style={SECTION}>
@@ -282,7 +297,9 @@ export function PolicyPanel() {
         />
       </div>
 
-      <div style={SECTION}>
+      {/* Full-width: absorbs the cell freed by folding discount into the corridor box,
+          and gives the two macropru dials room to sit side by side. */}
+      <div style={{ ...SECTION, gridColumn: "1 / -1" }}>
         <MacroprudentialSection
           curHousingLtv={cur.housingLtvCap}
           curCapMin={cur.capitalRatioMin}
@@ -442,6 +459,13 @@ function MacroprudentialSection({
         LTV cap restricts mortgage credit (housing only). Higher capital ratio
         minimum tightens lending across all sectors.
       </div>
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
+          gap: "8px 28px",
+        }}
+      >
       <div style={ROW}>
         <span style={{ fontSize: 12, color: "var(--text-dim)" }}>Housing LTV cap:</span>
         <button
@@ -484,7 +508,7 @@ function MacroprudentialSection({
             : `${ltvDelta > 0 ? "+" : ""}${(ltvDelta * 100).toFixed(0)} pp`}
         </span>
       </div>
-      <div style={{ ...ROW, marginTop: 6 }}>
+      <div style={ROW}>
         <span style={{ fontSize: 12, color: "var(--text-dim)" }}>Capital ratio min:</span>
         <button
           type="button"
@@ -525,6 +549,7 @@ function MacroprudentialSection({
             ? "no change"
             : `${capDelta > 0 ? "+" : ""}${(capDelta * 10_000).toFixed(0)} bp`}
         </span>
+      </div>
       </div>
     </div>
   );
