@@ -19,8 +19,8 @@ import { useViewedNation } from "./useViewed";
 type Relevance = "worldwide" | "yours" | "abroad" | "irrelevant";
 const REL_META: Record<Relevance, { color: string; label: string }> = {
   worldwide: { color: "#b392f0", label: "worldwide" }, // violet — global, hits everyone
-  yours: { color: "#4ea1ff", label: "yours" }, // blue — your own economy
-  abroad: { color: "#ffb84d", label: "abroad" }, // amber — international, you're a party
+  yours: { color: "#ffb84d", label: "yours" }, // amber — your own economy
+  abroad: { color: "#4ea1ff", label: "abroad" }, // blue — international, you're a party
   irrelevant: { color: "#6b7682", label: "irrelevant" }, // grey — a foreign domestic affair
 };
 function relevanceOf(ev: ActiveEvent, viewerId: string): Relevance {
