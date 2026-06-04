@@ -6,12 +6,13 @@ import {
 } from "../state/store";
 import { nationEventLog } from "../sim/events";
 import type { NationId } from "../sim/nations";
-import type {
-  EventKind,
-  MacroState,
-  PublishedStats,
-  QuarterEvent,
-  RunState,
+import {
+  currentMacro,
+  type EventKind,
+  type MacroState,
+  type PublishedStats,
+  type QuarterEvent,
+  type RunState,
 } from "../sim/types";
 import { useViewedNation, useViewedRun } from "./useViewed";
 
@@ -29,7 +30,6 @@ const ROW: React.CSSProperties = {
  * metadata pill, not a second colour-code. Other kinds (decisions / releases / milestones)
  * carry no relevance, so they get no tag. */
 const REL_TAG: React.CSSProperties = {
-  justifySelf: "end",
   alignSelf: "center",
   fontSize: 10,
   color: "var(--text-dim)",
@@ -39,6 +39,37 @@ const REL_TAG: React.CSSProperties = {
   borderRadius: 4,
   padding: "1px 6px",
   whiteSpace: "nowrap",
+};
+
+/** Right-side cluster holding a shock's duration + relevance pills, right-aligned in the row's
+ * last (auto) column. */
+const META_CLUSTER: React.CSSProperties = {
+  justifySelf: "end",
+  alignSelf: "center",
+  display: "flex",
+  alignItems: "center",
+  gap: 6,
+};
+
+/** "How long it lasted" pill for a shock. Neutral like REL_TAG by default so it stays quiet
+ * metadata; the still-ongoing variant brightens to read as a live status, not history. */
+const DUR_TAG: React.CSSProperties = {
+  alignSelf: "center",
+  fontSize: 10,
+  color: "var(--text-dim)",
+  letterSpacing: 0.3,
+  border: "1px solid var(--border)",
+  borderRadius: 4,
+  padding: "1px 6px",
+  whiteSpace: "nowrap",
+  fontVariantNumeric: "tabular-nums",
+};
+const DUR_TAG_ONGOING: React.CSSProperties = {
+  ...DUR_TAG,
+  color: "var(--accent)",
+  borderColor: "var(--accent)",
+  textTransform: "uppercase",
+  letterSpacing: 0.5,
 };
 
 const KIND_COLORS: Record<EventKind, string> = {
@@ -203,6 +234,24 @@ const fmtBp = (delta: number) => {
   return `${v >= 0 ? "+" : ""}${v} bp`;
 };
 
+/** How to label a shock's duration in the feed, as the quarter SPAN it covered. `durationWeeks`
+ * is unset for non-shock entries (→ null, no pill). A 0-week shock is a one-off pulse. Otherwise
+ * it's "ongoing" while the current week still falls inside its active span, else the inclusive
+ * quarter range from its start quarter to the quarter of its last active week (collapsed to a
+ * single quarter when both fall in the same one). */
+function durationTag(
+  ev: QuarterEvent,
+  nowWeek: number,
+): { text: string; ongoing: boolean } | null {
+  if (ev.durationWeeks === undefined) return null;
+  if (ev.durationWeeks === 0) return { text: "one-off", ongoing: false };
+  if (nowWeek < ev.week + ev.durationWeeks)
+    return { text: "ongoing", ongoing: true };
+  const start = quarterLabel(ev.week);
+  const end = quarterLabel(ev.week + ev.durationWeeks - 1); // last active week (span is half-open)
+  return { text: start === end ? start : `${start} – ${end}`, ongoing: false };
+}
+
 /** Reconstruct a nation's own decision log from its economy trajectory. The CB
  * holds its stance within a quarter and re-decides on boundaries, so a decision
  * field only changes between snapshots when the CB acted — diffing the history
@@ -331,6 +380,9 @@ export function EventsTab() {
     [events, kinds],
   );
   if (!run || !viewedRun) return null;
+  // World clock — shocks all derive from the home/world run, so its latest week is the
+  // reference for "is this still ongoing?" (run and viewedRun share the same week anyway).
+  const nowWeek = currentMacro(run).week;
 
   return (
     <div
@@ -389,35 +441,45 @@ export function EventsTab() {
         </div>
       ) : (
         <div style={{ maxHeight: 600, overflowY: "auto" }}>
-          {[...filtered].reverse().map((ev, i) => (
-            <div key={`${ev.week}-${i}`} style={ROW}>
-              <span
-                style={{
-                  color: "var(--text-dim)",
-                  fontVariantNumeric: "tabular-nums",
-                }}
-              >
-                {quarterLabel(ev.week)}
-              </span>
-              <span
-                style={{
-                  color: KIND_COLORS[ev.kind],
-                  textTransform: "uppercase",
-                  fontSize: 11,
-                  letterSpacing: 0.5,
-                  alignSelf: "center",
-                }}
-              >
-                {ev.kind}
-              </span>
-              <span>{ev.text}</span>
-              {ev.relevance ? (
-                <span style={REL_TAG}>{ev.relevance}</span>
-              ) : (
-                <span />
-              )}
-            </div>
-          ))}
+          {[...filtered].reverse().map((ev, i) => {
+            const dur = durationTag(ev, nowWeek);
+            return (
+              <div key={`${ev.week}-${i}`} style={ROW}>
+                <span
+                  style={{
+                    color: "var(--text-dim)",
+                    fontVariantNumeric: "tabular-nums",
+                  }}
+                >
+                  {quarterLabel(ev.week)}
+                </span>
+                <span
+                  style={{
+                    color: KIND_COLORS[ev.kind],
+                    textTransform: "uppercase",
+                    fontSize: 11,
+                    letterSpacing: 0.5,
+                    alignSelf: "center",
+                  }}
+                >
+                  {ev.kind}
+                </span>
+                <span>{ev.text}</span>
+                {dur || ev.relevance ? (
+                  <span style={META_CLUSTER}>
+                    {dur && (
+                      <span style={dur.ongoing ? DUR_TAG_ONGOING : DUR_TAG}>
+                        {dur.text}
+                      </span>
+                    )}
+                    {ev.relevance && <span style={REL_TAG}>{ev.relevance}</span>}
+                  </span>
+                ) : (
+                  <span />
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

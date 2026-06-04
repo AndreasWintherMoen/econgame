@@ -2926,6 +2926,7 @@ export function nationEventLog(
         kind: "shock",
         text: `${templateById(ev.templateId)?.name ?? "Event"}: ${ev.flavorText}`,
         relevance: relevanceOf(ev, nationId),
+        durationWeeks: ev.durationWeeks,
       });
     }
   }

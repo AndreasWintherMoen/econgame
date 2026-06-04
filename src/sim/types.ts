@@ -350,6 +350,10 @@ export interface QuarterEvent {
   /** For derived event SHOCKS only: how the event relates to the nation whose feed this is.
    * Unset for the nation's own decisions / stat releases / governor milestones. */
   relevance?: EventRelevance;
+  /** For derived event SHOCKS only: the event's realized active duration in weeks (0 = a
+   * one-off pulse with no lingering flow). Lets the feed show how long the event lasted and —
+   * compared against the current week — whether it's still ongoing. Unset for non-shock entries. */
+  durationWeeks?: number;
 }
 
 export interface RunState {
