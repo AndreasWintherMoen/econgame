@@ -1,7 +1,8 @@
 # Plan: recessionary-bias realism refinements
 
 **Status: Fix 1, Fix 2, and the warmup re-check are DONE (2026-05-31). The minor
-bias-coupled items and the FX/trade re-tune are still pending.** Deferred originally from the
+bias-coupled items are still pending; the FX/trade re-tune is SUPERSEDED by the
+multilateral-FX/trade rework (2026-06 — see the FX/trade section below).** Deferred originally from the
 2026-05-31 general mechanics audit (Part 1; the standalone `audit-2026-05.md` has since been
 removed — its findings now live in `docs/ARCHITECTURE.md` → "Known weak spots"). Read this before
 touching the IS / stress / expectations machinery, the neutral-rate definition, or the warmup.
@@ -144,8 +145,10 @@ parameterized this is a cheap add.
 
 > **⚠️ SUPERSEDED (2026-06).** This section predates the **multilateral-FX/trade rework** and the
 > **foreign-nations rework**. `peerStep.ts` is now ~120 lines and the identifiers referenced below
-> (`fxIndex`, `prevFxIndex`, `homeFxShock`, the `peerStep.ts:332-358`/`351-354` line refs) no longer
-> exist — trade is now `computeNationTrade` (multilateral, frozen prev-frame). **Do NOT apply the
+> (`prevFxIndex`, `homeFxShock`, the `peerStep.ts:332-358`/`351-354` line refs) no longer exist —
+> trade is now `computeNationTrade` (multilateral, frozen prev-frame), which is also what now
+> produces each nation's `fxIndex` (still a live per-country field, just no longer the memoryless
+> rebuild the text below assumes). **Do NOT apply the
 > "drop the ×DT" recommendation:** the as-built deliberately keeps the per-quarter→weekly `×DT`
 > scaling. Kept for historical context only.
 

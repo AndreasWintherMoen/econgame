@@ -605,8 +605,8 @@ synthetic sweeps couldn't — all of them OUTSIDE the household layer.
 1. **[FIXED 2026-06-01] Event duplicates stack and compound — event system, pre-existing.**
    `rollEvent` (`events.ts`) picked a template by weight and **never checked
    `activeEvents`**, so the same event re-triggered while already active. Effects
-   then COMPOUNDED — `aggregateHomeEffects` does `acc.creditGrowthMultiplier *= …`
-   per active event (and `+=` for additive shocks). The run had TWO identical
+   then COMPOUNDED — `aggregateCountryEffects` (then named `aggregateHomeEffects`) does
+   `acc.creditGrowthMultiplier *= …` per active event (and `+=` for additive shocks). The run had TWO identical
    "Speculative credit frenzy" events live at once → roughly *doubled* the credit
    boom (housing +53% credit growth, 3.74× leverage). **Fix shipped:** `rollEvent`
    now takes `activeEvents` and filters the template pool to those NOT currently

@@ -45,7 +45,7 @@ they're continuously-traded market data, read live from the true state.
 This weekly/quarterly split is fundamental and easy to trip over:
 
 - Most coefficients in `config.ts` are written **per-quarter** and scaled to weekly inside
-  `step`/`stepPeer` via `× DT` (flows), `arPersistWeekly` / `arSigmaWeekly` (AR(1) states),
+  `step`/`stepCountry` via `× DT` (flows), `arPersistWeekly` / `arSigmaWeekly` (AR(1) states),
   `partialAlphaWeekly` (partial-adjustment speeds), or `noiseSigmaWeekly` (i.i.d. noise).
   **When you add a term, scale it the same way** or 13 weekly applications will be ~13×
   too strong.
@@ -212,19 +212,19 @@ These have real internal dynamics worth trusting and building on:
   generated; the world continues across chairs.
 - **Financial stress** — an aggregate index that couples micro stress and abrupt policy
   moves back into the credit channel.
+- **Foreign peers + world coupling** (`src/sim/nations.ts`, `peerStep.ts`) — the 5 peers are
+  **full home-parity economies** (foreign-nations rework, 2026-06): each is a `CountryEconomy`
+  generated from an archetype and advanced by the *same* `stepCountry` engine as home (real
+  sectors, household tiers, markets, credit, credibility), with its own procedural central-bank
+  governor (`governors.ts`). They are coupled into one world: multilateral trade/FX via
+  `computeNationTrade` (each nation's effective rate = trade-weighted cross-rates off a frozen
+  prev-frame; home is the numeraire), a shared commodity supercycle through each nation's signed
+  `commodityExposure`, and the symmetric per-nation event system. A read-only nation-POV UI
+  renders any peer from its own seat. *(A deeper as-built writeup of the coupling internals is a
+  documented remaining tail — see "Known weak spots".)*
 
 ## What's a stub (don't over-trust it)
 
-- **Foreign peers — ⚠️ THIS SECTION IS SUPERSEDED.** The *foreign-nations rework*
-  (`docs/foreign-nations-rework-plan.md`, completed 2026-06) replaced the old thin mean-field
-  peer with a **full home-parity economy**: each of the 5 peers now runs the *same*
-  `stepCountry` engine as home — real sectors, household tiers, markets, governors — plus
-  multilateral trade/FX/commodity coupling and a read-only nation-POV UI. The events overhaul
-  relies on this (a global shock hits each peer's real sectors). The "mean-field stub /
-  no economy underneath" description that used to live here is **no longer accurate** and has
-  been removed; this ARCHITECTURE section still needs a proper rewrite documenting the as-built
-  peer engine — until then, read `peerStep.ts` (`stepPeerNation` → `stepCountry`) and the
-  foreign-nations plan doc. (`src/sim/peers.ts` retains the peer types / generation.)
 - **No banking subsystem.** Earlier planning docs described named banks with loan books,
   NIM/NPL, capital ratios, and interbank contagion. **None of that was built** and it was
   never a firm design commitment. Banks exist only abstractly via sector leverage,
@@ -351,19 +351,22 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
   contagion, with a read-only nation-POV UI. The events-system overhaul (2026-06) then made
   events symmetric and per-nation on top of this. Remaining tails: (a) international/global
   events still originate at home ("originate at any nation" is the next refinement); (b) a
-  per-archetype **event content sprint** (variety/flavour) is the deferred payoff; (c) the
-  ARCHITECTURE peer-section rewrite above. See `docs/foreign-nations-rework-plan.md` and
+  per-archetype **event content sprint** (variety/flavour) is the deferred payoff; (c) a deeper
+  as-built writeup of the multilateral coupling internals (`stepFx` / `computeNationTrade`) — the
+  peer engine is now summarized under "What's genuinely simulated", but its coupling could use a
+  dedicated pipeline section. See `docs/foreign-nations-rework-plan.md` and
   `docs/events-overhaul-build-plan.md`. The old "don't tune the stub" warning no longer applies.
   - *FX drift (was: home currency slid one-way for decades) — partially addressed.* The peer
     FX update applied UIP carry drift with **no long-run anchor**, so any persistent
     home-vs-peer real-rate gap compounded multiplicatively to the `[0.2, 5.0]` clamp (the
     home index slid ~1.0 → ~0.30 over 40y in no-intervention runs). Root cause was twofold:
-    (1) peers run chronically *tighter* than home — realized peer real rates ~2.1% vs home
-    ~0.5–1% — because the peer Taylor rule overshoots (this is the stub dysfunction the rework
-    fixes), and (2) no PPP mean-reversion. Fixed (2): `stepPeer` §4 now pulls each peer's FX
-    toward an `fxAnchor` fair value (`config.fxPppReversion`), so a persistent gap parks the
-    index at a *bounded* deviation (~0.75–1.05 band) instead of sliding. (1) still shrinks the
-    band's center below par until the peer rework lands.
+    (1) peers tend to run *tighter* than home — genuine cross-country rate heterogeneity (their
+    own neutral rates and hawk/dove governor personalities; peers now run the shared
+    `centralBankPolicy` via `effectiveCbParams`, not the old overshooting mean-field rule), and
+    (2) no PPP mean-reversion. Fixed (2): `stepFx` (`peerStep.ts`) now pulls each peer's FX toward
+    an `fxAnchor` fair value (`config.fxPppReversion`), so a persistent real-rate gap parks the
+    index at a *bounded* deviation (~0.75–1.05 band) instead of sliding. Any residual below-par
+    band center is now a property of that real rate heterogeneity, not a stub artifact.
 - **Forward-guidance — redesigned, MVP BUILT (2026-05-31).** The old single "rate will be X in Y
   quarters" announcement (neutered at long horizons) is **replaced** by a standing **rate path**: the
   yield curve mean-reverts toward the player's published path within its horizon (curve-follows-path,
@@ -406,9 +409,12 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
 | `sectors.ts` | 10-sector parameters and sector identities. |
 | `households.ts` | 5 income tiers + the default "double trigger". |
 | `markets.ts` | Yield curve, term premium, equity, forward-guidance pricing. |
-| `peers.ts` / `peerStep.ts` | Foreign-peer types/generation + peer FX (bilateral vs home numeraire) & multilateral trade coupling (`computeNationTrade`) + `peerUnemployment`. Peer *economies* run via the shared `stepCountry`. |
+| `nations.ts` | The single symmetric nation generator: `NATION_SPECS` / `NationId` / `generateCountryEconomy` / `generateWorld` / `sectorParamsFor` — builds home and every peer from one path. |
+| `peers.ts` / `peerStep.ts` | Peer semantic alias (`PeerCountry`) + peer FX (bilateral vs home numeraire) & multilateral trade coupling (`stepFx` / `computeNationTrade`). Peer *economies* run via the shared `stepCountry`. |
+| `founder.ts` | The shared central-bank brain (`centralBankPolicy` / `founderTaylorDecisions`) and its `CentralBankParams` / `DEFAULT_CB_PARAMS` — drives the warmup founder and every peer CB. |
+| `governors.ts` / `governorPersonality.ts` | Per-nation CB governor succession + reaction-param differentiation: `rotatePeerGovernors` / `currentGovernor` / `effectiveCbParams` / `archetypeBaseParams`, and per-archetype personalities (`ARCHETYPE_PERSONALITY` / `generateGovernor`). |
 | `archetypes.ts` | Country sector-composition presets (`COUNTRY_ARCHETYPES`), consumed by `nations.ts` (`sectorParamsFor` → `generateCountryEconomy`) to build each nation's real sectors. |
-| `events.ts` | World-event catalog and effect aggregation. |
+| `events.ts` | World-event catalog and per-nation effect aggregation (`aggregateCountryEffects`). |
 | `chairmen.ts` / `traits.ts` | Chair persona, reappointment, trait modifiers. |
 | `clamp.ts` | `softClamp` / `softFloor` limiters. |
 | `publish.ts` | Noisy, no-lag official stat releases: `publishInterimStats` (monthly CPI+U) and `publishQuarterlyStats` (adds GDP). |

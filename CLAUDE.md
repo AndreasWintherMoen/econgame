@@ -73,13 +73,26 @@ formal background). So:
 - **Match the surrounding code.** The sim modules are heavily commented with the *why*
   behind each mechanism and every `× DT` weekly-scaling. Keep that density — these comments
   are load-bearing context.
-- **Prefer structured/literal types over bare `string`.** When a value is drawn from a
-  fixed, known domain — archetype ids, event-template ids, sector ids, nation ids — model it
-  as a literal union (e.g. `type ArchetypeId = "advancedServices" | "energyExporter" | …`) and
-  type the maps/records/catalog against it (`Record<ArchetypeId, …>`, `Partial<Record<…>>` for
-  sparse), not `Record<string, …>`. This catches typos at compile time, makes a missing case a
-  build error, and documents the domain. Define the union once at the source of truth and import
-  it. Andreas explicitly wants this — don't reach for `string` keys/ids when a union fits.
+- **Prefer strict types over generic ones.** Andreas explicitly wants this: reach for the most
+  *specific* type the domain allows, not the loosest one that compiles. Strict types are
+  load-bearing documentation — they tell the next reader (a human, *or an AI worker skimming the
+  file cold*) exactly which values are legal, catch typos at compile time, and turn a missing case
+  into a build error. Helping future Claude Code workers understand the code at a glance is an
+  explicit goal here, not just a nicety. Concretely:
+  - **Literal unions over bare `string`** when a value is drawn from a fixed, known domain —
+    archetype ids, event-template ids, sector ids, nation ids, lever/decision keys, UI tab keys,
+    tone/relevance tags. Define the union *once* at the source of truth
+    (e.g. `type ArchetypeId = "advancedServices" | "energyExporter" | …`), import it, and type the
+    maps/records/catalog against it (`Record<ArchetypeId, …>`, `Partial<Record<…>>` for sparse) —
+    never `Record<string, …>`. This makes a missing case a build error and documents the domain.
+  - **No `any`.** Prefer a precise interface/union, or `unknown` + a narrowing guard, or a generic.
+    An `any` (explicit or implicit) erases exactly the context a reader needs.
+  - **Numeric/literal unions** where a number or flag has a small fixed domain and naming the
+    members aids clarity.
+  - **Narrow over widen.** Don't fall back to `string`/`number`/`any` when a tighter type fits;
+    don't loosen a type just to silence one call site — fix the call site.
+  Define unions at the source of truth and import them; don't redeclare the same domain in two
+  places.
 - **No privileged "home" type.** Model the world symmetrically — the home nation is just one of
   the N archetypes/nations, not a special `"default"` case. Any nation can become the player's
   (a future nation-picker), so don't special-case home in identity, types, or tables.
@@ -145,7 +158,8 @@ calibration philosophy, invariants, and known weak spots — see **`docs/ARCHITE
 - **`docs/credibility-and-expectations-plan.md`** — Phase 1 shipped; the broader credibility
   reconception (two-sided credibility, reputation stock, legible breakevens) is still planned.
 - **`docs/recessionary-bias-plan.md`** — recessionary-bias realism refinements; the core fixes
-  shipped, the FX/trade re-tune and minor bias-coupled items are still pending.
+  shipped, with only minor bias-coupled items pending (the FX/trade channel is now subsumed by
+  the multilateral-FX/trade rework).
 
 The foreign peers used to be a thin mean-field stub; that's no longer true. The
 **foreign-nations rework** (done 2026-06) made the 5 peers **full home-parity economies** —

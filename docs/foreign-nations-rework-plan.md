@@ -135,7 +135,7 @@ steps the full home economy on it.
   weighted by `gdpShare × openness`, to produce home's FX index + net-exports gap contribution.
   **One-tick lagged** (peers stepped, then home reads them). Peers do *not* see home's gap or
   credibility — only the real-rate differential via UIP.
-- **Events:** each `ActiveEvent` carries `peerTargets`; effects aggregated per-country.
+- **Events:** each `ActiveEvent` carries `targets` (shipped as `targets`, not the planned `peerTargets`); effects aggregated per-country via `aggregateCountryEffects`.
 
 ### 2d. RNG
 
@@ -370,7 +370,7 @@ viable — no decimation needed, as planned. Original scope below.
   home) — the honest parity version, and it keeps the debugger truthful.
 - **Acceptance:** peer behavior stays sane under the information lag; POV renders peer releases.
 
-### Phase 4 — History/memory verification
+**Original scope (history/memory verification):**
 - Weekly snapshots for all six nations (decision §2b — no decimation). Measure real save size
   on a long 6-nation run; confirm IndexedDB write/read and load times are fine. Only revisit
   decimation if something surprises us.
@@ -567,7 +567,7 @@ keep ARCHITECTURE.md updated as each phase lands.
 | Peers (to rework) | `src/sim/peers.ts`, `peerStep.ts`, `archetypes.ts` (parked sector data) |
 | CB AI seed | `src/sim/founder.ts` (+ `founder.test.ts`) |
 | Subsystems to per-country | `sectors.ts`, `households.ts`, `markets.ts`, `publish.ts` |
-| Events coupling | `src/sim/events.ts` (`aggregatePeerEffects`, `peerTargets`) |
+| Events coupling | `src/sim/events.ts` (`aggregateCountryEffects`, `targets`) |
 | Persistence | `src/state/persistence.ts` (SCHEMA_VERSION gate), `src/state/store.ts` (history append) |
 | UI shell + tabs | `src/ui/App.tsx` (+ all `*Tab.tsx`, `TopBar.tsx`, `PolicyPanel.tsx`) |
 | Verification | `step.test.ts`, `scenarios.test.ts`, `recessionary-bias.measure.test.ts`, `founder.test.ts` |
