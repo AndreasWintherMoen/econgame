@@ -294,7 +294,10 @@ export function LineChart({
 
   const primaryYAxis = {
     type: "value" as const,
-    name: yName,
+    // hideLegend charts reclaim the top band for the plot (grid.top is tight), so
+    // an axis name at the top would collide with the title — and the unit already
+    // shows on every tick label. Drop the redundant name for those charts.
+    name: hideLegend ? undefined : yName,
     scale: yScale ?? false,
     min: spanBound("min"),
     max: spanBound("max"),
@@ -308,7 +311,7 @@ export function LineChart({
   };
   const secondaryYAxis = {
     type: "value" as const,
-    name: y2Name,
+    name: hideLegend ? undefined : y2Name,
     scale: y2Scale ?? false,
     position: "right" as const,
     nameTextStyle: { color: TEXT_DIM },

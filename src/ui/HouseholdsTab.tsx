@@ -511,7 +511,7 @@ export function HouseholdsTab() {
         </div>
         <div style={PANEL}>
           <LineChart
-            title="Real income by tier (trailing 1y)"
+            title="Real income growth by tier (trailing 1y)"
             yName="%"
             yFormatter={(v) => `${v.toFixed(1)}%`}
             series={incomeSeries}
@@ -525,7 +525,7 @@ export function HouseholdsTab() {
         </div>
         <div style={PANEL}>
           <LineChart
-            title="Real consumption by tier (trailing 1y)"
+            title="Real consumption growth by tier (trailing 1y)"
             yName="%"
             yFormatter={(v) => `${v.toFixed(1)}%`}
             series={consumptionSeries}
@@ -539,7 +539,7 @@ export function HouseholdsTab() {
         </div>
         <div style={PANEL}>
           <LineChart
-            title="Saving rate by tier (rises in downturns)"
+            title="Saving rate by tier"
             yName="%"
             yFormatter={(v) => `${v.toFixed(1)}%`}
             series={savingSeries}
