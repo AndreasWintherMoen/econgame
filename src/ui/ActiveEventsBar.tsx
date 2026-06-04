@@ -2,6 +2,7 @@ import { useGameStore } from "../state/store";
 import { type ActiveEvent, eventRole, templateById } from "../sim/events";
 import { WEEKS_PER_QUARTER } from "../sim/time";
 import { currentMacro } from "../sim/types";
+import { useViewedNation } from "./useViewed";
 
 /** How an event relates to the viewing nation — a RELEVANCE axis (distinct from the News
  * tab's KIND axis), used to colour-grade the strip so the events that actually concern you
@@ -88,10 +89,31 @@ const REMAINING: React.CSSProperties = {
 
 export function ActiveEventsBar() {
   const run = useGameStore((s) => s.run);
+  const viewer = useViewedNation();
   if (!run) return null;
   const cur = currentMacro(run);
 
-  if (cur.activeEvents.length === 0) {
+  // POV-filtered, exactly like the News & events tab: show only events that TOUCH the viewed
+  // nation (it owns them, is a named counterparty, or they're global). A foreign nation's
+  // purely-domestic events ("abroad") are NOT surfaced here — the only way to see another
+  // country's domestic life is to switch into its POV. `eventRole !== "none"` is the same
+  // predicate `nationEventLog` (the News feed) uses, so the two surfaces always agree.
+  const shown = cur.activeEvents.filter(
+    (ev) => eventRole(ev, viewer.id) !== "none",
+  );
+
+  // Resolve a nation id to a display name, EXCLUDING the viewer itself (you're not listed as a
+  // party to your own event). Home resolves to the home nation name; peers via the peer list.
+  const nameOf = (id: string): string | null =>
+    id === viewer.id
+      ? null
+      : id === "home"
+        ? cur.name
+        : id === "world"
+          ? null
+          : (cur.peers.find((p) => p.id === id)?.name ?? null);
+
+  if (shown.length === 0) {
     return (
       <div style={PANEL}>
         <div style={HEADER}>
@@ -108,7 +130,7 @@ export function ActiveEventsBar() {
             padding: "8px 0",
           }}
         >
-          The world is calm.
+          Nothing active right now.
         </div>
       </div>
     );
@@ -119,26 +141,22 @@ export function ActiveEventsBar() {
       <div style={HEADER}>
         <h3 style={TITLE}>Active world events</h3>
         <span style={{ fontSize: 11, color: "var(--text-dim)" }}>
-          {cur.activeEvents.length} ongoing
+          {shown.length} ongoing
         </span>
       </div>
       <div>
-        {cur.activeEvents.map((ev, i) => {
+        {shown.map((ev, i) => {
           const tmpl = templateById(ev.templateId);
           const elapsedWeeks = cur.week - ev.startWeek;
           const elapsedQ = Math.floor(elapsedWeeks / WEEKS_PER_QUARTER) + 1;
-          const isLast = i === cur.activeEvents.length - 1;
-          // The strip is the player's (home's) world view; grade each event by how much it
-          // concerns home (see relevanceOf). Coloured left-edge bar + tinted name + a label;
-          // purely-abroad events are dimmed so the ones that touch you stand out.
-          const rel = relevanceOf(ev, "home");
+          const isLast = i === shown.length - 1;
+          // Grade each (shown) event by how it concerns the viewer (see relevanceOf): a coloured
+          // left-edge bar + tinted name + a label. "abroad" never appears here — it's filtered out.
+          const rel = relevanceOf(ev, viewer.id);
           const meta = REL_META[rel];
-          // Foreign nations this event involves: the owner (if it's a peer) plus any
-          // spillover targets. (ownerId "home"/"world" simply doesn't resolve to a peer.)
-          const affectedIds =
-            ev.ownerId === "home" ? ev.targets : [ev.ownerId, ...ev.targets];
-          const peerNames = affectedIds
-            .map((id) => cur.peers.find((p) => p.id === id)?.name)
+          // The OTHER nations this event involves (owner + targets, minus the viewer).
+          const peerNames = [ev.ownerId, ...ev.targets]
+            .map(nameOf)
             .filter((n): n is string => !!n);
           return (
             <div
@@ -148,7 +166,6 @@ export function ActiveEventsBar() {
                 ...(isLast ? { borderBottom: "none" } : null),
                 borderLeft: `3px solid ${meta.color}`,
                 paddingLeft: 8,
-                opacity: rel === "abroad" ? 0.6 : 1,
               }}
             >
               <div>
