@@ -172,6 +172,146 @@ function RateRow(props: RateRowProps) {
   );
 }
 
+/** A compact single-line lever: label + bump buttons + revert + value input + the
+ * pending delta, all on one row (no per-row title/hint — those live on the parent
+ * box). Used to stack several levers under one box title, mirroring the macpropru
+ * rows. `bumps` carries each button's text and the fraction it adds to the pending
+ * value; `onSet` writes an absolute fraction (also used by revert and the input). */
+function BumpRow({
+  label,
+  current,
+  pending,
+  bumps,
+  onSet,
+  min,
+  max,
+  step,
+  decimals,
+  deltaUnit,
+}: {
+  label: string;
+  current: number;
+  pending: number;
+  bumps: ReadonlyArray<{ label: string; delta: number }>;
+  onSet: (fraction: number) => void;
+  min: number;
+  max: number;
+  step: number;
+  decimals: number;
+  deltaUnit: "bp" | "pp";
+}) {
+  const delta = pending - current;
+  const deltaText = deltaUnit === "bp" ? bpDelta(delta) : ppDelta(delta, decimals);
+  return (
+    <div style={ROW}>
+      <span style={{ fontSize: 12, color: "var(--text-dim)", minWidth: 128 }}>
+        {label}
+      </span>
+      {bumps.map((b) => (
+        <button
+          key={b.label}
+          type="button"
+          style={BTN}
+          onClick={() => onSet(pending + b.delta)}
+        >
+          {b.label}
+        </button>
+      ))}
+      <button type="button" style={BTN} onClick={() => onSet(current)}>
+        revert
+      </button>
+      <input
+        style={INPUT}
+        type="number"
+        step={step}
+        min={min}
+        max={max}
+        value={(pending * 100).toFixed(decimals)}
+        onChange={(e) => {
+          const v = Number.parseFloat(e.target.value);
+          if (Number.isFinite(v)) onSet(v / 100);
+        }}
+      />
+      <span style={{ fontSize: 12, color: "var(--text-dim)" }}>%</span>
+      <span style={{ fontSize: 11, color: "var(--text-dim)", marginLeft: 4 }}>
+        {deltaText}
+      </span>
+    </div>
+  );
+}
+
+/** The policy-corridor box: the policy rate and the discount-window spread above it,
+ * as two stacked BumpRows under one title — structurally a sibling of the
+ * Macroprudential box. */
+function CorridorSection({
+  curPolicyRate,
+  curDiscountSpread,
+  pendingPolicyRate,
+  pendingDiscountSpread,
+  setPolicy,
+  setDiscountSpread,
+}: {
+  curPolicyRate: number;
+  curDiscountSpread: number;
+  pendingPolicyRate: number;
+  pendingDiscountSpread: number;
+  setPolicy: (v: number) => void;
+  setDiscountSpread: (v: number) => void;
+}) {
+  return (
+    <div>
+      <div style={HEADER_ROW}>
+        <h3 style={TITLE}>Policy Corridor</h3>
+        <span style={CURRENT}>
+          rate {fmtPct(curPolicyRate)} · discount +{fmtPct(curDiscountSpread, 2)}
+        </span>
+      </div>
+      <div style={HINT}>
+        The primary policy rate — lower to stimulate, raise to fight inflation, ~2q
+        transmission lag — and the discount-window spread above it, the top of the
+        corridor (wider = tighter credit). The spread tracks the policy rate
+        automatically, so moving the rate leaves it unchanged.
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <BumpRow
+          label="Federal funds rate:"
+          current={curPolicyRate}
+          pending={pendingPolicyRate}
+          onSet={setPolicy}
+          bumps={[
+            { label: "−50 bp", delta: -0.005 },
+            { label: "−25 bp", delta: -0.0025 },
+            { label: "+25 bp", delta: 0.0025 },
+            { label: "+50 bp", delta: 0.005 },
+          ]}
+          min={DEFAULT_CONFIG.nominalRateFloor * 100}
+          max={25}
+          step={0.25}
+          decimals={2}
+          deltaUnit="bp"
+        />
+        <BumpRow
+          label="Discount spread:"
+          current={curDiscountSpread}
+          pending={pendingDiscountSpread}
+          onSet={setDiscountSpread}
+          bumps={[
+            { label: "−25 bp", delta: -0.0025 },
+            { label: "−10 bp", delta: -0.001 },
+            { label: "+10 bp", delta: 0.001 },
+            { label: "+25 bp", delta: 0.0025 },
+          ]}
+          min={0}
+          max={1}
+          step={0.05}
+          decimals={2}
+          deltaUnit="bp"
+        />
+      </div>
+    </div>
+  );
+}
+
 export function PolicyPanel() {
   const run = useGameStore((s) => s.run);
   const pending = useGameStore((s) => s.pending);
@@ -221,43 +361,19 @@ export function PolicyPanel() {
 
   return (
     <div style={GRID}>
-      {/* Policy corridor: the headline rate plus the discount-window spread that
-          sits above it. Grouped in one box because the discount rate is no longer an
-          independent lever — it floats with the policy rate, and the player only sets
-          how far above it sits. */}
+      {/* Policy corridor: the headline rate plus the discount-window spread that sits
+          above it, as two stacked lever rows under one title (mirrors the
+          Macroprudential box). The discount rate is no longer an independent lever — it
+          floats with the policy rate, and the player only sets how far above it sits. */}
       <div style={SECTION}>
-        <RateRow
-          title="Federal Funds Rate"
-          hint="Primary policy rate. Lower to stimulate, raise to fight inflation. ~2q transmission lag."
-          current={cur.policyRate}
-          pending={pending.policyRate}
-          bumpBp={(b) => setPolicy(pending.policyRate + b / 10_000)}
-          setExact={setPolicy}
-          reset={() => setPolicy(cur.policyRate)}
-          min={DEFAULT_CONFIG.nominalRateFloor * 100}
+        <CorridorSection
+          curPolicyRate={cur.policyRate}
+          curDiscountSpread={cur.discountSpread}
+          pendingPolicyRate={pending.policyRate}
+          pendingDiscountSpread={pending.discountSpread}
+          setPolicy={setPolicy}
+          setDiscountSpread={setDiscountSpread}
         />
-        <div
-          style={{
-            borderTop: "1px solid var(--border)",
-            margin: "12px 0 0",
-            paddingTop: 12,
-          }}
-        >
-          <RateRow
-            title="Discount spread"
-            hint="The discount-window rate as a premium over the policy rate — the top of the policy corridor. Wider = tighter credit conditions. It tracks the policy rate automatically, so moving the rate above leaves it unchanged."
-            current={cur.discountSpread}
-            pending={pending.discountSpread}
-            bumpBp={(b) => setDiscountSpread(pending.discountSpread + b / 10_000)}
-            setExact={setDiscountSpread}
-            reset={() => setDiscountSpread(cur.discountSpread)}
-            bumps={[-25, -10, 10, 25]}
-            step={0.05}
-            min={0}
-            max={1}
-            decimals={2}
-          />
-        </div>
       </div>
 
       <div style={SECTION}>
