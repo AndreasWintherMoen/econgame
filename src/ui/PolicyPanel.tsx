@@ -22,6 +22,13 @@ const GRID: React.CSSProperties = {
   gap: 12,
 };
 
+// A vertical stack of boxes — one side of the two-column policy layout.
+const COLUMN: React.CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: 12,
+};
+
 const SECTION: React.CSSProperties = {
   background: "var(--bg-panel)",
   border: "1px solid var(--border)",
@@ -360,73 +367,78 @@ export function PolicyPanel() {
     patchPending({ reserveRatio: clamp(v, 0, 0.50) });
 
   return (
-    <div style={GRID}>
-      {/* Policy corridor: the headline rate plus the discount-window spread that sits
-          above it, as two stacked lever rows under one title (mirrors the
-          Macroprudential box). The discount rate is no longer an independent lever — it
-          floats with the policy rate, and the player only sets how far above it sits. */}
-      <div style={SECTION}>
-        <CorridorSection
-          curPolicyRate={cur.policyRate}
-          curDiscountSpread={cur.discountSpread}
-          pendingPolicyRate={pending.policyRate}
-          pendingDiscountSpread={pending.discountSpread}
-          setPolicy={setPolicy}
-          setDiscountSpread={setDiscountSpread}
-        />
-      </div>
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      {/* Two columns: the two TALL boxes (policy corridor + macroprudential, each a
+          multi-lever stack) on the left; the three SHORT single-lever boxes (reserve
+          ratio, OMO, FX) on the right — so the columns come out ~equal height. */}
+      <div style={{ ...GRID, alignItems: "start" }}>
+        <div style={COLUMN}>
+          {/* Policy corridor: the headline rate plus the discount-window spread that
+              sits above it, two stacked lever rows under one title. The discount rate
+              is no longer an independent lever — it floats with the policy rate, and
+              the player only sets how far above it sits. */}
+          <div style={SECTION}>
+            <CorridorSection
+              curPolicyRate={cur.policyRate}
+              curDiscountSpread={cur.discountSpread}
+              pendingPolicyRate={pending.policyRate}
+              pendingDiscountSpread={pending.discountSpread}
+              setPolicy={setPolicy}
+              setDiscountSpread={setDiscountSpread}
+            />
+          </div>
 
-      <div style={SECTION}>
-        <RateRow
-          title="Reserve Ratio"
-          hint="Fraction of deposits banks must hold. Higher = less credit creation = direct tightening."
-          current={cur.reserveRatio}
-          pending={pending.reserveRatio}
-          bumpBp={(bp) =>
-            setReserve(pending.reserveRatio + bp / 10_000)
-          }
-          setExact={setReserve}
-          reset={() => setReserve(cur.reserveRatio)}
-          bumps={[-100, -50, 50, 100]}
-          step={0.5}
-          min={0}
-          max={50}
-          unit="pp"
-          decimals={1}
-        />
-      </div>
+          <div style={SECTION}>
+            <MacroprudentialSection
+              curHousingLtv={cur.housingLtvCap}
+              curCapMin={cur.capitalRatioMin}
+              curDtiCap={cur.householdDtiCap}
+              pendingHousingLtv={pending.housingLtvCap}
+              pendingCapMin={pending.capitalRatioMin}
+              pendingDtiCap={pending.householdDtiCap}
+              setHousingLtv={(v) => patchPending({ housingLtvCap: clamp(v, 0.1, 1.5) })}
+              setCapMin={(v) => patchPending({ capitalRatioMin: clamp(v, 0.0, 0.5) })}
+              setDtiCap={(v) => patchPending({ householdDtiCap: clamp(v, 1.0, 4.0) })}
+            />
+          </div>
+        </div>
 
-      <div style={SECTION}>
-        <OmoSection
-          balanceSheet={cur.cbBalanceSheet}
-          pendingQuarterly={pending.qeQuarterly}
-          onChange={(v) => patchPending({ qeQuarterly: v })}
-        />
-      </div>
+        <div style={COLUMN}>
+          <div style={SECTION}>
+            <RateRow
+              title="Reserve Ratio"
+              hint="Fraction of deposits banks must hold. Higher = less credit creation = direct tightening."
+              current={cur.reserveRatio}
+              pending={pending.reserveRatio}
+              bumpBp={(bp) => setReserve(pending.reserveRatio + bp / 10_000)}
+              setExact={setReserve}
+              reset={() => setReserve(cur.reserveRatio)}
+              bumps={[-100, -50, 50, 100]}
+              step={0.5}
+              min={0}
+              max={50}
+              unit="pp"
+              decimals={1}
+            />
+          </div>
 
-      <div style={SECTION}>
-        <FxInterventionSection
-          fxIndex={cur.fxIndex}
-          reserves={cur.fxReserves}
-          pendingIntervention={pending.fxIntervention}
-          onChange={(v) => patchPending({ fxIntervention: v })}
-        />
-      </div>
+          <div style={SECTION}>
+            <OmoSection
+              balanceSheet={cur.cbBalanceSheet}
+              pendingQuarterly={pending.qeQuarterly}
+              onChange={(v) => patchPending({ qeQuarterly: v })}
+            />
+          </div>
 
-      {/* Full-width: absorbs the cell freed by folding discount into the corridor box,
-          and gives the three macropru dials room to sit side by side. */}
-      <div style={{ ...SECTION, gridColumn: "1 / -1" }}>
-        <MacroprudentialSection
-          curHousingLtv={cur.housingLtvCap}
-          curCapMin={cur.capitalRatioMin}
-          curDtiCap={cur.householdDtiCap}
-          pendingHousingLtv={pending.housingLtvCap}
-          pendingCapMin={pending.capitalRatioMin}
-          pendingDtiCap={pending.householdDtiCap}
-          setHousingLtv={(v) => patchPending({ housingLtvCap: clamp(v, 0.1, 1.5) })}
-          setCapMin={(v) => patchPending({ capitalRatioMin: clamp(v, 0.0, 0.5) })}
-          setDtiCap={(v) => patchPending({ householdDtiCap: clamp(v, 1.0, 4.0) })}
-        />
+          <div style={SECTION}>
+            <FxInterventionSection
+              fxIndex={cur.fxIndex}
+              reserves={cur.fxReserves}
+              pendingIntervention={pending.fxIntervention}
+              onChange={(v) => patchPending({ fxIntervention: v })}
+            />
+          </div>
+        </div>
       </div>
 
       <div
@@ -434,7 +446,6 @@ export function PolicyPanel() {
         className={flashing ? "rate-path-flash" : undefined}
         style={{
           ...SECTION,
-          gridColumn: "1 / -1",
           // Locked (Q2–Q4): dim + desaturate the whole card and disable pointer
           // interaction so it reads as plainly inert, not just unchanged.
           ...(ratePathLocked
@@ -587,15 +598,9 @@ function MacroprudentialSection({
         throttles borrowing against income (bites first on the most-levered
         households, and only in a credit boom).
       </div>
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
-          gap: "8px 28px",
-        }}
-      >
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <div style={ROW}>
-        <span style={{ fontSize: 12, color: "var(--text-dim)" }}>Housing LTV cap:</span>
+        <span style={{ fontSize: 12, color: "var(--text-dim)", minWidth: 128 }}>Housing LTV cap:</span>
         <button
           type="button"
           style={BTN}
@@ -637,7 +642,7 @@ function MacroprudentialSection({
         </span>
       </div>
       <div style={ROW}>
-        <span style={{ fontSize: 12, color: "var(--text-dim)" }}>Capital ratio min:</span>
+        <span style={{ fontSize: 12, color: "var(--text-dim)", minWidth: 128 }}>Capital ratio min:</span>
         <button
           type="button"
           style={BTN}
@@ -679,7 +684,7 @@ function MacroprudentialSection({
         </span>
       </div>
       <div style={ROW}>
-        <span style={{ fontSize: 12, color: "var(--text-dim)" }}>Household DTI cap:</span>
+        <span style={{ fontSize: 12, color: "var(--text-dim)", minWidth: 128 }}>Household DTI cap:</span>
         <button
           type="button"
           style={BTN}
