@@ -332,6 +332,25 @@ export function stepCountry(
   const reservesEffect =
     config.reservesDampening *
     (reserveRatio - config.structuralReserveRatio[prev.archetypeId]);
+  // Capital ratio as a slow countercyclical BUFFER. The realised buffer is an EMA of
+  // the capitalRatioMin requirement (banks rebuild/run-down capital over years), so a
+  // buffer only helps a bust if it was raised in ADVANCE — the CCyB timing. A buffer
+  // above the reference cushions the downturn by scaling DOWN the stress spread below.
+  const capitalBuffer =
+    prev.capitalBuffer +
+    partialAlphaWeekly(config.capitalBufferAdjustSpeed) *
+      (decisions.capitalRatioMin - prev.capitalBuffer);
+  // Cushion factor ∈ [floor, 1]: 1 at/below the reference (inert at the default —
+  // baseline + spiral floor unchanged), shrinking as the buffer is built above it. It
+  // damps the micro-distress → systemic-stress inflow below (a well-capitalised system
+  // absorbs losses, so the same sector/household distress turns into LESS financial
+  // stress). It only ever reduces stress, so it can add no spiral gain.
+  const bufferCushion = Math.max(
+    config.capitalBufferCushionFloor,
+    1 -
+      config.capitalBufferCushionGain *
+        Math.max(0, capitalBuffer - config.capitalRatioReference),
+  );
   // Use prev.financialStress so the spread reflects last week's stress (avoids
   // same-tick circularity with the stress that will be computed below). Soft-
   // clamp it (Fix 2) so the stress→real-rate→deeper-slump→stress loop saturates
@@ -596,11 +615,15 @@ export function stepCountry(
       discountExcess *
       discountExcess +
     config.financialStressPolicyRateSensitivity * surprise * surprise;
+  // The capital buffer damps the micro-distress → systemic-stress inflow (loss
+  // absorption), but NOT the self-inflicted policy-shock pulse. At the default buffer
+  // bufferCushion = 1, so this is identical to the pre-buffer behaviour.
   let financialStress = Math.max(
     0,
     config.financialStressDecay * prev.financialStress +
-      config.financialStressSectorWeight * sectorStressAvg +
-      config.financialStressHouseholdWeight * householdStressAvg +
+      bufferCushion *
+        (config.financialStressSectorWeight * sectorStressAvg +
+          config.financialStressHouseholdWeight * householdStressAvg) +
       policyShockPulse,
   );
 
@@ -718,6 +741,7 @@ export function stepCountry(
     housingLtvCap: decisions.housingLtvCap,
     capitalRatioMin: decisions.capitalRatioMin,
     householdDtiCap: decisions.householdDtiCap,
+    capitalBuffer,
     inflation,
     inflationExpected,
     inflationExpectedShort,
@@ -786,6 +810,7 @@ export function stepCountry(
     housingLtvCap: decisions.housingLtvCap,
     capitalRatioMin: decisions.capitalRatioMin,
     householdDtiCap: decisions.householdDtiCap,
+    capitalBuffer,
     inflation,
     inflationExpected,
     inflationExpectedShort,

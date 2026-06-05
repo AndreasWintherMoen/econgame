@@ -96,7 +96,9 @@ import type {
 // v39: reserve ratio is now per-archetype structural (advanced ≈ 0%, EM ~8–12%), each
 // nation's own neutral. Pre-v39 home saves carry a 10% reserve that would now read as a
 // tightening against the 0% neutral, so reject them.
-const SCHEMA_VERSION = 39;
+// v40: new CountryEconomy.capitalBuffer state (slow EMA of capitalRatioMin; the
+// countercyclical buffer that cushions downturns). Pre-v40 saves lack it.
+const SCHEMA_VERSION = 40;
 const KEY_PREFIX = "slot:";
 export const AUTOSAVE_ID = "autosave";
 

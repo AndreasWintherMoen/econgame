@@ -282,6 +282,8 @@ export function generateCountryEconomy(
     housingLtvCap: config.defaultHousingLtvCap,
     capitalRatioMin: config.defaultCapitalRatioMin,
     householdDtiCap: config.defaultHouseholdDtiCap,
+    // Realised buffer starts at the reference (cushions nothing until built up).
+    capitalBuffer: config.capitalRatioReference,
     inflation,
     inflationExpected: inflation,
     inflationExpectedShort: inflation,

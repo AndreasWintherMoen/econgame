@@ -170,6 +170,12 @@ export interface CountryEconomy {
    * the household-balance-sheet channel, distinct from housingLtvCap (collateral)
    * and capitalRatioMin (bank-side). Non-binding at the default; lower = tighter. */
   householdDtiCap: number;
+  /** Realised bank capital BUFFER — a slow EMA of the capitalRatioMin requirement
+   * (banks rebuild capital over years). A buffer above capitalRatioReference cushions
+   * downturns by scaling down the stress→real-rate spread; this is what makes the
+   * capital ratio a forward-looking countercyclical tool, distinct from the reserve
+   * ratio's fast brake. Initialised at the reference (cushions nothing at the default). */
+  capitalBuffer: number;
   inflation: number;
   /** Long-run (5–10y) anchored inflation expectation: credibility-weighted blend
    * of target and realized, floored by expectationsAnchorFloor. Drives the Phillips

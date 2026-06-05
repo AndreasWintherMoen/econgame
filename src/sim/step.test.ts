@@ -852,6 +852,57 @@ describe("Phase 3 monetary tools", () => {
     }
   });
 
+  it("a built capital buffer cushions a downturn (countercyclical resilience)", () => {
+    // Two arms identical EXCEPT the capital-buffer cushion: ON (default gain) vs OFF
+    // (gain 0). BOTH hold the same HIGH capital ratio, so the credit-flow cost is
+    // identical — the only difference is whether the accumulated buffer damps the
+    // stress→real-rate spread. Build the buffer for ~3y, then take an identical deep-
+    // hike slump; the cushioned arm's trough is shallower.
+    const offConfig: SimConfig = { ...noShockConfig, capitalBufferCushionGain: 0 };
+    let on = createCalmInitialState(noShockConfig);
+    let off = createCalmInitialState(offConfig);
+    const rOn = mulberry32(7);
+    const rOff = mulberry32(7);
+    const highCapital = 0.18; // +8 pp above the 10% reference → builds a real buffer
+    for (let i = 0; i < 12 * WEEKS_PER_QUARTER; i++) {
+      const d = decisions({ capitalRatioMin: highCapital });
+      on = step(on, d, rOn, noShockConfig).state;
+      off = step(off, d, rOff, offConfig).state;
+    }
+    let onTrough = 0;
+    let offTrough = 0;
+    const slumpRate = NEUTRAL_RATE + 0.06;
+    for (let i = 0; i < 16 * WEEKS_PER_QUARTER; i++) {
+      const d = decisions({ policyRate: slumpRate, capitalRatioMin: highCapital });
+      on = step(on, d, rOn, noShockConfig).state;
+      off = step(off, d, rOff, offConfig).state;
+      if (on.outputGap < onTrough) onTrough = on.outputGap;
+      if (off.outputGap < offTrough) offTrough = off.outputGap;
+    }
+    // The cushioned arm bottoms out higher (shallower trough), by a real margin.
+    expect(onTrough).toBeGreaterThan(offTrough);
+    expect(onTrough - offTrough).toBeGreaterThan(0.002);
+  });
+
+  it("the capital buffer is inert at the default capital ratio", () => {
+    // At capitalRatioMin = the reference, the buffer never rises above it, so the
+    // cushion factor is 1 regardless of gain — a default-capital run is identical with
+    // the cushion ON (gain 3) or OFF (gain 0), even through a stressed slump. Guards the
+    // baseline + spiral floor against drift.
+    const offConfig: SimConfig = { ...noShockConfig, capitalBufferCushionGain: 0 };
+    let on = createCalmInitialState(noShockConfig);
+    let off = createCalmInitialState(offConfig);
+    const rOn = mulberry32(9);
+    const rOff = mulberry32(9);
+    const slump = decisions({ policyRate: NEUTRAL_RATE + 0.05 });
+    for (let i = 0; i < 40 * WEEKS_PER_QUARTER; i++) {
+      on = step(on, slump, rOn, noShockConfig).state;
+      off = step(off, slump, rOff, offConfig).state;
+    }
+    expect(on.outputGap).toBeCloseTo(off.outputGap, 10);
+    expect(on.financialStress).toBeCloseTo(off.financialStress, 10);
+  });
+
   it("precautionary saving rises in a recession and deepens the gap (paradox of thrift)", () => {
     // Two arms, identical sustained tightening: ON (default) vs OFF (the
     // saving→gap drag disabled). The tightening opens a negative gap; saving rises

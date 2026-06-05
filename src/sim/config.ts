@@ -249,8 +249,23 @@ export interface SimConfig {
   defaultCapitalRatioMin: number;
   /** Reference LTV against which housing credit growth is scaled. */
   housingLtvReference: number;
-  /** Reference capital ratio against which credit growth is scaled. */
+  /** Reference capital ratio against which credit growth is scaled. Also the
+   * countercyclical-buffer neutral: a realised buffer at this level cushions nothing. */
   capitalRatioReference: number;
+  // --- Capital ratio as a slow countercyclical BUFFER ----------------------------
+  // The capital ratio is distinct from the reserve ratio: beyond its (instant,
+  // symmetric) credit-growth effect, the ACCUMULATED buffer cushions a downturn.
+  /** EMA speed (per quarter) at which the realised capital buffer tracks the
+   * capitalRatioMin requirement — banks rebuild/run-down capital over years, so a
+   * buffer must be raised BEFORE a bust to help (the CCyB-timing realism). */
+  capitalBufferAdjustSpeed: number;
+  /** Stress-spread cushion per unit of buffer ABOVE the reference: the stress→real-
+   * rate spread (the spiral feedback) is scaled by (1 − gain × bufferHeadroom),
+   * floored. A well-capitalised system amplifies a crisis less. 0 disables. */
+  capitalBufferCushionGain: number;
+  /** Floor on the buffer cushion factor — the strongest a buffer can damp the stress
+   * spread (e.g. 0.5 ⇒ at most halve it), so resilience can't switch off downturns. */
+  capitalBufferCushionFloor: number;
   /** Default household DTI cap — the macroprudential ceiling on household
    * debt-to-income (3.0 = 300% of annual income). Set well above every tier's
    * structural anchor so it is NON-BINDING by default (the lever only bites once the
@@ -695,6 +710,9 @@ export const DEFAULT_CONFIG: SimConfig = {
   defaultCapitalRatioMin: 0.10,
   housingLtvReference: 0.80,
   capitalRatioReference: 0.10,
+  capitalBufferAdjustSpeed: 0.08, // ~2yr half-life — must build the buffer in advance
+  capitalBufferCushionGain: 5.0, // +5pp buffer ⇒ ~25% less stress spread; floor at +10pp
+  capitalBufferCushionFloor: 0.5, // at most halve the stress spread
   // 300% of income: above the deepest boom DTI any tier reaches (t3 ≈ 2.3 at the
   // hard band), so the cap is inert at default and only bites once tightened.
   defaultHouseholdDtiCap: 3.0,
