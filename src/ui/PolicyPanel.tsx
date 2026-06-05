@@ -154,19 +154,23 @@ function RateRow(props: RateRowProps) {
       </div>
       <div style={HINT}>{hint}</div>
       <div style={ROW}>
-        {bumps.map((b) => (
-          <button
-            key={b}
-            type="button"
-            style={BTN}
-            onClick={() => bumpBp(b)}
-          >
-            {b > 0 ? `+${b}` : b} {unit}
-          </button>
-        ))}
+        {bumps
+          .filter((b) => b < 0)
+          .map((b) => (
+            <button key={b} type="button" style={BTN} onClick={() => bumpBp(b)}>
+              {b} {unit}
+            </button>
+          ))}
         <button type="button" style={BTN} onClick={reset}>
           revert
         </button>
+        {bumps
+          .filter((b) => b > 0)
+          .map((b) => (
+            <button key={b} type="button" style={BTN} onClick={() => bumpBp(b)}>
+              +{b} {unit}
+            </button>
+          ))}
         <span style={{ marginLeft: 8, fontSize: 12, color: "var(--text-dim)" }}>
           set:
         </span>
@@ -218,26 +222,29 @@ function BumpRow({
 }) {
   const delta = pending - current;
   const deltaText = deltaUnit === "bp" ? bpDelta(delta) : ppDelta(delta, decimals);
+  const renderBump = (b: { label: string; delta: number }) => (
+    <button
+      key={b.label}
+      type="button"
+      style={BTN}
+      onClick={() => onSet(pending + b.delta)}
+    >
+      {b.label}
+    </button>
+  );
   // Label pinned left, the whole control cluster pushed to the box's right edge
   // (space-between), so rows with different button counts/widths still line their
-  // clusters up flush-right instead of trailing off raggedly.
+  // clusters up flush-right instead of trailing off raggedly. Revert sits in the
+  // MIDDLE — between the cut and hike buttons — matching the OMO/FX rows.
   return (
     <div style={{ ...ROW, justifyContent: "space-between", flexWrap: "nowrap" }}>
       <span style={{ fontSize: 12, color: "var(--text-dim)" }}>{label}</span>
       <div style={CLUSTER}>
-        {bumps.map((b) => (
-          <button
-            key={b.label}
-            type="button"
-            style={BTN}
-            onClick={() => onSet(pending + b.delta)}
-          >
-            {b.label}
-          </button>
-        ))}
+        {bumps.filter((b) => b.delta < 0).map(renderBump)}
         <button type="button" style={BTN} onClick={() => onSet(current)}>
           revert
         </button>
+        {bumps.filter((b) => b.delta > 0).map(renderBump)}
         <input
           style={INPUT}
           type="number"
@@ -601,15 +608,15 @@ function MacroprudentialSection({
         </span>
       </div>
       <div style={HINT}>
-        Targets specific channels without moving the policy rate. A lower LTV cap
-        restricts mortgage credit (housing only); a lower DTI cap throttles
-        household borrowing against income (bites first on the most-levered, and
+        Targets specific channels without moving the policy rate. A lower housing
+        LTV cap restricts mortgage credit (housing only); a lower household DTI cap
+        throttles borrowing against income (bites first on the most-levered, and
         only in a credit boom); a higher capital ratio minimum tightens lending
         across all sectors.
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <BumpRow
-          label="LTV cap:"
+          label="Housing LTV cap:"
           current={curHousingLtv}
           pending={pendingHousingLtv}
           onSet={setHousingLtv}
@@ -624,7 +631,7 @@ function MacroprudentialSection({
           deltaUnit="pp"
         />
         <BumpRow
-          label="DTI cap:"
+          label="Household DTI cap:"
           current={curDtiCap}
           pending={pendingDtiCap}
           onSet={setDtiCap}
