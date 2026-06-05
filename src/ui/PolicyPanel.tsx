@@ -443,7 +443,7 @@ export function PolicyPanel() {
           <div style={SECTION}>
             <RateRow
               title="Reserve Ratio"
-              hint="Fraction of deposits banks must hold. Higher = less credit creation = direct tightening. A blunt, fast quantity brake that advanced economies have largely retired — still an active credit-cycle tool in emerging markets."
+              hint="Fraction of deposits banks must hold. Higher = less credit creation = direct tightening. A blunt quantity brake — advanced economies tend to hold it steady, while emerging markets actively work it against the credit cycle."
               current={cur.reserveRatio}
               pending={pending.reserveRatio}
               bumpBp={(bp) => setReserve(pending.reserveRatio + bp / 10_000)}
