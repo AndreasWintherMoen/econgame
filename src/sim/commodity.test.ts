@@ -37,7 +37,7 @@ function heldDecisions(rate: number): Decisions {
   return {
     policyRate: rate,
     discountSpread: DEFAULT_CONFIG.defaultDiscountSpread,
-    reserveRatio: DEFAULT_CONFIG.initialReserveRatio,
+    reserveRatio: DEFAULT_CONFIG.structuralReserveRatio.advancedServices,
     qeQuarterly: 0,
     guidance: null,
     housingLtvCap: DEFAULT_CONFIG.defaultHousingLtvCap,

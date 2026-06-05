@@ -335,7 +335,7 @@ describe("reserve-ratio regime (PBoC-style credit tool)", () => {
         DEFAULT_CONFIG,
         archetypeBaseParams("emergingAgrarian"),
       ).reserveRatio,
-    ).toBeGreaterThan(DEFAULT_CONFIG.reservesNeutral);
+    ).toBeGreaterThan(DEFAULT_CONFIG.structuralReserveRatio.emergingAgrarian);
     // Advanced economy with a dormant RRR → stays exactly at neutral.
     const hub = world.peers.find((p) => p.archetypeId === "financialHub")!;
     expect(
@@ -344,7 +344,7 @@ describe("reserve-ratio regime (PBoC-style credit tool)", () => {
         DEFAULT_CONFIG,
         archetypeBaseParams("financialHub"),
       ).reserveRatio,
-    ).toBe(DEFAULT_CONFIG.initialReserveRatio);
+    ).toBe(DEFAULT_CONFIG.structuralReserveRatio.financialHub);
   });
 });
 

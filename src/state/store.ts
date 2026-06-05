@@ -440,7 +440,7 @@ export function releaseMonthName(releasedAtWeek: number, baseYear = 1990): strin
 const INITIAL_PENDING: PendingDecisions = {
   policyRate: DEFAULT_CONFIG.initialPolicyRate,
   discountSpread: DEFAULT_CONFIG.defaultDiscountSpread,
-  reserveRatio: DEFAULT_CONFIG.initialReserveRatio,
+  reserveRatio: DEFAULT_CONFIG.structuralReserveRatio.advancedServices,
   qeQuarterly: 0,
   guidance: null,
   housingLtvCap: DEFAULT_CONFIG.defaultHousingLtvCap,

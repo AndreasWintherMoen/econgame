@@ -31,7 +31,7 @@ function decisions(overrides: Partial<Decisions> = {}): Decisions {
   return {
     policyRate: DEFAULT_CONFIG.initialPolicyRate,
     discountSpread: DEFAULT_CONFIG.defaultDiscountSpread,
-    reserveRatio: DEFAULT_CONFIG.initialReserveRatio,
+    reserveRatio: DEFAULT_CONFIG.structuralReserveRatio.advancedServices,
     qeQuarterly: 0,
     guidance: null,
     housingLtvCap: DEFAULT_CONFIG.defaultHousingLtvCap,
@@ -283,7 +283,7 @@ describe("Phase 3 monetary tools", () => {
     const { a: baseline, b: tighter } = runPaired(
       12,
       decisions(),
-      decisions({ reserveRatio: DEFAULT_CONFIG.initialReserveRatio + 0.05 }),
+      decisions({ reserveRatio: DEFAULT_CONFIG.structuralReserveRatio.advancedServices + 0.05 }),
       100,
     );
     expect(tighter.outputGap).toBeLessThan(baseline.outputGap);
@@ -1144,7 +1144,7 @@ describe("Phase 3 monetary tools", () => {
     s = step(
       s,
       decisions({
-        reserveRatio: DEFAULT_CONFIG.initialReserveRatio + 0.02, // +200 bp
+        reserveRatio: DEFAULT_CONFIG.structuralReserveRatio.advancedServices + 0.02, // +200 bp
       }),
       rng,
       noShockConfig,
@@ -1154,7 +1154,7 @@ describe("Phase 3 monetary tools", () => {
 
     // Now hold rates flat for a quarter and watch it decay.
     const hold = decisions({
-      reserveRatio: DEFAULT_CONFIG.initialReserveRatio + 0.02,
+      reserveRatio: DEFAULT_CONFIG.structuralReserveRatio.advancedServices + 0.02,
     });
     for (let i = 0; i < WEEKS_PER_QUARTER; i++) {
       s = step(s, hold, rng, noShockConfig).state;
@@ -1185,7 +1185,7 @@ describe("Phase 3 monetary tools", () => {
     s = step(
       s,
       decisions({
-        reserveRatio: DEFAULT_CONFIG.initialReserveRatio + 0.002,
+        reserveRatio: DEFAULT_CONFIG.structuralReserveRatio.advancedServices + 0.002,
       }),
       rng,
       noShockConfig,

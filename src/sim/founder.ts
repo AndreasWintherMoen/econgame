@@ -310,7 +310,9 @@ function cbReserveRatio(
   config: SimConfig,
   p: CentralBankParams,
 ): number {
-  if (p.reserveRatioGain <= 0) return config.initialReserveRatio; // dormant
+  // Dormant nations hold at their structural baseline (advanced ≈ 0%).
+  if (p.reserveRatioGain <= 0)
+    return config.structuralReserveRatio[eco.archetypeId];
   const sectorParams = sectorParamsFor(eco.archetypeId);
   let levDevSum = 0;
   let n = 0;
@@ -329,7 +331,7 @@ function cbReserveRatio(
     -p.reserveRatioMaxDev,
     Math.min(p.reserveRatioMaxDev, rawDev),
   );
-  const desired = config.reservesNeutral + desiredDev;
+  const desired = config.structuralReserveRatio[eco.archetypeId] + desiredDev;
   const quantized =
     Math.round(Math.max(0, desired) / p.reserveRatioStep) * p.reserveRatioStep;
   // Hold unless the move clears the deadband (inertia + avoids stress pulses).

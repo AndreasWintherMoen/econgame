@@ -93,7 +93,10 @@ import type {
 // old absolute field, so reject them.
 // v38: new macroprudential lever — household DTI cap (CountryEconomy.householdDtiCap /
 // Decisions.householdDtiCap). Pre-v38 saves lack the field, so reject them.
-const SCHEMA_VERSION = 38;
+// v39: reserve ratio is now per-archetype structural (advanced ≈ 0%, EM ~8–12%), each
+// nation's own neutral. Pre-v39 home saves carry a 10% reserve that would now read as a
+// tightening against the 0% neutral, so reject them.
+const SCHEMA_VERSION = 39;
 const KEY_PREFIX = "slot:";
 export const AUTOSAVE_ID = "autosave";
 

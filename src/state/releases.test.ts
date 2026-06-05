@@ -8,7 +8,7 @@ import { advance, monthLabel } from "./store";
 const HOLD: Decisions = {
   policyRate: DEFAULT_CONFIG.initialPolicyRate,
   discountSpread: DEFAULT_CONFIG.defaultDiscountSpread,
-  reserveRatio: DEFAULT_CONFIG.initialReserveRatio,
+  reserveRatio: DEFAULT_CONFIG.structuralReserveRatio.advancedServices,
   qeQuarterly: 0,
   guidance: null,
   housingLtvCap: DEFAULT_CONFIG.defaultHousingLtvCap,

@@ -276,7 +276,7 @@ export function generateCountryEconomy(
     profile: { ...spec.profile, gdpShareVsHome },
     policyRate: startRate,
     discountSpread: config.defaultDiscountSpread,
-    reserveRatio: config.initialReserveRatio,
+    reserveRatio: config.structuralReserveRatio[spec.archetypeId],
     cbBalanceSheet: config.initialCbBalanceSheet,
     qeFlowQuarterly: 0,
     housingLtvCap: config.defaultHousingLtvCap,

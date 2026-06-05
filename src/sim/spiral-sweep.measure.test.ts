@@ -1,8 +1,8 @@
 // Headless high-seed spiral-floor sweep for the two-horizon expectations change
-// (docs/credibility-and-expectations-plan.md, Phase 1). The near-term expectation
+// (the shipped two-horizon work; see docs/ARCHITECTURE.md and the forward plan in
+// planning/credibility-expansion.md). The near-term expectation
 // (inflationExpectedShort) feeds IS `shortReal` — a PRIMARY deflation-spiral
-// channel — so this re-runs the passive-hold floor sweep from
-// docs/recessionary-bias-plan.md at high seed count to prove the credibility-
+// channel — so this re-runs the passive-hold floor sweep at high seed count to prove the credibility-
 // floored short series adds NO new spiral gain. The deflation tail only surfaces
 // at many hundreds of seeds, so the default here is modest (keeps the everyday
 // `make test` fast) and the full gate runs via env:
@@ -59,7 +59,7 @@ function decisions(rate: number): Decisions {
   return {
     policyRate: rate,
     discountSpread: DEFAULT_CONFIG.defaultDiscountSpread,
-    reserveRatio: DEFAULT_CONFIG.initialReserveRatio,
+    reserveRatio: DEFAULT_CONFIG.structuralReserveRatio.advancedServices,
     qeQuarterly: 0,
     guidance: null,
     housingLtvCap: DEFAULT_CONFIG.defaultHousingLtvCap,

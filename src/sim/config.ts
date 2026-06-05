@@ -1,3 +1,5 @@
+import type { ArchetypeId } from "./archetypes";
+
 export interface SimConfig {
   isLagQuarters: number;
   /** Weight of long real rate in the IS transmission rate (rest is short). */
@@ -6,8 +8,14 @@ export interface SimConfig {
   isDiscountSpreadSensitivity: number;
   /** Default spread of discount over policy. Spread effect is 0 at this value. */
   defaultDiscountSpread: number;
-  /** Reserve-ratio elasticity: each unit above neutral dampens transmission. */
-  reservesNeutral: number;
+  /** Per-archetype STRUCTURAL reserve ratio: each nation's reserve-requirement
+   * baseline, which is ALSO its neutral (the reservesEffect zero point) and its
+   * starting value. Advanced economies sit near 0 — a vestigial requirement they
+   * hold steady; the EM archetypes sit higher and their governors lean it against
+   * the credit cycle. Reserve transmission measures deviation from THIS, per nation. */
+  structuralReserveRatio: Record<ArchetypeId, number>;
+  /** Reserve-ratio elasticity: each unit above the nation's structural baseline
+   * dampens transmission. */
   reservesDampening: number;
 
   pcExpectationsBase: number;
@@ -229,7 +237,6 @@ export interface SimConfig {
    * hoarding costs bite (~−0.5% to −1% in practice; cf. SNB −0.75%, ECB/BOJ/
    * Riksbank negative-rate episodes). Shared so player and AI always share a bound. */
   nominalRateFloor: number;
-  initialReserveRatio: number;
   initialCbBalanceSheet: number;
   /** Starting stock of FX reserves — the ammunition for buying home currency to
    * defend against depreciation. A standing −N/q defense burns N units/quarter, so
@@ -546,7 +553,17 @@ export const DEFAULT_CONFIG: SimConfig = {
   isLongRateWeight: 0.6,
   isDiscountSpreadSensitivity: 0.15,
   defaultDiscountSpread: 0.005,
-  reservesNeutral: 0.10,
+  structuralReserveRatio: {
+    // Advanced economies: a vestigial near-zero requirement, held steady (dormant).
+    advancedServices: 0.0,
+    financialHub: 0.0,
+    mfgHeavyweight: 0.0,
+    // Emerging markets: higher structural reserves, leaned against the credit cycle
+    // by their governors. The spread tracks RRR activity (agrarian most active).
+    energyExporter: 0.08,
+    diversifiedEmerging: 0.1,
+    emergingAgrarian: 0.12,
+  },
   reservesDampening: 1.5,
 
   pcExpectationsBase: 0.3,
@@ -671,7 +688,6 @@ export const DEFAULT_CONFIG: SimConfig = {
   initialPotentialGDP: 100.0,
   initialPolicyRate: 0.025,
   nominalRateFloor: -0.01, // effective lower bound (~−1%), shared by player + AI
-  initialReserveRatio: 0.10,
   initialCbBalanceSheet: 100,
   initialFxReserves: 100,
   initialEquityIndex: 100,

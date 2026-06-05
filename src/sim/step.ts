@@ -330,7 +330,8 @@ export function stepCountry(
     config.isDiscountSpreadSensitivity *
     (discountSpread - config.defaultDiscountSpread);
   const reservesEffect =
-    config.reservesDampening * (reserveRatio - config.reservesNeutral);
+    config.reservesDampening *
+    (reserveRatio - config.structuralReserveRatio[prev.archetypeId]);
   // Use prev.financialStress so the spread reflects last week's stress (avoids
   // same-tick circularity with the stress that will be computed below). Soft-
   // clamp it (Fix 2) so the stress→real-rate→deeper-slump→stress loop saturates
