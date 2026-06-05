@@ -29,6 +29,15 @@ const COLUMN: React.CSSProperties = {
   gap: 12,
 };
 
+// The bump-buttons + input + unit + delta group on a lever row, kept together so a
+// space-between row can push it flush to the right edge.
+const CLUSTER: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: 10,
+  flexWrap: "wrap",
+};
+
 const SECTION: React.CSSProperties = {
   background: "var(--bg-panel)",
   border: "1px solid var(--border)",
@@ -209,40 +218,43 @@ function BumpRow({
 }) {
   const delta = pending - current;
   const deltaText = deltaUnit === "bp" ? bpDelta(delta) : ppDelta(delta, decimals);
+  // Label pinned left, the whole control cluster pushed to the box's right edge
+  // (space-between), so rows with different button counts/widths still line their
+  // clusters up flush-right instead of trailing off raggedly.
   return (
-    <div style={ROW}>
-      <span style={{ fontSize: 12, color: "var(--text-dim)", minWidth: 128 }}>
-        {label}
-      </span>
-      {bumps.map((b) => (
-        <button
-          key={b.label}
-          type="button"
-          style={BTN}
-          onClick={() => onSet(pending + b.delta)}
-        >
-          {b.label}
+    <div style={{ ...ROW, justifyContent: "space-between", flexWrap: "nowrap" }}>
+      <span style={{ fontSize: 12, color: "var(--text-dim)" }}>{label}</span>
+      <div style={CLUSTER}>
+        {bumps.map((b) => (
+          <button
+            key={b.label}
+            type="button"
+            style={BTN}
+            onClick={() => onSet(pending + b.delta)}
+          >
+            {b.label}
+          </button>
+        ))}
+        <button type="button" style={BTN} onClick={() => onSet(current)}>
+          revert
         </button>
-      ))}
-      <button type="button" style={BTN} onClick={() => onSet(current)}>
-        revert
-      </button>
-      <input
-        style={INPUT}
-        type="number"
-        step={step}
-        min={min}
-        max={max}
-        value={(pending * 100).toFixed(decimals)}
-        onChange={(e) => {
-          const v = Number.parseFloat(e.target.value);
-          if (Number.isFinite(v)) onSet(v / 100);
-        }}
-      />
-      <span style={{ fontSize: 12, color: "var(--text-dim)" }}>%</span>
-      <span style={{ fontSize: 11, color: "var(--text-dim)", marginLeft: 4 }}>
-        {deltaText}
-      </span>
+        <input
+          style={INPUT}
+          type="number"
+          step={step}
+          min={min}
+          max={max}
+          value={(pending * 100).toFixed(decimals)}
+          onChange={(e) => {
+            const v = Number.parseFloat(e.target.value);
+            if (Number.isFinite(v)) onSet(v / 100);
+          }}
+        />
+        <span style={{ fontSize: 12, color: "var(--text-dim)" }}>%</span>
+        <span style={{ fontSize: 11, color: "var(--text-dim)", marginLeft: 4 }}>
+          {deltaText}
+        </span>
+      </div>
     </div>
   );
 }
@@ -579,9 +591,6 @@ function MacroprudentialSection({
   setCapMin: (v: number) => void;
   setDtiCap: (v: number) => void;
 }) {
-  const ltvDelta = pendingHousingLtv - curHousingLtv;
-  const capDelta = pendingCapMin - curCapMin;
-  const dtiDelta = pendingDtiCap - curDtiCap;
   return (
     <div>
       <div style={HEADER_ROW}>
@@ -599,132 +608,51 @@ function MacroprudentialSection({
         households, and only in a credit boom).
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      <div style={ROW}>
-        <span style={{ fontSize: 12, color: "var(--text-dim)", minWidth: 128 }}>Housing LTV cap:</span>
-        <button
-          type="button"
-          style={BTN}
-          onClick={() => setHousingLtv(pendingHousingLtv - 0.05)}
-        >
-          −5 pp
-        </button>
-        <button
-          type="button"
-          style={BTN}
-          onClick={() => setHousingLtv(curHousingLtv)}
-        >
-          revert
-        </button>
-        <button
-          type="button"
-          style={BTN}
-          onClick={() => setHousingLtv(pendingHousingLtv + 0.05)}
-        >
-          +5 pp
-        </button>
-        <input
-          style={INPUT}
-          type="number"
-          step={1}
+        <BumpRow
+          label="Housing LTV cap:"
+          current={curHousingLtv}
+          pending={pendingHousingLtv}
+          onSet={setHousingLtv}
+          bumps={[
+            { label: "−5 pp", delta: -0.05 },
+            { label: "+5 pp", delta: 0.05 },
+          ]}
           min={10}
           max={150}
-          value={(pendingHousingLtv * 100).toFixed(0)}
-          onChange={(e) => {
-            const v = Number.parseFloat(e.target.value);
-            if (Number.isFinite(v)) setHousingLtv(v / 100);
-          }}
+          step={1}
+          decimals={0}
+          deltaUnit="pp"
         />
-        <span style={{ fontSize: 12, color: "var(--text-dim)" }}>%</span>
-        <span style={{ fontSize: 11, color: "var(--text-dim)", marginLeft: 4 }}>
-          {Math.abs(ltvDelta) < 1e-6
-            ? "no change"
-            : `${ltvDelta > 0 ? "+" : ""}${(ltvDelta * 100).toFixed(0)} pp`}
-        </span>
-      </div>
-      <div style={ROW}>
-        <span style={{ fontSize: 12, color: "var(--text-dim)", minWidth: 128 }}>Capital ratio min:</span>
-        <button
-          type="button"
-          style={BTN}
-          onClick={() => setCapMin(pendingCapMin - 0.005)}
-        >
-          −50 bp
-        </button>
-        <button
-          type="button"
-          style={BTN}
-          onClick={() => setCapMin(curCapMin)}
-        >
-          revert
-        </button>
-        <button
-          type="button"
-          style={BTN}
-          onClick={() => setCapMin(pendingCapMin + 0.005)}
-        >
-          +50 bp
-        </button>
-        <input
-          style={INPUT}
-          type="number"
-          step={0.5}
+        <BumpRow
+          label="Capital ratio min:"
+          current={curCapMin}
+          pending={pendingCapMin}
+          onSet={setCapMin}
+          bumps={[
+            { label: "−50 bp", delta: -0.005 },
+            { label: "+50 bp", delta: 0.005 },
+          ]}
           min={0}
           max={50}
-          value={(pendingCapMin * 100).toFixed(1)}
-          onChange={(e) => {
-            const v = Number.parseFloat(e.target.value);
-            if (Number.isFinite(v)) setCapMin(v / 100);
-          }}
+          step={0.5}
+          decimals={1}
+          deltaUnit="bp"
         />
-        <span style={{ fontSize: 12, color: "var(--text-dim)" }}>%</span>
-        <span style={{ fontSize: 11, color: "var(--text-dim)", marginLeft: 4 }}>
-          {Math.abs(capDelta) < 1e-6
-            ? "no change"
-            : `${capDelta > 0 ? "+" : ""}${(capDelta * 10_000).toFixed(0)} bp`}
-        </span>
-      </div>
-      <div style={ROW}>
-        <span style={{ fontSize: 12, color: "var(--text-dim)", minWidth: 128 }}>Household DTI cap:</span>
-        <button
-          type="button"
-          style={BTN}
-          onClick={() => setDtiCap(pendingDtiCap - 0.25)}
-        >
-          −25 pp
-        </button>
-        <button
-          type="button"
-          style={BTN}
-          onClick={() => setDtiCap(curDtiCap)}
-        >
-          revert
-        </button>
-        <button
-          type="button"
-          style={BTN}
-          onClick={() => setDtiCap(pendingDtiCap + 0.25)}
-        >
-          +25 pp
-        </button>
-        <input
-          style={INPUT}
-          type="number"
-          step={5}
+        <BumpRow
+          label="Household DTI cap:"
+          current={curDtiCap}
+          pending={pendingDtiCap}
+          onSet={setDtiCap}
+          bumps={[
+            { label: "−25 pp", delta: -0.25 },
+            { label: "+25 pp", delta: 0.25 },
+          ]}
           min={100}
           max={400}
-          value={(pendingDtiCap * 100).toFixed(0)}
-          onChange={(e) => {
-            const v = Number.parseFloat(e.target.value);
-            if (Number.isFinite(v)) setDtiCap(v / 100);
-          }}
+          step={5}
+          decimals={0}
+          deltaUnit="pp"
         />
-        <span style={{ fontSize: 12, color: "var(--text-dim)" }}>%</span>
-        <span style={{ fontSize: 11, color: "var(--text-dim)", marginLeft: 4 }}>
-          {Math.abs(dtiDelta) < 1e-6
-            ? "no change"
-            : `${dtiDelta > 0 ? "+" : ""}${(dtiDelta * 100).toFixed(0)} pp`}
-        </span>
-      </div>
       </div>
     </div>
   );
