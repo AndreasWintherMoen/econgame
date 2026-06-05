@@ -596,20 +596,20 @@ function MacroprudentialSection({
       <div style={HEADER_ROW}>
         <h3 style={TITLE}>Macroprudential</h3>
         <span style={CURRENT}>
-          LTV {(curHousingLtv * 100).toFixed(0)}% · cap min{" "}
-          {(curCapMin * 100).toFixed(1)}% · DTI ≤ {(curDtiCap * 100).toFixed(0)}%
+          LTV {(curHousingLtv * 100).toFixed(0)}% · DTI ≤{" "}
+          {(curDtiCap * 100).toFixed(0)}% · cap min {(curCapMin * 100).toFixed(1)}%
         </span>
       </div>
       <div style={HINT}>
-        Targets specific channels without moving the policy rate. Lower housing
-        LTV cap restricts mortgage credit (housing only); higher capital ratio
-        minimum tightens lending across all sectors; lower household DTI cap
-        throttles borrowing against income (bites first on the most-levered
-        households, and only in a credit boom).
+        Targets specific channels without moving the policy rate. A lower LTV cap
+        restricts mortgage credit (housing only); a lower DTI cap throttles
+        household borrowing against income (bites first on the most-levered, and
+        only in a credit boom); a higher capital ratio minimum tightens lending
+        across all sectors.
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <BumpRow
-          label="Housing LTV cap:"
+          label="LTV cap:"
           current={curHousingLtv}
           pending={pendingHousingLtv}
           onSet={setHousingLtv}
@@ -620,6 +620,21 @@ function MacroprudentialSection({
           min={10}
           max={150}
           step={1}
+          decimals={0}
+          deltaUnit="pp"
+        />
+        <BumpRow
+          label="DTI cap:"
+          current={curDtiCap}
+          pending={pendingDtiCap}
+          onSet={setDtiCap}
+          bumps={[
+            { label: "−25 pp", delta: -0.25 },
+            { label: "+25 pp", delta: 0.25 },
+          ]}
+          min={100}
+          max={400}
+          step={5}
           decimals={0}
           deltaUnit="pp"
         />
@@ -637,21 +652,6 @@ function MacroprudentialSection({
           step={0.5}
           decimals={1}
           deltaUnit="bp"
-        />
-        <BumpRow
-          label="Household DTI cap:"
-          current={curDtiCap}
-          pending={pendingDtiCap}
-          onSet={setDtiCap}
-          bumps={[
-            { label: "−25 pp", delta: -0.25 },
-            { label: "+25 pp", delta: 0.25 },
-          ]}
-          min={100}
-          max={400}
-          step={5}
-          decimals={0}
-          deltaUnit="pp"
         />
       </div>
     </div>
