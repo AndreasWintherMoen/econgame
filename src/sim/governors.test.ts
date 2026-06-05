@@ -348,6 +348,76 @@ describe("reserve-ratio regime (PBoC-style credit tool)", () => {
   });
 });
 
+describe("household DTI cap regime (borrower-side macroprudential)", () => {
+  const world = createCalmInitialState(DEFAULT_CONFIG, mulberry32(6));
+  const peer = world.peers[0]!;
+  // A household credit boom: lift every tier's DTI a fraction above its anchor.
+  const boomTiers = (eco: typeof peer, scale: number): typeof peer => ({
+    ...eco,
+    tiers: eco.tiers.map((t) => ({ ...t, debtToIncome: t.debtToIncome * scale })),
+  });
+
+  it("holds the cap at its non-binding default when households sit at their anchors", () => {
+    // Every peer archetype…
+    for (const p of world.peers) {
+      expect(
+        centralBankPolicy(p, DEFAULT_CONFIG, archetypeBaseParams(p.archetypeId))
+          .householdDtiCap,
+      ).toBe(DEFAULT_CONFIG.defaultHouseholdDtiCap);
+    }
+    // …and the home/advanced warmup brain.
+    expect(founderTaylorDecisions(world, DEFAULT_CONFIG).householdDtiCap).toBe(
+      DEFAULT_CONFIG.defaultHouseholdDtiCap,
+    );
+  });
+
+  it("tightens the cap below the default in a household credit boom (every archetype)", () => {
+    for (const p of world.peers) {
+      const cap = centralBankPolicy(
+        boomTiers(p, 1.3),
+        DEFAULT_CONFIG,
+        archetypeBaseParams(p.archetypeId),
+      ).householdDtiCap;
+      expect(cap).toBeLessThan(DEFAULT_CONFIG.defaultHouseholdDtiCap);
+      expect(cap).toBeGreaterThanOrEqual(DEFAULT_CB_PARAMS.dtiMin); // never past the floor
+    }
+    // The home/advanced brain leans it too (unlike the EM-only reserve ratio).
+    const boomedHome = {
+      ...world,
+      tiers: world.tiers.map((t) => ({ ...t, debtToIncome: t.debtToIncome * 1.3 })),
+    };
+    expect(
+      founderTaylorDecisions(boomedHome, DEFAULT_CONFIG).householdDtiCap,
+    ).toBeLessThan(DEFAULT_CONFIG.defaultHouseholdDtiCap);
+  });
+
+  it("is a UNIVERSAL tool — the same boom tightens identically under default and EM params", () => {
+    const boomed = boomTiers(peer, 1.3);
+    const dflt = centralBankPolicy(boomed, DEFAULT_CONFIG, DEFAULT_CB_PARAMS)
+      .householdDtiCap;
+    const em = centralBankPolicy(
+      boomed,
+      DEFAULT_CONFIG,
+      archetypeBaseParams("emergingAgrarian"),
+    ).householdDtiCap;
+    expect(dflt).toBeLessThan(DEFAULT_CONFIG.defaultHouseholdDtiCap);
+    expect(dflt).toBe(em); // archetypeBaseParams does not override the DTI gain
+  });
+
+  it("deepens monotonically with the boom and floors at dtiMin (never below)", () => {
+    const p = archetypeBaseParams(peer.archetypeId);
+    const mild = centralBankPolicy(boomTiers(peer, 1.15), DEFAULT_CONFIG, p)
+      .householdDtiCap;
+    const strong = centralBankPolicy(boomTiers(peer, 1.4), DEFAULT_CONFIG, p)
+      .householdDtiCap;
+    const extreme = centralBankPolicy(boomTiers(peer, 2.5), DEFAULT_CONFIG, p)
+      .householdDtiCap;
+    expect(strong).toBeLessThanOrEqual(mild);
+    expect(extreme).toBeLessThanOrEqual(strong);
+    expect(extreme).toBe(DEFAULT_CB_PARAMS.dtiMin);
+  });
+});
+
 describe("governor RNG isolation", () => {
   it("the governor sub-stream is independent of the economic sub-stream", () => {
     // Both derive from the same per-tick entropy but with different salts, so

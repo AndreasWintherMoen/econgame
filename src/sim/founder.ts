@@ -1,4 +1,5 @@
 import { sectorParamsFor } from "./nations";
+import { paramsForTier } from "./households";
 import type { SimConfig } from "./config";
 import type { Decisions, MacroState, CountryEconomy } from "./types";
 
@@ -75,6 +76,18 @@ export interface CentralBankParams {
   capMax: number;
   ltvStep: number;
   capStep: number;
+  // Household DTI cap — the borrower-side complement to the LTV cap. Tightened DOWN
+  // from its non-binding default as household leverage (tier DTI vs anchor) builds in
+  // a credit boom; eases back to default as households deleverage (no stress-release
+  // term — the DTI-excess signal subsides on its own in a bust).
+  /** DTI-cap cut (income-multiples) per 1.0 of average household DTI excess. */
+  dtiGain: number;
+  /** Household DTI must be this far above its anchor (fraction) before reacting. */
+  dtiDeadband: number;
+  /** Floor on the DTI cap the brain will set (the tightest it goes). */
+  dtiMin: number;
+  /** Quantisation step (matches the player's DTI bump). */
+  dtiStep: number;
   // FX intervention (managed float). A free-floating CB leaves this OFF
   // (fxInterventionGain = 0); a managed-float CB leans against its currency's
   // deviation from PPP fair value. These are an exchange-rate-REGIME trait, so they
@@ -128,6 +141,14 @@ export const DEFAULT_CB_PARAMS: CentralBankParams = {
   capMax: 0.14,
   ltvStep: 0.05, // 5 pp — matches the player's LTV bump
   capStep: 0.005, // 50 bp — matches the player's capital bump
+  // Gain is steep on purpose: the cap is non-binding by default (3.0) and only starts
+  // throttling once it's pulled down near where households actually sit (~2.0 in a
+  // boom), so a realistic ~15% DTI build must move it ~1pp to bite. 8.0 reaches the
+  // binding range in a strong sustained boom; the floor caps the extreme.
+  dtiGain: 8.0, // cap cut per 1.0 of avg household DTI excess
+  dtiDeadband: 0.03, // household DTI must be >3% above anchor before tightening
+  dtiMin: 1.5, // tightest cap the brain sets (150% of income)
+  dtiStep: 0.25, // 25 pp — matches the player's DTI bump
   // FX intervention OFF by default (free float) — managed-float archetypes turn it
   // on via archetypeBaseParams. The caps/deadband are shared so only the gain varies.
   fxInterventionGain: 0,
@@ -237,7 +258,7 @@ function cbMacroprudential(
   eco: CountryEconomy,
   config: SimConfig,
   p: CentralBankParams,
-): { housingLtvCap: number; capitalRatioMin: number } {
+): { housingLtvCap: number; capitalRatioMin: number; householdDtiCap: number } {
   const sectorParams = sectorParamsFor(eco.archetypeId);
   const housingParams = sectorParams.find((s) => s.id === "housing");
   const housingSector = eco.sectors.find((s) => s.id === "housing");
@@ -273,7 +294,27 @@ function cbMacroprudential(
     Math.round(Math.max(p.capMin, Math.min(p.capMax, rawCap)) / p.capStep) *
     p.capStep;
 
-  return { housingLtvCap, capitalRatioMin };
+  // Household DTI cap — the borrower-side complement to the LTV cap, keyed off the
+  // HOUSEHOLD balance sheet (each tier's DTI vs its anchor) rather than housing-sector
+  // leverage. Tighten the cap DOWN from its non-binding default as household leverage
+  // builds; the deadband + max(0, …) keep it parked at the default in calm (so it
+  // never spuriously throttles credit), and it eases back as households deleverage.
+  let dtiExcessSum = 0;
+  let dtiN = 0;
+  for (const tier of eco.tiers) {
+    const anchor = paramsForTier(tier.id).initialDebtToIncome;
+    if (anchor > 0) {
+      dtiExcessSum += (tier.debtToIncome - anchor) / anchor;
+      dtiN += 1;
+    }
+  }
+  const avgDtiExcess =
+    dtiN > 0 ? Math.max(0, dtiExcessSum / dtiN - p.dtiDeadband) : 0;
+  const rawDtiCap = config.defaultHouseholdDtiCap - p.dtiGain * avgDtiExcess;
+  const householdDtiCap =
+    Math.round(Math.max(p.dtiMin, rawDtiCap) / p.dtiStep) * p.dtiStep;
+
+  return { housingLtvCap, capitalRatioMin, householdDtiCap };
 }
 
 /** FX-intervention stance (managed float). A free-floating CB (gain 0) never
@@ -351,7 +392,7 @@ export function centralBankPolicy(
 ): Decisions {
   const policyRate = cbPolicyRate(eco, config, params);
   const qeQuarterly = cbQe(eco, config, params);
-  const { housingLtvCap, capitalRatioMin } = cbMacroprudential(
+  const { housingLtvCap, capitalRatioMin, householdDtiCap } = cbMacroprudential(
     eco,
     config,
     params,
@@ -369,10 +410,9 @@ export function centralBankPolicy(
     guidance: null, // never publishes a path (no self-inflicted surprises)
     housingLtvCap,
     capitalRatioMin,
-    // Household DTI cap held at its (non-binding) default — the brain doesn't
-    // actively lean on it yet; leaning EM governors against the household credit
-    // cycle is a possible later refinement.
-    householdDtiCap: config.defaultHouseholdDtiCap,
+    // Household DTI cap: tightened against a household credit boom, the borrower-side
+    // complement to the LTV cap (see cbMacroprudential). Non-binding in calm.
+    householdDtiCap,
     // FX intervention: 0 (free float) unless the archetype is a managed float.
     fxIntervention: cbFxIntervention(eco, params),
   };
