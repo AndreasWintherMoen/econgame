@@ -6,7 +6,11 @@ import {
   expectedAvgShortRate,
   pathLevelAt,
 } from "../sim/markets";
-import { QUARTERS_PER_YEAR, WEEKS_PER_QUARTER, quarterFromWeek } from "../sim/time";
+import {
+  QUARTERS_PER_YEAR,
+  WEEKS_PER_QUARTER,
+  quarterFromWeek,
+} from "../sim/time";
 import { quarterLabel, useGameStore } from "../state/store";
 import {
   currentMacro,
@@ -45,7 +49,6 @@ const SECTION: React.CSSProperties = {
   padding: "10px 14px",
 };
 
-
 const ROW: React.CSSProperties = {
   display: "flex",
   alignItems: "center",
@@ -82,7 +85,6 @@ const BTN: React.CSSProperties = {
   fontVariantNumeric: "tabular-nums",
   fontSize: 12,
 };
-
 
 const INPUT: React.CSSProperties = {
   background: "#0b0d10",
@@ -221,7 +223,8 @@ function BumpRow({
   deltaUnit: "bp" | "pp";
 }) {
   const delta = pending - current;
-  const deltaText = deltaUnit === "bp" ? bpDelta(delta) : ppDelta(delta, decimals);
+  const deltaText =
+    deltaUnit === "bp" ? bpDelta(delta) : ppDelta(delta, decimals);
   const renderBump = (b: { label: string; delta: number }) => (
     <button
       key={b.label}
@@ -237,7 +240,9 @@ function BumpRow({
   // clusters up flush-right instead of trailing off raggedly. Revert sits in the
   // MIDDLE — between the cut and hike buttons — matching the OMO/FX rows.
   return (
-    <div style={{ ...ROW, justifyContent: "space-between", flexWrap: "nowrap" }}>
+    <div
+      style={{ ...ROW, justifyContent: "space-between", flexWrap: "nowrap" }}
+    >
       <span style={{ fontSize: 12, color: "var(--text-dim)" }}>{label}</span>
       <div style={CLUSTER}>
         {bumps.filter((b) => b.delta < 0).map(renderBump)}
@@ -289,14 +294,15 @@ function CorridorSection({
       <div style={HEADER_ROW}>
         <h3 style={TITLE}>Policy Corridor</h3>
         <span style={CURRENT}>
-          rate {fmtPct(curPolicyRate)} · discount +{fmtPct(curDiscountSpread, 2)}
+          rate {fmtPct(curPolicyRate)} · discount +
+          {fmtPct(curDiscountSpread, 2)}
         </span>
       </div>
       <div style={HINT}>
-        The primary policy rate — lower to stimulate, raise to fight inflation, ~2q
-        transmission lag — and the discount-window spread above it, the top of the
-        corridor (wider = tighter credit). The spread tracks the policy rate
-        automatically, so moving the rate leaves it unchanged.
+        The primary policy rate — lower to stimulate, raise to fight inflation,
+        ~2q transmission lag — and the discount-window spread above it, the top
+        of the corridor (wider = tighter credit). The spread tracks the policy
+        rate automatically, so moving the rate leaves it unchanged.
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <BumpRow
@@ -353,7 +359,10 @@ export function PolicyPanel() {
   // timeout here, so the clear can't race the animation.
   useEffect(() => {
     if (ratePathPrompt === 0) return;
-    ratePathRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    ratePathRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "center",
+    });
     setFlashKey((k) => k + 1);
     clearRatePathPrompt();
   }, [ratePathPrompt, clearRatePathPrompt]);
@@ -377,13 +386,15 @@ export function PolicyPanel() {
   // (SNB/ECB/BOJ-style). The discount window is now a SPREAD over the policy rate,
   // so it needs no floor of its own — the corridor floats with the rate.
   const setPolicy = (v: number) =>
-    patchPending({ policyRate: clamp(v, DEFAULT_CONFIG.nominalRateFloor, 0.25) });
+    patchPending({
+      policyRate: clamp(v, DEFAULT_CONFIG.nominalRateFloor, 0.25),
+    });
   // Discount window as a premium over the policy rate, 0–1.00% (the corridor's upper
   // edge). It tracks the policy rate automatically, so this spread is all the player sets.
   const setDiscountSpread = (v: number) =>
     patchPending({ discountSpread: clamp(v, 0, 0.01) });
   const setReserve = (v: number) =>
-    patchPending({ reserveRatio: clamp(v, 0, 0.50) });
+    patchPending({ reserveRatio: clamp(v, 0, 0.5) });
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -415,9 +426,15 @@ export function PolicyPanel() {
               pendingHousingLtv={pending.housingLtvCap}
               pendingCapMin={pending.capitalRatioMin}
               pendingDtiCap={pending.householdDtiCap}
-              setHousingLtv={(v) => patchPending({ housingLtvCap: clamp(v, 0.1, 1.5) })}
-              setCapMin={(v) => patchPending({ capitalRatioMin: clamp(v, 0.0, 0.5) })}
-              setDtiCap={(v) => patchPending({ householdDtiCap: clamp(v, 1.0, 4.0) })}
+              setHousingLtv={(v) =>
+                patchPending({ housingLtvCap: clamp(v, 0.1, 1.5) })
+              }
+              setCapMin={(v) =>
+                patchPending({ capitalRatioMin: clamp(v, 0.0, 0.5) })
+              }
+              setDtiCap={(v) =>
+                patchPending({ householdDtiCap: clamp(v, 1.0, 4.0) })
+              }
             />
           </div>
         </div>
@@ -426,7 +443,7 @@ export function PolicyPanel() {
           <div style={SECTION}>
             <RateRow
               title="Reserve Ratio"
-              hint="Fraction of deposits banks must hold. Higher = less credit creation = direct tightening. A blunt, fast quantity brake that advanced economies have largely retired (the Fed set it to zero) — it's mainly an emerging-market tool, where commodity exporters and agrarian economies with shallower banking still lean on it against the credit cycle."
+              hint="Fraction of deposits banks must hold. Higher = less credit creation = direct tightening. A blunt, fast quantity brake that advanced economies have largely retired — still an active credit-cycle tool in emerging markets."
               current={cur.reserveRatio}
               pending={pending.reserveRatio}
               bumpBp={(bp) => setReserve(pending.reserveRatio + bp / 10_000)}
@@ -535,11 +552,7 @@ function FxInterventionSection({
         >
           −1
         </button>
-        <button
-          type="button"
-          style={BTN}
-          onClick={() => onChange(0)}
-        >
+        <button type="button" style={BTN} onClick={() => onChange(0)}>
           revert
         </button>
         <button
@@ -604,15 +617,16 @@ function MacroprudentialSection({
         <h3 style={TITLE}>Macroprudential</h3>
         <span style={CURRENT}>
           LTV {(curHousingLtv * 100).toFixed(0)}% · DTI ≤{" "}
-          {(curDtiCap * 100).toFixed(0)}% · cap min {(curCapMin * 100).toFixed(1)}%
+          {(curDtiCap * 100).toFixed(0)}% · cap min{" "}
+          {(curCapMin * 100).toFixed(1)}%
         </span>
       </div>
       <div style={HINT}>
-        Targets specific channels without moving the policy rate. A lower housing
-        LTV cap restricts mortgage credit (housing only); a lower household DTI cap
-        throttles borrowing against income (bites first on the most-levered, and
-        only in a credit boom); a higher capital ratio minimum tightens lending
-        across all sectors.
+        Targets specific channels without moving the policy rate. A lower
+        housing LTV cap restricts mortgage credit (housing only); a lower
+        household DTI cap throttles borrowing against income (bites first on the
+        most-levered, and only in a credit boom); a higher capital ratio minimum
+        tightens lending across all sectors.
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <BumpRow
@@ -691,19 +705,35 @@ function OmoSection({
         applying every quarter until you change it.
       </div>
       <div style={ROW}>
-        <button type="button" style={BTN} onClick={() => onChange(pendingQuarterly - 5)}>
+        <button
+          type="button"
+          style={BTN}
+          onClick={() => onChange(pendingQuarterly - 5)}
+        >
           −5
         </button>
-        <button type="button" style={BTN} onClick={() => onChange(pendingQuarterly - 1)}>
+        <button
+          type="button"
+          style={BTN}
+          onClick={() => onChange(pendingQuarterly - 1)}
+        >
           −1
         </button>
         <button type="button" style={BTN} onClick={() => onChange(0)}>
           revert
         </button>
-        <button type="button" style={BTN} onClick={() => onChange(pendingQuarterly + 1)}>
+        <button
+          type="button"
+          style={BTN}
+          onClick={() => onChange(pendingQuarterly + 1)}
+        >
           +1
         </button>
-        <button type="button" style={BTN} onClick={() => onChange(pendingQuarterly + 5)}>
+        <button
+          type="button"
+          style={BTN}
+          onClick={() => onChange(pendingQuarterly + 5)}
+        >
           +5
         </button>
         <span style={{ marginLeft: 8, fontSize: 12, color: "var(--text-dim)" }}>
@@ -719,7 +749,9 @@ function OmoSection({
             if (Number.isFinite(v)) onChange(v);
           }}
         />
-        <span style={{ fontSize: 12, color: "var(--text-dim)" }}>units / quarter</span>
+        <span style={{ fontSize: 12, color: "var(--text-dim)" }}>
+          units / quarter
+        </span>
       </div>
     </div>
   );
@@ -767,14 +799,19 @@ function ratePathSeries(
   const series: PathSeries[] = [
     {
       name: "your path",
-      data: months.map((m) => [m / 12, pathLevelAt(yourPathState, m) * 100] as const),
+      data: months.map(
+        (m) => [m / 12, pathLevelAt(yourPathState, m) * 100] as const,
+      ),
       color: "#7ee787",
     },
     {
       name: "market expects",
       data: months.map(
         (m) =>
-          [m / 12, expectedAvgShortRate(marketState, m, DEFAULT_CONFIG) * 100] as const,
+          [
+            m / 12,
+            expectedAvgShortRate(marketState, m, DEFAULT_CONFIG) * 100,
+          ] as const,
       ),
       color: "#4ea1ff",
     },
@@ -784,7 +821,10 @@ function ratePathSeries(
       name: "predicted",
       data: months.map(
         (m) =>
-          [m / 12, expectedAvgShortRate(predictedState, m, DEFAULT_CONFIG) * 100] as const,
+          [
+            m / 12,
+            expectedAvgShortRate(predictedState, m, DEFAULT_CONFIG) * 100,
+          ] as const,
       ),
       color: "#ffb84d",
       dashed: true,
@@ -801,7 +841,8 @@ function dueThisQuarter(state: MacroState): RatePathAdjustment | null {
   const publishQ = quarterFromWeek(state.guidance.publishedAtWeek);
   const curQ = quarterFromWeek(state.week);
   return (
-    state.guidance.adjustments.find((a) => publishQ + a.atQuarter === curQ) ?? null
+    state.guidance.adjustments.find((a) => publishQ + a.atQuarter === curQ) ??
+    null
   );
 }
 
@@ -889,7 +930,9 @@ function RatePathAssessment({
     onPatch({ adjustments: sortAsc(adjustments.filter((_, j) => j !== i)) });
 
   return (
-    <div style={{ display: "flex", gap: 16, alignItems: "stretch", minWidth: 0 }}>
+    <div
+      style={{ display: "flex", gap: 16, alignItems: "stretch", minWidth: 0 }}
+    >
       <div style={{ flex: "0 0 220px", minWidth: 0 }}>
         <div style={HEADER_ROW}>
           <h3 style={TITLE}>Rate Path</h3>
@@ -953,7 +996,9 @@ function RatePathAssessment({
               borderLeft: "3px solid #ffd9a0",
             }}
           >
-            <span style={{ fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
+            <span
+              style={{ fontWeight: 600, fontVariantNumeric: "tabular-nums" }}
+            >
               Due this quarter: {fmtBp(dueMove.delta)} → {fmtPct(baseRate)}
             </span>
             <span style={{ fontSize: 11, color: "var(--text-dim)" }}>
@@ -964,7 +1009,9 @@ function RatePathAssessment({
         )}
         {!queued && carriedForward.length > 0 && (
           <div style={{ ...HINT, color: "#ffd9a0" }}>
-            {dueMove ? "Then, later this year:" : "Carried over from your last assessment — review and keep, or revise."}
+            {dueMove
+              ? "Then, later this year:"
+              : "Carried over from your last assessment — review and keep, or revise."}
           </div>
         )}
         {adjustments.length === 0 ? (
@@ -998,7 +1045,11 @@ function RatePathAssessment({
           xFormatter={(v) => `${v}y`}
           yFormatter={(v) => `${v.toFixed(2)}%`}
           height={210}
-          series={ratePathSeries(state, editorState, queued ? editorState : null)}
+          series={ratePathSeries(
+            state,
+            editorState,
+            queued ? editorState : null,
+          )}
         />
       </div>
     </div>
@@ -1037,7 +1088,10 @@ function AdjustmentRow({
         borderRadius: 4,
         // Flag incomplete rows (no quarter picked, or 0 bp) so they read as "fix me".
         ...(invalid
-          ? { background: "rgba(255, 123, 114, 0.10)", outline: "1px solid #ff7b72" }
+          ? {
+              background: "rgba(255, 123, 114, 0.10)",
+              outline: "1px solid #ff7b72",
+            }
           : null),
       }}
     >
@@ -1109,7 +1163,9 @@ function AdjustmentRow({
 function RatePathLocked({ state }: { state: MacroState }) {
   const curQ = quarterFromWeek(state.week);
   const nextQ1Week =
-    (Math.floor(curQ / QUARTERS_PER_YEAR) + 1) * QUARTERS_PER_YEAR * WEEKS_PER_QUARTER;
+    (Math.floor(curQ / QUARTERS_PER_YEAR) + 1) *
+    QUARTERS_PER_YEAR *
+    WEEKS_PER_QUARTER;
   // The moves you've published that haven't passed yet — each at its calendar
   // quarter, including one landing THIS quarter (quartersAhead 0), which is your cue
   // to actually make that move on the policy rate now.
@@ -1128,7 +1184,9 @@ function RatePathLocked({ state }: { state: MacroState }) {
       return { ...m, level: running };
     });
   return (
-    <div style={{ display: "flex", gap: 16, alignItems: "stretch", minWidth: 0 }}>
+    <div
+      style={{ display: "flex", gap: 16, alignItems: "stretch", minWidth: 0 }}
+    >
       <div style={{ flex: "0 0 240px", minWidth: 0 }}>
         <div style={HEADER_ROW}>
           <h3 style={TITLE}>Rate Path</h3>
@@ -1210,7 +1268,8 @@ function RatePathLocked({ state }: { state: MacroState }) {
             // the same level as the list above (pathLevelAt only counts future moves).
             {
               ...state,
-              policyRate: state.policyRate + (dueThisQuarter(state)?.delta ?? 0),
+              policyRate:
+                state.policyRate + (dueThisQuarter(state)?.delta ?? 0),
             },
             null,
           )}
