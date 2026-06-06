@@ -1463,6 +1463,18 @@ describe("surprise → stress / credibility (forward-guidance MVP Stage 3)", () 
     expect(earlyDing).toBeGreaterThan(0); // the early move cost credibility
     expect(q3Change).toBeLessThan(earlyDing * 0.25); // no phantom ding at Q3
   });
+
+  it("a 25bp surprise registers, sub-linearly (A2: convex, dead-band-light cred nick)", () => {
+    // hikeRun(null, …) publishes no path ⇒ the hike is a raw un-telegraphed surprise.
+    const c0 = hikeRun(null, 0, 9).credibility; // no move — drift-only baseline
+    const loss25 = c0 - hikeRun(null, 25, 9).credibility;
+    const loss50 = c0 - hikeRun(null, 50, 9).credibility;
+    // A 25bp surprise now costs SOME credibility (under the old 25bp dead-band it was free).
+    expect(loss25).toBeGreaterThan(0);
+    // …but the response is CONVEX: a 50bp surprise costs disproportionately more than 2×
+    // (quadratic ⇒ ~4×) — i.e. a 25bp is well under half the cost of a 50bp.
+    expect(loss50).toBeGreaterThan(loss25 * 2.5);
+  });
 });
 
 describe("annual rate-path assessment cadence (Q1-aligned)", () => {

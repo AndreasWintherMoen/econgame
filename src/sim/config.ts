@@ -211,10 +211,18 @@ export interface SimConfig {
    * never be fully telegraphed away. The anti-farming keystone — surprise on a move
    * has a hard residual no matter how credibly you pre-announced it. */
   surpriseFloorWeight: number;
-  /** Credibility lost per unit of surprise (after the dead-band). Gentle — moving
-   * the rate against what you communicated dents predictability, but it's a nudge,
-   * not the old 10pp guidance-miss hammer. */
+  /** Credibility nick from a guidance surprise — CONVEX (quadratic) in the raw surprise
+   * magnitude, with NO dead-band on this channel: nick = surpriseCredScale · rawSurprise².
+   * So even a ~25bp un-telegraphed surprise registers, while a big surprise is
+   * disproportionately worse than a small one (a 25bp costs ~¼ of a 50bp). Still a nudge,
+   * not the old 10pp guidance-miss hammer. Capped by surpriseCredMaxNick. */
   surpriseCredScale: number;
+  /** Hard cap on a single quarter's surprise credibility nick. The quadratic would
+   * otherwise explode for a huge surprise (a 650bp emergency jump ⇒ ~63pp), cratering
+   * credibility for a decisive move — but a "whatever it takes" action shouldn't be a
+   * reputational disaster. Saturates the convex curve: it stays quadratic through the
+   * normal range (~≤260bp) then flattens, so big moves are punished but not nuked. */
+  surpriseCredMaxNick: number;
 
   /** Equity model. */
   equityGapBeta: number;
@@ -688,7 +696,8 @@ export const DEFAULT_CONFIG: SimConfig = {
   pathMaxEasingPull: 0.015, // ≤150 bp of downward long-rate pull from the path
   pathEasingSlumpFloor: -0.08, // easing transmission → 0 by an 8% output gap
   surpriseFloorWeight: 0.15, // telegraphing cuts surprise by ≤85%, never to zero
-  surpriseCredScale: 2.0, // a 100 bp un-telegraphed surprise ≈ −1.5 pp credibility
+  surpriseCredScale: 150, // quadratic nick = 150·surprise²: 100bp→−1.5pp, 50bp→−0.38pp, 25bp→−0.09pp
+  surpriseCredMaxNick: 0.10, // cap one quarter's nick at 10pp (quadratic saturates past ~260bp)
 
   equityGapBeta: 8.0,
   equityRateBeta: 4.0,

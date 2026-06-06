@@ -290,12 +290,24 @@ export function stepCountry(
       : prev.policyRate;
     const marketExpected =
       wPrev * announcedLevel + (1 - wPrev) * prev.policyRate;
+    const rawSurprise = Math.abs(policyRate - marketExpected);
+    // Stress channel keeps the small-move dead-band — a routine quarter-point move
+    // shouldn't spike market stress — and feeds the quadratic policy-shock pulse below.
     surprise = Math.max(
       0,
-      Math.abs(policyRate - marketExpected) -
-        config.financialStressSmallMoveThreshold,
+      rawSurprise - config.financialStressSmallMoveThreshold,
     );
-    credibility = Math.max(0, credibility - config.surpriseCredScale * surprise);
+    // Credibility channel: NO dead-band (so even a ~25bp un-telegraphed surprise dents
+    // your track record) and a CONVEX (quadratic) response — a small miss is gentle while
+    // a big one is disproportionately worse than linear (a 25bp surprise costs ~¼ of a
+    // 50bp). The quadratic already makes sub-10bp moves negligible, so this channel needs
+    // no dead-band of its own. Capped (surpriseCredMaxNick) so a huge decisive move
+    // (e.g. a 650bp emergency jump) is punished but doesn't crater credibility outright.
+    const credNick = Math.min(
+      config.surpriseCredScale * rawSurprise * rawSurprise,
+      config.surpriseCredMaxNick,
+    );
+    credibility = Math.max(0, credibility - credNick);
   }
 
   // 4. Effective real rate
