@@ -77,9 +77,9 @@ outside the deterministic core.)
 `step(prev, decisions, rng, config = DEFAULT_CONFIG, mods = NEUTRAL_MODIFIERS)` in
 `src/sim/step.ts` returns `{ state, events }`. One weekly tick, in order:
 
-1. **Apply decisions** — policy rate, discount rate, reserve ratio, QE flow (added to the
-   CB balance sheet `× DT`), LTV cap, capital-ratio min. Decision-change events are logged
-   only on the first week of the quarter.
+1. **Apply decisions** — policy rate, discount spread, reserve ratio, QE flow (added to the
+   CB balance sheet `× DT`), LTV cap, capital-ratio min, household DTI cap. Decision-change
+   events are logged only on the first week of the quarter.
 2. **Forward-guidance bookkeeping** — roll the standing rate path forward (re-anchored to the
    current rate); apply an annual-assessment revision if due; compute the move's **surprise**
    vs. the path-implied baseline (drives the policy-rate stress pulse + a credibility nick).
@@ -144,7 +144,9 @@ These have real internal dynamics worth trusting and building on:
   variable-rate exposure, MPC, cyclicality, and default rates. Rate hikes hit high-LTV
   middle tiers hardest; the top tier benefits modestly via interest income. Includes the
   "double trigger": accumulated housing leverage amplifies how hard defaults worsen in a
-  shock, but is inert in calm times.
+  shock, but is inert in calm times. Each tier's DTI follows a slow, bounded, mean-reverting
+  **credit cycle** (builds in a low-rate housing boom, deleverages in a bust), throttled on the
+  build-up side by the **household DTI cap** lever (see Player tools).
 - **Markets** (`src/sim/markets.ts`) — yield curve (short ≈ policy rate, plus a small
   neutral-reversion pull and the level shock; long = expected avg future short rate + term
   premium), term premium responding to QE (its compression is soft-saturated), equity
@@ -216,7 +218,8 @@ These have real internal dynamics worth trusting and building on:
   parameters (bidirectional — every trait has a downside). Successors are procedurally
   generated; the world continues across chairs.
 - **Financial stress** — an aggregate index that couples micro stress and abrupt policy
-  moves back into the credit channel.
+  moves back into the credit channel. A built bank **capital buffer** damps the micro-stress
+  inflow (loss absorption — see Player tools, capital ratio).
 - **Foreign peers + world coupling** (`src/sim/nations.ts`, `peerStep.ts`) — the 5 peers are
   **full home-parity economies** (foreign-nations rework, 2026-06): each is a `CountryEconomy`
   generated from an archetype and advanced by the *same* `stepCountry` engine as home (real
@@ -236,13 +239,63 @@ These have real internal dynamics worth trusting and building on:
   credit growth, the capital-ratio-min lever, and bank-failure *events*. If you see a
   reference to a "Banking tab" or named banks anywhere, it's vestigial — there is none.
 
-## Player tools (8 levers)
+## Player tools (9 levers)
 
 Defined by the `Decisions` interface; documented for players in `POLICY.md`. Briefly:
-policy rate, discount rate, reserve ratio, open-market ops (QE/QT), forward guidance,
-housing LTV cap, capital-ratio minimum, FX intervention. **Emergency liquidity facilities**
-appear in old design docs as a 9th tool but were **never implemented as a player lever** —
+policy rate, **discount spread** (a spread *over* the policy rate — see the corridor below),
+reserve ratio, open-market ops (QE/QT), forward guidance, housing LTV cap, capital-ratio
+minimum, **household DTI cap**, FX intervention. **Emergency liquidity facilities** appear in
+old design docs as an extra tool but were **never implemented as a player lever** —
 "emergency"-flavored effects exist only inside the event system.
+
+**Policy corridor (discount spread).** The discount rate is stored and set as a *spread over the
+policy rate* (`Decisions.discountSpread` / `CountryEconomy.discountSpread`), not an absolute rate —
+so the corridor floats with the policy rate automatically, like a real lending facility. The sim
+only ever reads the spread (`discountSpreadEffect ∝ discountSpread − defaultDiscountSpread`), so
+moving the policy rate alone never jiggles this channel (the absolute-rate model used to do exactly
+that, and also spuriously fired the spread-change stress pulse). Neutral = `defaultDiscountSpread`;
+wider = tighter. The UI folds it into the rate box as a second row under one "Policy Corridor" title.
+
+**Macroprudential trio — three distinct credit channels.** All three target credit without moving
+the policy rate, but through *different* doors so they don't read as the same knob, and the
+procedural governor (`cbMacroprudential`) deploys all three counter-cyclically on every archetype:
+- **Housing LTV cap** → the *collateral* channel: scales housing-sector credit growth only
+  (`macroprudentialModifier`, `housingLtvAffected`).
+- **Household DTI cap** → the *household-balance-sheet* channel: a debt-to-income ceiling that
+  throttles each tier's leverage **build-up** as its DTI nears the cap (`stepTiers`, a `[0,1]`-clamped
+  gate `(dtiCap − DTI)/dtiCapGateBand` applied to the *positive* credit impulse only — deleveraging
+  and the reversion to anchor are never blocked). Non-binding by default (`defaultHouseholdDtiCap`
+  3.0 = 300% of income, above the deepest boom DTI any tier reaches), so it's inert at the default
+  and only bites once tightened against a boom; one absolute cap binds first on the most-levered
+  median/upper-middle tiers. Governors lean it against household booms (steep `dtiGain`, because the
+  cap must travel a wide dead-zone before it engages); unlike the EM-only reserve ratio it is a
+  universal tool.
+- **Capital-ratio minimum** → the *bank* channel: scales credit growth across *all* sectors
+  (`capAdj`), AND — distinctly — carries a slow **countercyclical buffer** (next).
+
+**Capital ratio as a countercyclical buffer.** Beyond its instant, symmetric credit-growth effect,
+the *accumulated* buffer cushions downturns — what makes it forward-looking and distinct from the
+reserve ratio's fast brake. `CountryEconomy.capitalBuffer` is a slow EMA (~2yr) of the
+`capitalRatioMin` requirement (banks rebuild capital over years, so a buffer only helps if raised
+*before* the bust — the CCyB timing). A buffer above `capitalRatioReference` scales **down** the
+micro-distress → systemic-stress *inflow* in the financial-stress update (loss absorption: a
+well-capitalised system turns the same sector/household distress into less systemic stress), floored
+so it can at most halve it. Inert at the default (buffer = reference ⇒ factor 1, spiral floor
+byte-unchanged); only ever reduces stress (adds no spiral gain); self-targets to crises (stress ≈ 0
+in calm). The governor already moves capital counter-cyclically (builds in booms, releases under
+stress), so peers exercise the cushion emergently. Effect is realistically modest (~0.3pp shallower
+severe crises per +8pp buffer), bounded by how much the stress channel drives recession depth — a
+release-side counter-cyclical-credit "second channel" is the noted path to more punch.
+
+**Reserve ratio — per-archetype structural baseline.** Each nation's reserve ratio has its own
+structural level (`config.structuralReserveRatio[archetypeId]`), which doubles as its **neutral**
+(the `reservesEffect` zero point) and its **starting value** — there is no shared global neutral.
+Advanced archetypes sit at ~0% (a vestigial requirement held steady — the Fed only zeroed reserve
+requirements in 2020, but the model treats it as a standing tool advanced economies don't actively
+work); the EM archetypes sit higher (energy 8% / diversified 10% / agrarian 12%) and their governors
+lean it against the credit cycle (EM-only — `reserveRatioGain > 0`). The lever measures deviation
+from *that* baseline. Because every nation starts *at* its neutral, this is behaviour-neutral at game
+start (a realism/UI fix — the player's advanced economy now shows ~0% — not a dynamics change).
 
 **FX intervention** is a *standing* order (`fxFlowQuarterly`, units/quarter), sticky like the
 QE flow. Each week the effect (`effectiveWeekly × fxRoutingElasticity × mult`) is **routed
