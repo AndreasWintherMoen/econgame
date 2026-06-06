@@ -3401,7 +3401,7 @@ export interface AggregatedCountryEffects {
   termPremiumDelta: number;
 }
 
-const NEUTRAL_HOME: AggregatedCountryEffects = {
+export const NEUTRAL_HOME: AggregatedCountryEffects = {
   demandShock: 0,
   supplyShock: 0,
   commodityShock: 0,

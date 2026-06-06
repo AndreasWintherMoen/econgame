@@ -224,6 +224,23 @@ export interface SimConfig {
    * normal range (~≤260bp) then flattens, so big moves are punished but not nuked. */
   surpriseCredMaxNick: number;
 
+  // --- A3: shock-forgiveness. A guidance surprise FORCED by an extreme exogenous shock
+  // (a pandemic-class demand collapse / cost-push) shouldn't wreck credibility the way a
+  // capricious one does — real guidance is conditional, and a decisive crisis response is
+  // understood. Forgiveness scales the surprise credibility nick DOWN, but only for
+  // systemic-scale adverse-event hits, and only partially (a forced deviation still
+  // stings). The hit measured is the per-quarter adverse demand+supply impact of active
+  // events on the nation. The stress pulse is NOT forgiven — a surprise emergency move
+  // still jolts markets. (Same exogenous-shock signal Strand D's "defended under
+  // pressure" bonus will reuse.) ---
+  /** Per-quarter adverse-event hit below which NO forgiveness applies. Set high so ONLY
+   * systemic, pandemic-class shocks (a far bigger hit than moderate events) qualify. */
+  shockForgivenessThreshold: number;
+  /** Width over which forgiveness ramps from 0 (at the threshold) to full. */
+  shockForgivenessRamp: number;
+  /** Cap on the forgiven fraction (<1): even a pandemic-forced deviation keeps some bite. */
+  shockForgivenessMax: number;
+
   /** Equity model. */
   equityGapBeta: number;
   equityRateBeta: number;
@@ -698,6 +715,9 @@ export const DEFAULT_CONFIG: SimConfig = {
   surpriseFloorWeight: 0.15, // telegraphing cuts surprise by ≤85%, never to zero
   surpriseCredScale: 150, // quadratic nick = 150·surprise²: 100bp→−1.5pp, 50bp→−0.38pp, 25bp→−0.09pp
   surpriseCredMaxNick: 0.10, // cap one quarter's nick at 10pp (quadratic saturates past ~260bp)
+  shockForgivenessThreshold: 0.015, // only ~pandemic-scale hits (tier-3 pandemic ≈ 0.030; tier-2 ≈ 0.011 → none)
+  shockForgivenessRamp: 0.020, // ramps to full over [0.015, 0.035]
+  shockForgivenessMax: 0.6, // forgive at most 60% of the nick
 
   equityGapBeta: 8.0,
   equityRateBeta: 4.0,

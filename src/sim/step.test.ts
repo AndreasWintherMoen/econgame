@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CONFIG, type SimConfig } from "./config";
-import type { ActiveEvent } from "./events";
+import { type ActiveEvent, NEUTRAL_HOME } from "./events";
 import { giniFromShares, paramsForTier, stepTiers } from "./households";
 import { createCalmInitialState } from "./init";
 import { mulberry32 } from "./rng";
 import { paramsForSector } from "./sectors";
-import { crisisVulnerability, step } from "./step";
+import { crisisVulnerability, shockForgiveness, step } from "./step";
 import { WEEKS_PER_QUARTER } from "./time";
 import type { Decisions, MacroState } from "./types";
 
@@ -1474,6 +1474,36 @@ describe("surprise → stress / credibility (forward-guidance MVP Stage 3)", () 
     // …but the response is CONVEX: a 50bp surprise costs disproportionately more than 2×
     // (quadratic ⇒ ~4×) — i.e. a 25bp is well under half the cost of a 50bp.
     expect(loss50).toBeGreaterThan(loss25 * 2.5);
+  });
+});
+
+describe("A3 shock-forgiveness (extreme-event-gated, partial)", () => {
+  // evHome's shocks are weekly; a tier-3 pandemic's per-quarter hit is demand −2.2% /
+  // supply +0.8%, arriving as catalogValue/13 each week. shockForgiveness rescales ×13.
+  const weekly = (perQuarter: number) => perQuarter / WEEKS_PER_QUARTER;
+  const evWith = (demandPerQ: number, supplyPerQ: number) => ({
+    ...NEUTRAL_HOME,
+    demandShock: weekly(demandPerQ),
+    supplyShock: weekly(supplyPerQ),
+  });
+
+  it("forgives part of the nick under a systemic (pandemic-class) shock", () => {
+    const f = shockForgiveness(evWith(-0.022, 0.008), DEFAULT_CONFIG); // tier-3 pandemic
+    expect(f).toBeGreaterThan(0);
+    expect(f).toBeLessThan(1); // partial — a forced deviation still stings
+  });
+
+  it("forgives NOTHING for a moderate adverse event (extreme-only)", () => {
+    // tier-2-scale hit (≈0.011 < the 0.015 systemic threshold)
+    expect(shockForgiveness(evWith(-0.008, 0.003), DEFAULT_CONFIG)).toBe(0);
+  });
+
+  it("forgives NOTHING for a boom (demand+, supply− — the opposite signs)", () => {
+    expect(shockForgiveness(evWith(0.005, -0.005), DEFAULT_CONFIG)).toBe(0);
+  });
+
+  it("forgives NOTHING in calm conditions", () => {
+    expect(shockForgiveness(NEUTRAL_HOME, DEFAULT_CONFIG)).toBe(0);
   });
 });
 

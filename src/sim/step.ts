@@ -157,6 +157,43 @@ export interface CountryStepResult {
  * peer draws). Returns the new `CountryEconomy` plus the country's own log events
  * (rate/guidance decision announcements); world-level events (a fresh shock, FX
  * stance) are logged by the caller. */
+/**
+ * A3 — shock-forgiveness fraction for the guidance-surprise credibility nick.
+ *
+ * A path deviation FORCED by an extreme exogenous shock (a pandemic-class demand collapse
+ * or cost-push) shouldn't crater credibility the way a capricious deviation does — real
+ * forward guidance is conditional, and a decisive crisis response is understood (it can
+ * even build credibility). Returns the fraction of the nick to forgive: 0 in calm /
+ * moderate / boom conditions, ramping in only once the adverse-event hit is SYSTEMIC-scale,
+ * and capped (shockForgivenessMax < 1) so a forced deviation always keeps some bite.
+ *
+ * The signal is the per-quarter adverse macro hit active events impose on the nation: a
+ * demand COLLAPSE (demandShock < 0) or a COST-PUSH (supplyShock > 0). A boom has the
+ * opposite signs and contributes nothing. evHome's shocks are weekly (×DT), so rescale by
+ * WEEKS_PER_QUARTER to the per-quarter catalog magnitude before thresholding.
+ *
+ * Pure + exported for testing; the same exogenous-shock signal Strand D's "defended under
+ * pressure" reputation bonus will reuse. The stress pulse is deliberately NOT forgiven — a
+ * surprise emergency move still jolts markets regardless of cause.
+ */
+export function shockForgiveness(
+  ev: AggregatedCountryEffects,
+  config: SimConfig,
+): number {
+  const adverseEventHit =
+    (Math.max(0, -ev.demandShock) + Math.max(0, ev.supplyShock)) *
+    WEEKS_PER_QUARTER;
+  const ramp = Math.max(
+    0,
+    Math.min(
+      1,
+      (adverseEventHit - config.shockForgivenessThreshold) /
+        config.shockForgivenessRamp,
+    ),
+  );
+  return config.shockForgivenessMax * ramp;
+}
+
 export function stepCountry(
   prev: MacroState,
   decisions: Decisions,
@@ -303,10 +340,14 @@ export function stepCountry(
     // 50bp). The quadratic already makes sub-10bp moves negligible, so this channel needs
     // no dead-band of its own. Capped (surpriseCredMaxNick) so a huge decisive move
     // (e.g. a 650bp emergency jump) is punished but doesn't crater credibility outright.
-    const credNick = Math.min(
-      config.surpriseCredScale * rawSurprise * rawSurprise,
-      config.surpriseCredMaxNick,
-    );
+    // A3: a deviation FORCED by an extreme exogenous shock (pandemic-class) is partially
+    // forgiven — scale the nick down, but never to zero (the stress pulse stays unforgiven).
+    const credNick =
+      Math.min(
+        config.surpriseCredScale * rawSurprise * rawSurprise,
+        config.surpriseCredMaxNick,
+      ) *
+      (1 - shockForgiveness(evHome, config));
     credibility = Math.max(0, credibility - credNick);
   }
 
