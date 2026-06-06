@@ -128,6 +128,22 @@ export function rollReappointment(
   return { reappointed, probability };
 }
 
+/** Benefit-of-the-doubt a new chair earns on succession: a partial mean-reversion of the
+ * inherited (often low) credibility UP toward a moderate baseline, applied ONLY when below
+ * it. A discredited bank gets some slack from a fresh face; a bank already above the
+ * baseline is unchanged (credibility is institutional — a new nameplate is no automatic
+ * boost), and it's never a clean reset (always a fraction of the gap). Pure + exported for
+ * testing. */
+export function newChairCredibilityRecovery(
+  inheritedCredibility: number,
+  config: SimConfig,
+): number {
+  return (
+    config.newChairCredRecovery *
+    Math.max(0, config.newChairCredBaseline - inheritedCredibility)
+  );
+}
+
 /** When the current chair's term ends, compute (and apply) the transition.
  * Returns updated chairmen list, event text, and any credibility bump to apply
  * to the country's current credibility (from the successor's traits, if a
@@ -187,7 +203,11 @@ export function applyTermEnd(
   return {
     chairmen: updated,
     event: `${current.name} not reappointed (probability ${(outcome.probability * 100).toFixed(0)}%). Successor: ${successorName}.`,
-    credibilityBump: successorMods.initialCredibilityBonus,
+    // The successor's trait bonus PLUS a fresh-start mean-reversion: a discredited bank
+    // earns partial benefit-of-the-doubt from a new face (only when below the baseline).
+    credibilityBump:
+      successorMods.initialCredibilityBonus +
+      newChairCredibilityRecovery(stats.finalCredibility, config),
   };
 }
 

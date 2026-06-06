@@ -541,6 +541,17 @@ export interface SimConfig {
    * "did you blow up the financial system on the way to hitting your mandate." */
   reappointmentStressPenalty: number;
 
+  // --- New-chair "fresh start". Credibility is largely INSTITUTIONAL, so it carries over
+  // on succession (not reset). But an unproven successor earns partial benefit-of-the-doubt
+  // after a discredited predecessor — a regime-change hope. Modelled as a one-directional
+  // mean-reversion UP toward a moderate baseline, applied ONLY when inherited credibility is
+  // below it: a discredited bank gets some slack from a fresh face, a trusted one is
+  // unchanged (no jolt just because the nameplate changed), and nobody gets a clean reset. ---
+  /** The benefit-of-the-doubt floor a new chair reverts credibility toward (only pulls UP). */
+  newChairCredBaseline: number;
+  /** Fraction of the gap (baseline − inherited credibility) recovered on succession. */
+  newChairCredRecovery: number;
+
   /** Weekly decay applied to financialStress carry-over. 0.92 ⇒ ~8w half-life. */
   financialStressDecay: number;
   /** Per-week contribution from output-weighted average sector stress. */
@@ -840,6 +851,8 @@ export const DEFAULT_CONFIG: SimConfig = {
   reappointmentCrisisPenalty: 5.0,
   reappointmentTenureDecay: 0.20,
   reappointmentStressPenalty: 0.40,
+  newChairCredBaseline: 0.65, // a discredited bank reverts toward 65% under a new chair…
+  newChairCredRecovery: 0.3, // …recovering 30% of the gap (e.g. 20% → ~33%, never a reset)
 
   financialStressDecay: 0.92,
   financialStressSectorWeight: 0.04,

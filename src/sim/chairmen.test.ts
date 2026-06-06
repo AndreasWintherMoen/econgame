@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyTermEnd,
   computeChairmanStats,
+  newChairCredibilityRecovery,
   reappointmentProbability,
   type ChairmanRecord,
 } from "./chairmen";
@@ -228,6 +229,27 @@ describe("chairman reappointment", () => {
     expect(firstReappt - fourthReappt).toBeCloseTo(
       3 * DEFAULT_CONFIG.reappointmentTenureDecay,
       6,
+    );
+  });
+});
+
+describe("new-chair fresh-start credibility recovery", () => {
+  const { newChairCredBaseline: base } = DEFAULT_CONFIG;
+
+  it("recovers a discredited bank PARTWAY toward the baseline (not a reset)", () => {
+    const bump = newChairCredibilityRecovery(0.2, DEFAULT_CONFIG);
+    expect(bump).toBeGreaterThan(0); // a new face earns some benefit-of-the-doubt
+    expect(0.2 + bump).toBeLessThan(base); // …but only partway — never reaches the baseline
+  });
+
+  it("does NOT change a bank already above the baseline (asymmetric — only pulls up)", () => {
+    expect(newChairCredibilityRecovery(0.8, DEFAULT_CONFIG)).toBe(0);
+    expect(newChairCredibilityRecovery(base, DEFAULT_CONFIG)).toBe(0);
+  });
+
+  it("the lower the inherited credibility, the bigger the lift", () => {
+    expect(newChairCredibilityRecovery(0.2, DEFAULT_CONFIG)).toBeGreaterThan(
+      newChairCredibilityRecovery(0.5, DEFAULT_CONFIG),
     );
   });
 });
