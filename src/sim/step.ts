@@ -250,6 +250,10 @@ export function stepCountry(
   const revised = decisions.guidance !== null && isQ1Assessment;
   const guidance: RatePath = {
     publishedAtWeek: revised ? newWeek : prevPath.publishedAtWeek,
+    // Anchor the schedule to the rate AT publish, so surprise can be scored against the
+    // absolute announced level (not a re-anchoring delta). Carries unchanged between
+    // annual revisions.
+    publishedAtRate: revised ? policyRate : prevPath.publishedAtRate,
     adjustments: revised ? decisions.guidance!.adjustments : prevPath.adjustments,
     revisionCount: revised ? prevPath.revisionCount + 1 : prevPath.revisionCount,
   };
@@ -262,26 +266,30 @@ export function stepCountry(
     });
   }
 
-  // Surprise — how far this quarter's rate move deviated from what the market
-  // expected, given the schedule published BEFORE the move. The baseline blends the
-  // schedule's near-term (~1q) implied rate with the inertial prior rate; the path's
-  // weight is CAPPED below 1 (surpriseFloorWeight) so a move can never be fully
-  // telegraphed away — you can't farm zero-surprise moves. With an empty schedule the
-  // baseline = the prior rate, so surprise = the raw move (the pre-redesign behavior).
-  // Drives the financial-stress pulse (below) + a small credibility nick. Once/quarter.
+  // Surprise — how far this quarter's rate sits from the LEVEL the published path
+  // announced FOR this quarter (the publish-time anchor plus every move that has landed
+  // by now), blended with the inertial prior rate at the believability weight wPrev. The
+  // path's weight is CAPPED below 1 (surpriseFloorWeight) so a move can never be fully
+  // telegraphed away — you can't farm zero-surprise moves. Scoring against the ABSOLUTE
+  // announced level (not a re-anchoring delta) is what stops a re-timed move being
+  // double-counted: deliver a cut early and by its scheduled quarter you're AT the
+  // announced level, so only the early move surprises — not a phantom second time. With
+  // an empty schedule there's no guidance, so the market expects the prior rate and any
+  // move is a raw surprise (the pre-redesign behavior). Drives the financial-stress pulse
+  // (below) + a small credibility nick. Once/quarter.
   let surprise = 0;
   if (firstTickOfQuarter) {
     const wPrev = Math.min(prev.credibility, 1 - config.surpriseFloorWeight);
-    // The move the published schedule said would LAND this quarter (0 if none) —
-    // believed at weight wPrev. Following it ⇒ ~0 surprise; not delivering it, or
-    // moving when nothing was scheduled, ⇒ surprise. The floor on wPrev keeps even
-    // a perfectly-telegraphed move from being fully free.
-    const newQuarter = quarterFromWeek(newWeek);
-    const publishQuarter = quarterFromWeek(prevPath.publishedAtWeek);
-    const scheduledMove = prevPath.adjustments
-      .filter((a) => publishQuarter + a.atQuarter === newQuarter)
-      .reduce((sum, a) => sum + a.delta, 0);
-    const marketExpected = prev.policyRate + wPrev * scheduledMove;
+    const elapsedQ =
+      quarterFromWeek(newWeek) - quarterFromWeek(prevPath.publishedAtWeek);
+    const announcedLevel = prevPath.adjustments.length
+      ? prevPath.publishedAtRate +
+        prevPath.adjustments
+          .filter((a) => a.atQuarter <= elapsedQ)
+          .reduce((sum, a) => sum + a.delta, 0)
+      : prev.policyRate;
+    const marketExpected =
+      wPrev * announcedLevel + (1 - wPrev) * prev.policyRate;
     surprise = Math.max(
       0,
       Math.abs(policyRate - marketExpected) -

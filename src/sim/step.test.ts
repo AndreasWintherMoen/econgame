@@ -1425,6 +1425,44 @@ describe("surprise → stress / credibility (forward-guidance MVP Stage 3)", () 
     const telegraphed = hikeRun(200, 200, 7);
     expect(untelegraphed.credibility).toBeLessThan(telegraphed.credibility);
   });
+
+  it("re-timing a scheduled move is NOT double-counted (A1: surprise vs absolute level)", () => {
+    // Publish at Q1 a single +100bp move scheduled for Q3 (atQuarter 2), then deliver it
+    // a quarter EARLY (Q2) and HOLD through Q3. The old delta-anchored surprise dinged
+    // TWICE — once for the early move, then again at Q3 because the still-pending delta
+    // re-anchored to the now-higher rate and "demanded" the move a second time. Scored
+    // against the ABSOLUTE announced level, Q3 finds the rate exactly where the path
+    // promised, so there is no phantom second ding.
+    const move = 0.01; // +100bp, clears the 25bp dead-band
+    const rng = mulberry32(3);
+    const runQuarter = (s: MacroState, d: Decisions): MacroState => {
+      let c = s;
+      for (let i = 0; i < WEEKS_PER_QUARTER; i++) {
+        c = step(c, d, rng, noShockConfig).state;
+      }
+      return c;
+    };
+
+    let s = createCalmInitialState(noShockConfig); // week 0 = Q1
+    // Q1: publish the schedule (move at atQuarter 2 = Q3); rate held at cur0.
+    s = runQuarter(
+      s,
+      decisions({ guidance: { adjustments: [{ atQuarter: 2, delta: move }] } }),
+    );
+    const credAfterQ1 = s.credibility;
+    // Q2: deliver the move a quarter EARLY — a genuine surprise.
+    s = runQuarter(s, decisions({ policyRate: cur0 + move }));
+    const credAfterQ2 = s.credibility;
+    // Q3 (the originally-scheduled quarter): hold at the delivered level = the announced
+    // level for Q3. No further surprise → in calm, credibility drifts back UP, not down.
+    s = runQuarter(s, decisions({ policyRate: cur0 + move }));
+    const credAfterQ3 = s.credibility;
+
+    const earlyDing = credAfterQ1 - credAfterQ2; // the one real surprise (early move)
+    const q3Change = credAfterQ2 - credAfterQ3; // must NOT be a comparable second ding
+    expect(earlyDing).toBeGreaterThan(0); // the early move cost credibility
+    expect(q3Change).toBeLessThan(earlyDing * 0.25); // no phantom ding at Q3
+  });
 });
 
 describe("annual rate-path assessment cadence (Q1-aligned)", () => {

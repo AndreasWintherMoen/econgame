@@ -31,6 +31,14 @@ export function isAdjustmentComplete(a: RatePathAdjustment): boolean {
 export interface RatePath {
   /** Week the schedule was last published/revised (adjustments are relative to it). */
   publishedAtWeek: number;
+  /** Policy rate at publish — the absolute ANCHOR the scheduled moves build on. The
+   * surprise calc measures the actual rate against the LEVEL the path announced for each
+   * quarter (publishedAtRate + the cumulative moves landed by then), so a re-timed move
+   * isn't double-counted: deliver a cut early and you're sitting AT the announced level
+   * by its scheduled quarter, so only the early move surprises — not a phantom second
+   * time. (Curve PRICING in markets.ts still rebuilds from the CURRENT rate; this anchor
+   * is only for promise-keeping.) */
+  publishedAtRate: number;
   /** Scheduled future moves, ascending by `atQuarter`. Empty = a flat hold. */
   adjustments: readonly RatePathAdjustment[];
   /** Monotonic count of REVISIONS — over-communication signal. */

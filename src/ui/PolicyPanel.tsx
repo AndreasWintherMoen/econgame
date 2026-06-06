@@ -894,6 +894,7 @@ function RatePathAssessment({
     policyRate: baseRate,
     guidance: {
       publishedAtWeek: state.week,
+      publishedAtRate: baseRate,
       adjustments,
       revisionCount: state.guidance.revisionCount,
     },

@@ -294,7 +294,12 @@ export function generateCountryEconomy(
     naturalUnemployment: config.initialNaturalU,
     credibility,
     inflationTarget: target,
-    guidance: { publishedAtWeek: 0, adjustments: [], revisionCount: 0 },
+    guidance: {
+      publishedAtWeek: 0,
+      publishedAtRate: startRate,
+      adjustments: [],
+      revisionCount: 0,
+    },
     realRateGapBuffer: new Array<number>(
       config.isLagQuarters * WEEKS_PER_QUARTER,
     ).fill(0),

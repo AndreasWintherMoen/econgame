@@ -18,7 +18,12 @@ function withAdj(
 ): MacroState {
   return {
     ...s,
-    guidance: { publishedAtWeek: s.week, adjustments, revisionCount: 1 },
+    guidance: {
+      publishedAtWeek: s.week,
+      publishedAtRate: s.policyRate,
+      adjustments,
+      revisionCount: 1,
+    },
   };
 }
 
@@ -103,6 +108,7 @@ describe("curve-follows-path engine (adjustments / step model)", () => {
 describe("carryForwardAdjustments (annual roll-forward of the path)", () => {
   const path: RatePath = {
     publishedAtWeek: 0,
+    publishedAtRate: base.policyRate,
     adjustments: [
       { atQuarter: 2, delta: 0.01 }, // lands 2q after publish
       { atQuarter: 6, delta: 0.0075 },
@@ -145,6 +151,7 @@ describe("carryForwardAdjustments (annual roll-forward of the path)", () => {
       week,
       guidance: {
         publishedAtWeek: week,
+        publishedAtRate: rate,
         adjustments: carryForwardAdjustments(path, week),
         revisionCount: 2,
       },

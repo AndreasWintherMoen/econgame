@@ -82,7 +82,9 @@ outside the deterministic core.)
    events are logged only on the first week of the quarter.
 2. **Forward-guidance bookkeeping** — roll the standing rate path forward (re-anchored to the
    current rate); apply an annual-assessment revision if due; compute the move's **surprise**
-   vs. the path-implied baseline (drives the policy-rate stress pulse + a credibility nick).
+   vs. the **absolute level the path announced for this quarter** (publish-time anchor + the
+   moves landed since, blended with the inertial prior rate) — so re-timing a move isn't
+   double-counted (drives the policy-rate stress pulse + a credibility nick).
 3. **Events pre-pass** — cull expired, then in ONE pre-pass *before any economy is stepped*
    roll **every nation's own domestic event** (each on its id-salted `"evt:"+id` sub-stream) +
    **one international/global event** (world stream) + any **boom→bust chain successors**

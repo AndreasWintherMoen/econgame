@@ -98,7 +98,10 @@ import type {
 // tightening against the 0% neutral, so reject them.
 // v40: new CountryEconomy.capitalBuffer state (slow EMA of capitalRatioMin; the
 // countercyclical buffer that cushions downturns). Pre-v40 saves lack it.
-const SCHEMA_VERSION = 40;
+// v41: new RatePath.publishedAtRate (publish-time anchor so guidance surprise is scored
+// against the absolute announced level, not a re-anchoring delta — fixes the re-timing
+// double-ding). Pre-v41 saves lack it.
+const SCHEMA_VERSION = 41;
 const KEY_PREFIX = "slot:";
 export const AUTOSAVE_ID = "autosave";
 
