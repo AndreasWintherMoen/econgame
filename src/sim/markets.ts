@@ -164,6 +164,29 @@ export function termPremium(
   return baseline - compression + noise;
 }
 
+/** Inflation risk premium (Strand C) — the extra long-yield premium investors demand for
+ * inflation UNCERTAINTY as credibility erodes, ON TOP of the structural/QE term premium.
+ * Zero at/above the credibility reference (so a credible steady state is unshifted — no
+ * recalibration), widening as credibility falls below it. Gated by UPSIDE-inflation risk
+ * (∝ expected inflation toward target, capped at target): a discredited bank pays the
+ * premium when inflation is hot/un-anchored UP, but it VANISHES in a deflation (the fear
+ * there is too-LOW inflation, not too-high) — which is also what keeps the premium off the
+ * deflation spiral's long-rate leg. Scales with tenor; always ≥ 0. Pure + exported for
+ * testing and for the breakeven series. */
+export function inflationRiskPremium(
+  credibility: number,
+  inflationExpected: number,
+  inflationTarget: number,
+  monthsAhead: number,
+  config: SimConfig,
+): number {
+  const yearsAhead = monthsAhead / 12;
+  if (yearsAhead < 0.5) return 0;
+  const credGap = Math.max(0, config.inflationRiskPremiumCredRef - credibility);
+  const upside = Math.max(0, Math.min(1, inflationExpected / inflationTarget));
+  return config.inflationRiskPremiumScale * credGap * upside * yearsAhead;
+}
+
 /** Empirically-observed minimum on nominal yields (e.g. Bunds at ECB QE peak,
  * JGBs under BoJ NIRP). Real markets stop pricing further negative without
  * extreme circumstances; we cap accordingly. */
@@ -184,6 +207,13 @@ export function priceYieldCurve(
         config,
         mods.qeTermPremiumMultiplier,
       ) +
+      inflationRiskPremium(
+        state.credibility,
+        state.inflationExpected,
+        state.inflationTarget,
+        months,
+        config,
+      ) +
       state.levelShock;
     return { months, rate: Math.max(NOMINAL_YIELD_FLOOR, raw) };
   });
@@ -203,6 +233,13 @@ export function longTermNominalRate(
       state.tpShock,
       config,
       mods.qeTermPremiumMultiplier,
+    ) +
+    inflationRiskPremium(
+      state.credibility,
+      state.inflationExpected,
+      state.inflationTarget,
+      monthsAhead,
+      config,
     ) +
     state.levelShock;
   return Math.max(NOMINAL_YIELD_FLOOR, raw);
@@ -246,13 +283,23 @@ export function computeMarkets(
   mods: ChairModifiers = NEUTRAL_MODIFIERS,
 ): MarketsState {
   const yieldCurve = priceYieldCurve(state, config, mods);
-  const tp10y = termPremium(
+  // Reported 10y term premium INCLUDES the credibility-driven inflation risk premium, so
+  // the markets-tab chart responds to credibility (not just QE) — the whole point of C.
+  const irp10y = inflationRiskPremium(
+    state.credibility,
+    state.inflationExpected,
+    state.inflationTarget,
     120,
-    state.cbBalanceSheet,
-    state.tpShock,
     config,
-    mods.qeTermPremiumMultiplier,
   );
+  const tp10y =
+    termPremium(
+      120,
+      state.cbBalanceSheet,
+      state.tpShock,
+      config,
+      mods.qeTermPremiumMultiplier,
+    ) + irp10y;
 
   let equityIndex = prevMarkets.equityIndex;
   if (prevState && rng) {

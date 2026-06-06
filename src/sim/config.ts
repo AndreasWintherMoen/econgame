@@ -169,6 +169,16 @@ export interface SimConfig {
   termPremiumPerYear: number; // premium per year of tenor (10y baseline ≈ 80 bp)
   cbBalanceSheetNeutral: number; // baseline (level)
   qeTermPremiumElasticity: number; // bp compression per unit excess balance sheet
+  /** Inflation risk premium (Strand C / legibility). Extra long-yield premium investors
+   * demand for inflation UNCERTAINTY as credibility erodes — on top of the structural/QE
+   * term premium, so the reported term premium + long yields finally respond to
+   * credibility. ZERO at/above the credibility reference (credible steady states are
+   * unshifted — nothing to recalibrate), widening below it. Gated by UPSIDE-inflation risk
+   * (∝ expected inflation toward target), so it vanishes in a deflation — both realistic
+   * and what keeps it OFF the deflation spiral's long-rate leg. Per year of tenor. */
+  inflationRiskPremiumScale: number;
+  /** Credibility at/above which the inflation risk premium is zero. */
+  inflationRiskPremiumCredRef: number;
   /** AR(1) persistence for the slope (term-premium) shock. */
   tpShockPersistence: number;
   /** Innovation stddev for the slope shock (10y reference; 0.0008 = 8 bp). */
@@ -712,6 +722,8 @@ export const DEFAULT_CONFIG: SimConfig = {
   termPremiumPerYear: 0.0008, // 8 bp per year (⇒ ~80 bp baseline at 10y)
   cbBalanceSheetNeutral: 100,
   qeTermPremiumElasticity: 0.000005, // ~50 bp 10y compression at 100 units excess
+  inflationRiskPremiumScale: 0.003, // ~90bp 10y at cred 0.5 (infl≥target); ~240bp at cred 0
+  inflationRiskPremiumCredRef: 0.8, // no premium while credibility ≥ 0.8
   tpShockPersistence: 0.85, // AR(1) — ~4q half-life (ln0.5/ln0.85)
   tpShockSigma: 0.0008, // ~8 bp/q innovations on 10y
   levelShockPersistence: 0.70, // less persistent — money-market noise mean-reverts faster

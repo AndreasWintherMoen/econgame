@@ -3,6 +3,7 @@ import { DEFAULT_CONFIG } from "./config";
 import { createCalmInitialState } from "./init";
 import {
   carryForwardAdjustments,
+  inflationRiskPremium,
   longTermNominalRate,
   pathLevelAt,
 } from "./markets";
@@ -159,5 +160,45 @@ describe("carryForwardAdjustments (annual roll-forward of the path)", () => {
     for (let m = 0; m <= 60; m += 1) {
       expect(pathLevelAt(rolled, m)).toBeCloseTo(pathLevelAt(orig, m));
     }
+  });
+});
+
+describe("inflation risk premium (Strand C: credibility → long yields)", () => {
+  const cfg = DEFAULT_CONFIG;
+  const T = cfg.initialInflationTarget;
+  const irp = (cred: number, infl: number, months = 120) =>
+    inflationRiskPremium(cred, infl, T, months, cfg);
+
+  it("is zero while credibility is at/above the reference (no steady-state shift)", () => {
+    expect(irp(cfg.inflationRiskPremiumCredRef, T)).toBe(0);
+    expect(irp(0.95, T)).toBe(0);
+  });
+
+  it("widens as credibility falls below the reference", () => {
+    expect(irp(0.5, T)).toBeGreaterThan(0);
+    expect(irp(0.2, T)).toBeGreaterThan(irp(0.5, T)); // lower credibility ⇒ bigger premium
+  });
+
+  it("VANISHES in a deflation even at rock-bottom credibility (spiral guard)", () => {
+    expect(irp(0.0, -0.01)).toBe(0); // expected deflation ⇒ no upside-inflation premium
+    expect(irp(0.0, 0)).toBe(0);
+  });
+
+  it("scales with tenor", () => {
+    expect(irp(0.5, T, 120)).toBeGreaterThan(irp(0.5, T, 24));
+  });
+
+  it("makes long yields rise as credibility erodes (inflation at target)", () => {
+    const at = { ...base, inflation: T, inflationExpected: T };
+    const credible = longTermNominalRate({ ...at, credibility: 0.95 }, cfg, 120);
+    const shaky = longTermNominalRate({ ...at, credibility: 0.3 }, cfg, 120);
+    expect(shaky).toBeGreaterThan(credible);
+  });
+
+  it("leaves long yields credibility-INVARIANT in a deflation (spiral guard)", () => {
+    const dfl = { ...base, inflation: -0.01, inflationExpected: -0.01 };
+    const credible = longTermNominalRate({ ...dfl, credibility: 0.95 }, cfg, 120);
+    const shaky = longTermNominalRate({ ...dfl, credibility: 0.3 }, cfg, 120);
+    expect(shaky).toBeCloseTo(credible, 10); // IRP gated off ⇒ credibility can't move yields
   });
 });
