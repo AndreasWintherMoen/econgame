@@ -3,6 +3,7 @@ import { DEFAULT_CONFIG } from "./config";
 import { createCalmInitialState } from "./init";
 import {
   carryForwardAdjustments,
+  computeMarkets,
   inflationRiskPremium,
   longTermNominalRate,
   pathLevelAt,
@@ -200,5 +201,29 @@ describe("inflation risk premium (Strand C: credibility → long yields)", () =>
     const credible = longTermNominalRate({ ...dfl, credibility: 0.95 }, cfg, 120);
     const shaky = longTermNominalRate({ ...dfl, credibility: 0.3 }, cfg, 120);
     expect(shaky).toBeCloseTo(credible, 10); // IRP gated off ⇒ credibility can't move yields
+  });
+});
+
+describe("breakeven (market-implied inflation) — Strand C", () => {
+  const cfg = DEFAULT_CONFIG;
+  const T = cfg.initialInflationTarget;
+  // computeMarkets is deterministic for the breakeven (no rng), so null rng/prevState is fine.
+  const bk = (over: Partial<MacroState>) =>
+    computeMarkets({ ...base, ...over }, base.markets, null, null, cfg).breakeven;
+
+  it("hugs target when credible and inflation is on target", () => {
+    expect(bk({ credibility: 0.95, inflation: T, inflationExpected: T })).toBeCloseTo(T, 6);
+  });
+
+  it("rises ABOVE expected inflation (the risk-premium wedge) as credibility erodes", () => {
+    const be = bk({ credibility: 0.3, inflation: 0.06, inflationExpected: 0.05 });
+    expect(be).toBeGreaterThan(0.05); // breakeven = expectation + premium > expectation alone
+  });
+
+  it("carries NO premium in a deflation (= the bare expectation; IRP gated off)", () => {
+    expect(bk({ credibility: 0.3, inflation: -0.01, inflationExpected: -0.01 })).toBeCloseTo(
+      -0.01,
+      6,
+    );
   });
 });

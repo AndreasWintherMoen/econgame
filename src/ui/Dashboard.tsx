@@ -90,6 +90,13 @@ export function Dashboard() {
   const inflationReleased = releases.map(
     (r) => [r.releasedAtWeek, r.cpi * 100] as const,
   );
+  // Market-implied (breakeven) inflation — continuously-traded market data (like yields),
+  // read live from history, NOT a lagged release. The market's own inflation forecast: it
+  // hugs target while you're credible and peels away (carrying a risk premium) as faith
+  // erodes — so credibility becomes legible right next to realized inflation.
+  const breakevenSeries = history.map(
+    (s) => [s.week, s.markets.breakeven * 100] as const,
+  );
   const unemploymentReleased = releases.map(
     (r) => [r.releasedAtWeek, r.unemployment * 100] as const,
   );
@@ -148,7 +155,10 @@ export function Dashboard() {
             title="Inflation"
             yName="%"
             yFormatter={(v) => `${v.toFixed(2)}%`}
-            series={[{ name: "inflation", data: inflationReleased, color: "#4ea1ff" }]}
+            series={[
+              { name: "inflation", data: inflationReleased, color: "#4ea1ff" },
+              { name: "market-implied", data: breakevenSeries, color: "#ffa657" },
+            ]}
             refLines={[
               { value: cur.inflationTarget * 100, label: `target ${pct(cur.inflationTarget)}` },
             ]}

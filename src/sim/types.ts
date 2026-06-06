@@ -59,6 +59,11 @@ export interface MarketsState {
   yieldCurve: readonly YieldPoint[];
   termPremium: number;
   equityIndex: number;
+  /** Market-implied (breakeven) inflation = the long expectation + the credibility-driven
+   * inflation risk premium. A market-released signal the player reads credibility off: it
+   * hugs target while you're credible, and peels away + carries a premium as faith erodes.
+   * Display-only (not consumed by the sim). */
+  breakeven: number;
 }
 
 export interface SectorState {

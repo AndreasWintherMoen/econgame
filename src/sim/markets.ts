@@ -320,5 +320,16 @@ export function computeMarkets(
     );
   }
 
-  return { yieldCurve, termPremium: tp10y, equityIndex };
+  // Market-implied (breakeven) inflation = the long expectation + the same credibility-
+  // driven risk premium (irp10y). Deterministic (no rng draw → no perturbation of the
+  // seeded stream). It sits at the long anchor while credible (≈ target, so no meaningful
+  // hidden-state leak), and as credibility erodes it both DRIFTS with the de-anchoring
+  // expectation AND carries the widening premium — the responsive signal the player reads
+  // credibility off. Bounded to a sane envelope. Display-only.
+  const breakeven = Math.max(
+    -0.5,
+    Math.min(0.6, state.inflationExpected + irp10y),
+  );
+
+  return { yieldCurve, termPremium: tp10y, equityIndex, breakeven };
 }

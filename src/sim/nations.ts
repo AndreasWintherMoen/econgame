@@ -304,7 +304,12 @@ export function generateCountryEconomy(
       config.isLagQuarters * WEEKS_PER_QUARTER,
     ).fill(0),
     tpShock: 0,
-    markets: { yieldCurve: [], termPremium: 0, equityIndex: config.initialEquityIndex },
+    markets: {
+      yieldCurve: [],
+      termPremium: 0,
+      equityIndex: config.initialEquityIndex,
+      breakeven: inflation,
+    },
     sectors,
     fxVsHome,
     fxAnchor: fxVsHome,

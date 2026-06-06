@@ -101,7 +101,9 @@ import type {
 // v41: new RatePath.publishedAtRate (publish-time anchor so guidance surprise is scored
 // against the absolute announced level, not a re-anchoring delta — fixes the re-timing
 // double-ding). Pre-v41 saves lack it.
-const SCHEMA_VERSION = 41;
+// v42: new MarketsState.breakeven (market-implied inflation = long expectation + the
+// credibility-driven inflation risk premium). Pre-v42 saves lack it.
+const SCHEMA_VERSION = 42;
 const KEY_PREFIX = "slot:";
 export const AUTOSAVE_ID = "autosave";
 
