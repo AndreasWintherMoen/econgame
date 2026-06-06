@@ -155,8 +155,10 @@ calibration philosophy, invariants, and known weak spots — see **`docs/ARCHITE
 
 - **`docs/ARCHITECTURE.md`** — the simulation model as actually built. Start here for sim work.
 - **`POLICY.md`** — player-facing guide to the policy levers (plain-English, qualitative).
-- **`docs/credibility-and-expectations-plan.md`** — Phase 1 shipped; the broader credibility
-  reconception (two-sided credibility, reputation stock, legible breakevens) is still planned.
+- **`planning/credibility-expansion.md`** *(gitignored)* — forward plan for the credibility &
+  forward-guidance system (legibility, reputation-as-track-record, crisis→credibility,
+  guidance honesty/anti-farming, optional two-sided split). The shipped pieces (two-horizon
+  expectations, the rate-path MVP) are as-built in `docs/ARCHITECTURE.md`.
 - **`docs/recessionary-bias-plan.md`** — recessionary-bias realism refinements; the core fixes
   shipped, with only minor bias-coupled items pending (the FX/trade channel is now subsumed by
   the multilateral-FX/trade rework).

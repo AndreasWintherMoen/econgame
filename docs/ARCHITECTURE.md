@@ -114,14 +114,12 @@ outside the deterministic core.)
     long real rate, FX, equity, peers). The near-term `inflationExpectedShort` (~1y) tracks the
     cycle — realized pass-through + a gap-implied lead, with a credibility-scaled deflation-side
     floor — and feeds ONLY the displayed real rate and the IS `shortReal` leg (step 6), so the
-    real policy rate breathes during shocks. See `docs/credibility-and-expectations-plan.md` §9.
-12. **Credibility** — partial-adjusts toward a target set by inflation deviation; event
-    deltas applied.
-13. **Guidance evaluation** — at the horizon, hit (within band → +credibility) or miss
-    (scaled −credibility + stress pulse).
-14. **Other macro** — potential GDP grows; real GDP = potential × (1 + gap); unemployment
+    real policy rate breathes during shocks.
+12. **Credibility** — partial-adjusts toward a target set by inflation deviation; the guidance
+    surprise nick (step 2) and event deltas are applied.
+13. **Other macro** — potential GDP grows; real GDP = potential × (1 + gap); unemployment
     partial-adjusts toward its Okun target then through a soft frictional floor.
-15. **Markets** — yield curve, term premium, equity index (`src/sim/markets.ts`).
+14. **Markets** — yield curve, term premium, equity index (`src/sim/markets.ts`).
 
 `MacroState` (the full state object) is defined in `src/sim/types.ts`. `Decisions` (the
 player's quarterly inputs) and `PublishedStats` (the noisy, no-lag official release) live
@@ -396,17 +394,19 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
   standalone design + as-built docs have since been removed; this bullet is the surviving summary.)
   **Deferred** (designed, not built): commitments, the ZLB expectations lift, the extraordinary lever,
   two-sided credibility, and the press-conference Q&A + local-LLM layer. The two-sided-credibility and
-  ZLB-expectations pieces are tracked in `docs/credibility-and-expectations-plan.md` (Phase 3 / option B).
+  ZLB-expectations pieces, plus the forward-guidance honesty/anti-farming fixes, are tracked in
+  `planning/credibility-expansion.md` (Strands E / F / A).
 - **Credibility & expectations rework — Phase 1 done, rest planned.** The real policy rate
   used to be near-rigid because a single `inflationExpected` was both the long anchor and the
   expectation netted out for the real rate. **Phase 1 (2026-05-31)** split it: a near-term
   `inflationExpectedShort` now feeds the displayed real rate + IS `shortReal` and breathes with
   the cycle, guarded by a credibility-scaled deflation floor so the spiral stays bounded (worst-
-  case passive floor unchanged at ~−18%). `docs/credibility-and-expectations-plan.md` is the
-  spec; §9 is the as-built. **Still planned** (the credibility-numbers deep-dive): two-sided
-  credibility, a reputation accumulator, legible breakevens + an inflation risk premium, and the
-  forward-guidance rework with anti-farming discipline. Hard guardrail throughout: the deflation-
-  spiral stability in `recessionary-bias-plan.md`.
+  case passive floor unchanged at ~−18%). **Still planned** (the credibility-numbers deep-dive):
+  legibility (breakevens + an inflation risk premium), a reputation-as-track-record accumulator,
+  crisis→credibility feedback, forward-guidance honesty/anti-farming fixes, and an optional
+  two-sided (communication vs. mandate) split — all specced in `planning/credibility-expansion.md`.
+  Hard guardrail throughout: deflation-spiral stability (the ≥1000-seed sweep gates any anchor /
+  expectations / credibility change).
 - **General mechanics audit (done 2026-05).** A full bug/realism/maintainability audit was
   run (the standalone `audit-2026-05.md` write-up has since been removed). Most correctness bugs,
   contained realism gaps, and maintainability items were fixed; the recessionary-bias cluster
