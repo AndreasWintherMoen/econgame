@@ -4,6 +4,7 @@ import type { NationId } from "../sim/nations";
 import { mulberry32 } from "../sim/rng";
 import type {
   Decisions,
+  ElectionState,
   MacroState,
   PublishedStats,
   QuarterEvent,
@@ -103,7 +104,11 @@ import type {
 // double-ding). Pre-v41 saves lack it.
 // v42: new MarketsState.breakeven (market-implied inflation = long expectation + the
 // credibility-driven inflation risk premium). Pre-v42 saves lack it.
-const SCHEMA_VERSION = 42;
+// Bumped to 43: RunState gained `election` (the in-progress confirmation-vote
+// interaction) for the chair-traits progression rework.
+// Bumped to 44: foreign GovernorRecord gained `traits` (peers now accumulate the same
+// modifier buffs as the player, via the shared headless confirmation engine).
+const SCHEMA_VERSION = 44;
 const KEY_PREFIX = "slot:";
 export const AUTOSAVE_ID = "autosave";
 
@@ -123,6 +128,9 @@ export interface SerializedRun {
   peerReleases: Partial<Record<NationId, PublishedStats[]>>;
   events: QuarterEvent[];
   decisions: Decisions[];
+  /** In-progress confirmation interaction (null outside a term boundary). All plain
+   * serializable data — no RNG/functions — so it round-trips cleanly. */
+  election: ElectionState | null;
 }
 
 export interface SaveSlot {
@@ -150,6 +158,7 @@ export function serializeRun(run: RunState): SerializedRun {
     ),
     events: [...run.events],
     decisions: [...run.decisions],
+    election: run.election,
   };
 }
 
@@ -183,6 +192,7 @@ export function deserializeRun(s: SerializedRun): RunState {
     peerReleases: s.peerReleases ?? {},
     events: s.events,
     decisions: s.decisions,
+    election: s.election ?? null,
     rng,
     noiseRng,
   };

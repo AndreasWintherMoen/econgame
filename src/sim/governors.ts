@@ -17,8 +17,13 @@
 // test (governors.test.ts) and home's isolation by step.test.ts.
 
 import type { SimConfig } from "./config";
-import { rollReappointment } from "./chairmen";
-import { generateGovernor } from "./governorPersonality";
+import {
+  drawTraitCards,
+  tallyConfirmationVote,
+  winProbabilityPerBallot,
+} from "./election";
+import { generateGovernor, pickBestCard } from "./governorPersonality";
+import { combineModifiers } from "./traits";
 import { DEFAULT_CB_PARAMS, type CentralBankParams } from "./founder";
 import { hashStringToU32, subStream, type RNG } from "./rng";
 import { WEEKS_PER_QUARTER } from "./time";
@@ -141,10 +146,11 @@ export function governorSubStream(tickEntropy: number, nationId: string): RNG {
  * them on the nation's CURRENT macro state — a believable proxy for tenure
  * performance: the pure sim doesn't hold multi-week history, and the POV Chairman
  * tab shows the true tenure averages from history regardless — then either
- * reappoints (++termsServed) or installs a fresh successor (sampled around the
- * archetype's character). Reuses the player-chair reappointment roll (chairmen.ts)
- * so the politics are consistent across home and foreign nations. All RNG comes
- * from the isolated governor sub-stream. */
+ * confirms (++termsServed, plus a personality-weighted trait drafted from the same
+ * margin-tiered cards the player gets) or installs a fresh successor (sampled around
+ * the archetype's character, with one starting trait). Runs the SAME confirmation
+ * engine as the player (election.ts), headless. All RNG comes from the isolated
+ * governor sub-stream. */
 export function rotatePeerGovernors(
   eco: CountryEconomy,
   newWeek: number,
@@ -166,16 +172,30 @@ export function rotatePeerGovernors(
     avgFinancialStress: eco.financialStress,
     finalCredibility: eco.credibility,
   };
-  const { reappointed } = rollReappointment(
+  // Same confirmation engine as the player, run headless: a 13-ballot vote on the
+  // governor's per-ballot win probability (their record + their accumulated traits).
+  const perBallotP = winProbabilityPerBallot(
     stats,
     current.termsServed,
-    govRng,
     config,
+    combineModifiers(current.traits),
   );
-  if (reappointed) {
+  const vote = tallyConfirmationVote(perBallotP, govRng);
+  if (vote.confirmed) {
+    // Confirmed: stays on (++termsServed) and drafts a margin-tiered card, auto-picked
+    // by personality fit (no player draft UI for peers).
+    const cards = drawTraitCards(
+      current.traits.map((t) => t.traitId),
+      vote.votesFor,
+      govRng,
+    );
+    const traits =
+      cards.length > 0
+        ? [...current.traits, pickBestCard(cards, current.personality)]
+        : current.traits;
     return [
       ...governors.slice(0, -1),
-      { ...current, termsServed: current.termsServed + 1 },
+      { ...current, termsServed: current.termsServed + 1, traits },
     ];
   }
   return [

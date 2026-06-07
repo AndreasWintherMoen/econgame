@@ -188,7 +188,6 @@ export function applyTermEnd(
 
   const successorName = generateChairName(rng);
   const successorTraits = rollTraits(rng, 1);
-  const successorMods = combineModifiers(successorTraits);
   const updated: ChairmanRecord[] = [
     ...chairmen.slice(0, -1),
     { ...current, endWeek: currentWeek },
@@ -203,11 +202,10 @@ export function applyTermEnd(
   return {
     chairmen: updated,
     event: `${current.name} not reappointed (probability ${(outcome.probability * 100).toFixed(0)}%). Successor: ${successorName}.`,
-    // The successor's trait bonus PLUS a fresh-start mean-reversion: a discredited bank
-    // earns partial benefit-of-the-doubt from a new face (only when below the baseline).
-    credibilityBump:
-      successorMods.initialCredibilityBonus +
-      newChairCredibilityRecovery(stats.finalCredibility, config),
+    // A fresh-start mean-reversion: a discredited bank earns partial benefit-of-the-doubt
+    // from a new face (only when below the baseline). The successor's traits are positive
+    // buffs applied during stepping, not a one-shot credibility bump.
+    credibilityBump: newChairCredibilityRecovery(stats.finalCredibility, config),
   };
 }
 

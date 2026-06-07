@@ -23,7 +23,7 @@ import { sampleNormal } from "./normal";
 import { hashStringToU32, subStream, type RNG } from "./rng";
 import { type SectorParams } from "./sectors";
 import { WEEKS_PER_QUARTER } from "./time";
-import { combineModifiers, type ChairTraitInstance } from "./traits";
+import { type ChairTraitInstance } from "./traits";
 import type {
   CountryEconomy,
   GovernorRecord,
@@ -184,7 +184,9 @@ export function generateCountryEconomy(
   spec: NationSpec,
   config: SimConfig,
   rng: RNG,
-  traits: readonly ChairTraitInstance[] = [],
+  // The initial chair's traits no longer affect creation-time state (the start trait
+  // is a persistent buff applied during stepping); param retained for the call chain.
+  _traits: readonly ChairTraitInstance[] = [],
 ): CountryEconomy {
   const sectorParams = sectorParamsFor(spec.archetypeId);
   const target = spec.inflationTarget;
@@ -216,14 +218,7 @@ export function generateCountryEconomy(
     ? 1.0
     : Math.max(0.05, spec.profile.gdpShareVsHome * sizeNoise);
 
-  const traitMods = combineModifiers(traits);
-  const credibility = Math.max(
-    0,
-    Math.min(
-      1,
-      config.initialCredibility + (spec.isPlayer ? traitMods.initialCredibilityBonus : 0),
-    ),
-  );
+  const credibility = Math.max(0, Math.min(1, config.initialCredibility));
 
   const sectors: SectorState[] = sectorParams.map((p) => ({
     id: p.id,

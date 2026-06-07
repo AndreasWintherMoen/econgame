@@ -430,3 +430,47 @@ describe("governor RNG isolation", () => {
     for (let i = 0; i < 10; i++) expect(econProbe.next()).toBe(econRef.next());
   });
 });
+
+describe("peer governors accumulate traits via the shared confirmation engine", () => {
+  it("a founding governor starts with exactly one trait", () => {
+    const gov = generateGovernor(mulberry32(1), 0, "mfgHeavyweight");
+    expect(gov.traits.length).toBe(1);
+    expect([1, 2, 3]).toContain(gov.traits[0]!.tier);
+  });
+
+  it("a confirmed governor keeps the seat (++terms) and drafts a new trait", () => {
+    const peer = createCalmInitialState(DEFAULT_CONFIG).peers[0]!;
+    const prevGov = peer.governors[peer.governors.length - 1]!;
+    const eco = {
+      ...peer,
+      credibility: 0.95, // strong record → high per-ballot p
+      inflation: peer.inflationTarget,
+      outputGap: 0,
+      financialStress: 0,
+    };
+    // constRng(0): every ballot < p → a unanimous 13–0 confirmation.
+    const govs = rotatePeerGovernors(eco, TERM_END_WEEK, constRng(0), DEFAULT_CONFIG);
+    expect(govs.length).toBe(peer.governors.length); // reappointed, not replaced
+    const g = govs[govs.length - 1]!;
+    expect(g.termsServed).toBe(prevGov.termsServed + 1);
+    expect(g.traits.length).toBe(prevGov.traits.length + 1);
+  });
+
+  it("a rejected governor is replaced by a fresh one-trait successor", () => {
+    const peer = createCalmInitialState(DEFAULT_CONFIG).peers[0]!;
+    const eco = {
+      ...peer,
+      credibility: 0.1, // poor record → p at the floor
+      inflation: peer.inflationTarget + 0.1,
+      outputGap: -0.05,
+      financialStress: 0.5,
+    };
+    // constRng(0.999): every ballot > p → a 0–13 rejection.
+    const govs = rotatePeerGovernors(eco, TERM_END_WEEK, constRng(0.999), DEFAULT_CONFIG);
+    expect(govs.length).toBe(peer.governors.length + 1); // outgoing + successor
+    const g = govs[govs.length - 1]!;
+    expect(g.startWeek).toBe(TERM_END_WEEK);
+    expect(g.termsServed).toBe(1);
+    expect(g.traits.length).toBe(1);
+  });
+});

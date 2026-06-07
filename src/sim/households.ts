@@ -1,6 +1,7 @@
 import { softClamp } from "./clamp";
 import type { SimConfig } from "./config";
 import { DT, partialAlphaWeekly } from "./time";
+import { NEUTRAL_MODIFIERS, type ChairModifiers } from "./traits";
 
 export type TierId = "t1" | "t2" | "t3" | "t4" | "t5";
 
@@ -235,6 +236,7 @@ export function stepTiers(
   prev: readonly TierState[],
   context: HouseholdContext,
   config: SimConfig,
+  mods: ChairModifiers = NEUTRAL_MODIFIERS,
 ): TierState[] {
   const updated = prev.map((tier, i) => {
     const params = DEFAULT_TIER_PARAMS[i]!;
@@ -261,9 +263,15 @@ export function stepTiers(
     // stretched" property), and — because tiers share one absolute cap — it binds
     // first on the most-levered median/upper-middle tiers. This is the household-
     // balance-sheet channel, separate from the housing-sector LTV cap.
+    // Household-Debt Sentinel widens the gate band (× >1), so the cap throttles
+    // build-up earlier/harder as a tier approaches it.
     const buildGate = Math.max(
       0,
-      Math.min(1, (context.dtiCap - tier.debtToIncome) / config.dtiCapGateBand),
+      Math.min(
+        1,
+        (context.dtiCap - tier.debtToIncome) /
+          (config.dtiCapGateBand * mods.dtiGateBandMultiplier),
+      ),
     );
     const gatedImpulse =
       creditImpulse > 0 ? creditImpulse * buildGate : creditImpulse;
@@ -376,9 +384,15 @@ export function stepTiers(
       1 +
       config.leverageFragilityGain *
         Math.max(0, context.housingLeverageDeviation);
+    // Forbearance shrinks the recession→default term, but only in downturns
+    // (cycleStress > 0 = negative output gap); booms keep their default-improvement.
+    const recessionDefaultTerm =
+      config.tierDefaultRecessionSensitivity * cycleStress;
     const rawAdjustment =
       config.tierDefaultStress * dsrDelta +
-      config.tierDefaultRecessionSensitivity * cycleStress;
+      (cycleStress > 0
+        ? recessionDefaultTerm * mods.recessionDefaultMultiplier
+        : recessionDefaultTerm);
     const adjustment =
       rawAdjustment > 0 ? rawAdjustment * fragility : rawAdjustment;
     // Asymmetric: linear when worsening; exponential asymptote toward

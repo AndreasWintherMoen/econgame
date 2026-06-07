@@ -5,6 +5,12 @@ import {
   generateChairName,
 } from "../sim/chairmen";
 import { DEFAULT_CONFIG, type SimConfig } from "../sim/config";
+import {
+  beginElection,
+  castConfirmationVote,
+  confirmReappointment,
+  installChallenger,
+} from "../sim/election";
 import { founderTaylorDecisions } from "../sim/founder";
 import { createInitialRun } from "../sim/init";
 import { NATION_IDS, type NationId, sectorParamsFor } from "../sim/nations";
@@ -122,6 +128,16 @@ interface GameStore {
   /** During animation, run all remaining weekly ticks instantly. */
   skipAnimation: () => void;
 
+  // --- Confirmation-vote interaction (active while run.election != null). ---
+  /** Stand for the board's 13-ballot confirmation vote. */
+  standForConfirmation: () => void;
+  /** Decline to run; the shown challenger takes over (your build resets). */
+  stepAside: () => void;
+  /** After a winning vote, take one of the three drafted trait cards. */
+  pickCard: (index: number) => void;
+  /** After a losing vote, hand over to the challenger and continue. */
+  acknowledgeDefeat: () => void;
+
   /** Bumped when the player tries to advance in Q1 without having made their
    * annual rate-path assessment (pending.guidance === null). The Policy tab
    * watches this to scroll to + flash the Rate Path section. 0 = nothing pending. */
@@ -134,6 +150,19 @@ interface GameStore {
   saveAs: (name: string) => Promise<void>;
   loadFromSlot: (id: string) => Promise<void>;
   removeSavedSlot: (id: string) => Promise<void>;
+}
+
+/** Apply a resolved-election RunState to the store and autosave. The economy didn't
+ * advance (an election is a meta-event), so pending decisions are left untouched. */
+function commitElectionRun(
+  set: (partial: Partial<GameStore>) => void,
+  run: RunState,
+): void {
+  const slot = buildSlot(run, AUTOSAVE_ID, "Autosave");
+  set({ run, lastSavedAt: slot.savedAt });
+  void writeSlot(slot).catch((err) => {
+    console.error("autosave failed", err);
+  });
 }
 
 function readSeedFromUrl(): number | null {
@@ -369,6 +398,22 @@ function finalizeQuarter(
   };
 }
 
+/** Finalise a LIVE (player) quarter: like finalizeQuarter, but the player's term-end is
+ * NOT auto-resolved. Instead beginElection attaches a pending confirmation that the
+ * reappointment page drives interactively. (Warmup/founder quarters keep using
+ * advance()/finalizeQuarter directly, which retains the headless auto-resolution; peer
+ * governors rotate in the world loop.) */
+function finalizeLiveQuarter(
+  run: RunState,
+  decisions: Decisions,
+  config: SimConfig,
+): RunState {
+  const finalized = finalizeQuarter(run, decisions, config, {
+    skipTermEnd: true,
+  });
+  return beginElection(finalized, config);
+}
+
 /** Advance the run by one full quarter (synchronously). Used for pre-simulation
  * during run setup and any non-animated path. Exported for the release-cadence
  * test. */
@@ -543,7 +588,6 @@ export const useGameStore = create<GameStore>((set, get) => ({
     // apply player's initial credibility bonus.
     const playerStartWeek = currentMacro(run).week;
     const playerTraits = opts.traits ?? [];
-    const playerMods = combineModifiers(playerTraits);
     const lastChairIdx = run.chairmen.length - 1;
     const previousChair = run.chairmen[lastChairIdx];
     const playerChair: ChairmanRecord = {
@@ -554,16 +598,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
       traits: playerTraits,
     };
 
-    const histLastIdx = run.history.length - 1;
-    const lastState = run.history[histLastIdx]!;
-    const adjustedCredibility = Math.max(
-      0,
-      Math.min(1, lastState.credibility + playerMods.initialCredibilityBonus),
-    );
-    const updatedHistory = [
-      ...run.history.slice(0, histLastIdx),
-      { ...lastState, credibility: adjustedCredibility },
-    ];
+    // The starting trait is a persistent buff applied during stepping (no one-shot
+    // credibility bump), so the handover leaves history unchanged.
+    const updatedHistory = run.history;
 
     const transitionEvent: QuarterEvent = {
       week: playerStartWeek,
@@ -631,7 +668,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   nextQuarter: () => {
     const s = get();
-    if (!s.run || s.animating) return;
+    // Blocked while a confirmation is pending — the reappointment page must resolve
+    // first (the "Confirmation due" forced-nav, like the annual rate-path beat).
+    if (!s.run || s.animating || s.run.election) return;
     const startWeek = currentMacro(s.run).week;
     const decisions = buildDecisionsFromPending(s.pending);
     const token = s.animationToken + 1;
@@ -659,8 +698,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
         return;
       }
 
-      // Last tick — finalise the quarter.
-      const finalRun = finalizeQuarter(next, decisions, cur.config);
+      // Last tick — finalise the quarter (may attach a pending confirmation).
+      const finalRun = finalizeLiveQuarter(next, decisions, cur.config);
       const slot = buildSlot(finalRun, AUTOSAVE_ID, "Autosave");
       set({
         run: finalRun,
@@ -693,7 +732,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     for (let i = 0; i < s.ticksRemaining; i++) {
       cur = tickWeek(cur, decisions, s.config);
     }
-    const finalRun = finalizeQuarter(cur, decisions, s.config);
+    const finalRun = finalizeLiveQuarter(cur, decisions, s.config);
     const slot = buildSlot(finalRun, AUTOSAVE_ID, "Autosave");
     set({
       run: finalRun,
@@ -706,6 +745,34 @@ export const useGameStore = create<GameStore>((set, get) => ({
     void writeSlot(slot).catch((err) => {
       console.error("autosave failed", err);
     });
+  },
+
+  standForConfirmation: () => {
+    const s = get();
+    const e = s.run?.election;
+    if (!s.run || !e || e.vote) return;
+    commitElectionRun(set, castConfirmationVote(s.run));
+  },
+
+  stepAside: () => {
+    const s = get();
+    const e = s.run?.election;
+    if (!s.run || !e || e.vote) return;
+    commitElectionRun(set, installChallenger(s.run, s.config));
+  },
+
+  pickCard: (index) => {
+    const s = get();
+    const e = s.run?.election;
+    if (!s.run || !e?.vote?.confirmed) return;
+    commitElectionRun(set, confirmReappointment(s.run, index));
+  },
+
+  acknowledgeDefeat: () => {
+    const s = get();
+    const e = s.run?.election;
+    if (!s.run || !e?.vote || e.vote.confirmed) return;
+    commitElectionRun(set, installChallenger(s.run, s.config));
   },
 
   saveAs: async (name) => {

@@ -567,6 +567,15 @@ export interface SimConfig {
   /** Penalty applied per unit of average financialStress over tenure. Captures
    * "did you blow up the financial system on the way to hitting your mandate." */
   reappointmentStressPenalty: number;
+  /** Floor on a chair's PER-BALLOT confirmation win probability (see election.ts).
+   * Each of the 13 board ballots is an independent draw at this probability; the
+   * ≥7-majority binomial sharpens it, so the floor keeps even a poor record from a
+   * guaranteed loss while still mapping to a near-certain rejection. */
+  electionWinProbFloor: number;
+  /** Ceiling on a chair's per-ballot confirmation win probability. <1 so a great
+   * record isn't a guaranteed per-ballot win, yet the binomial still makes overall
+   * confirmation near-certain (removing the old "unlucky great-record loss"). */
+  electionWinProbCeil: number;
 
   // --- New-chair "fresh start". Credibility is largely INSTITUTIONAL, so it carries over
   // on succession (not reset). But an unproven successor earns partial benefit-of-the-doubt
@@ -881,8 +890,15 @@ export const DEFAULT_CONFIG: SimConfig = {
   reappointmentMandateWeight: 0.30,
   reappointmentMandateScale: 0.05,
   reappointmentCrisisPenalty: 5.0,
-  reappointmentTenureDecay: 0.20,
+  // Per-term decay in the (per-ballot) confirmation probability — the natural cap that
+  // ages chairs out. Loosened 0.20→0.10 for the progression rework: a strong record now
+  // confirms reliably through ~3-4 terms, coin-flips around term 4-5, and ages out
+  // by ~6-7 (≈30-35y), so a skilled chair can realistically stack ~4-6 traits over a
+  // long run without reigning forever. (Was tuned for the old binary reappointment.)
+  reappointmentTenureDecay: 0.10,
   reappointmentStressPenalty: 0.40,
+  electionWinProbFloor: 0.2, // per-ballot floor → P(confirm) ≈ 2% (near-certain out)
+  electionWinProbCeil: 0.97, // per-ballot ceil → P(confirm) ≈ 99.99% (near-certain in)
   newChairCredBaseline: 0.65, // a discredited bank reverts toward 65% under a new chair…
   newChairCredRecovery: 0.3, // …recovering 30% of the gap (e.g. 20% → ~33%, never a reset)
 

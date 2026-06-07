@@ -93,10 +93,14 @@ const CHIP_COLORS: Record<PersonalityChip["tone"], string> = {
   neutral: "var(--text-dim)",
 };
 
-function isPlayerChair(
+// GovernorRecord is structurally a SUPERSET of ChairmanRecord (both have `traits`; the
+// governor adds `personality`), so we discriminate on `personality` and narrow toward
+// the GOVERNOR — narrowing toward ChairmanRecord would collapse to `never` (every
+// governor is structurally a valid ChairmanRecord).
+function isGovernor(
   c: ChairmanRecord | GovernorRecord,
-): c is ChairmanRecord {
-  return "traits" in c;
+): c is GovernorRecord {
+  return "personality" in c;
 }
 
 export function ChairmanTab() {
@@ -199,90 +203,90 @@ export function ChairmanTab() {
             gap: 8,
           }}
         >
-          <span style={LABEL}>{isHome ? "Traits" : "Personality"}</span>
-          {isPlayerChair(currentChair) ? (
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "1fr 1fr",
-                gap: 8,
-              }}
-            >
-              {currentChair.traits.length === 0 && (
+          <span style={LABEL}>{isHome ? "Traits" : "Earned traits"}</span>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "1fr 1fr",
+              gap: 8,
+            }}
+          >
+            {currentChair.traits.length === 0 && (
+              <div
+                style={{
+                  fontSize: 12,
+                  color: "var(--text-dim)",
+                  fontStyle: "italic",
+                }}
+              >
+                None
+              </div>
+            )}
+            {currentChair.traits.map((inst) => {
+              const t = traitById(inst.traitId);
+              if (!t) return null;
+              return (
                 <div
+                  key={inst.traitId}
                   style={{
-                    fontSize: 12,
-                    color: "var(--text-dim)",
-                    fontStyle: "italic",
-                  }}
-                >
-                  None
-                </div>
-              )}
-              {currentChair.traits.map((inst) => {
-                const t = traitById(inst.traitId);
-                if (!t) return null;
-                return (
-                  <div
-                    key={inst.traitId}
-                    style={{
-                      background: "#0b0d10",
-                      border: "1px solid var(--border)",
-                      borderRadius: 6,
-                      padding: 10,
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        marginBottom: 6,
-                      }}
-                    >
-                      <span
-                        style={{
-                          fontSize: 13,
-                          fontWeight: 600,
-                          color: "var(--text)",
-                        }}
-                      >
-                        {t.name}
-                      </span>
-                      <span
-                        style={{
-                          fontSize: 11,
-                          color: "#ffcc66",
-                          letterSpacing: 1,
-                        }}
-                        title={`Tier ${inst.tier}`}
-                      >
-                        {tierStars(inst.tier)}
-                      </span>
-                    </div>
-                    <TraitDescription lines={t.description} tier={inst.tier} />
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-              {describePersonality(currentChair.personality).map((chip) => (
-                <span
-                  key={chip.label}
-                  style={{
-                    fontSize: 12,
-                    color: CHIP_COLORS[chip.tone],
                     background: "#0b0d10",
                     border: "1px solid var(--border)",
                     borderRadius: 6,
-                    padding: "6px 10px",
+                    padding: 10,
                   }}
                 >
-                  {chip.label}
-                </span>
-              ))}
-            </div>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      marginBottom: 6,
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: 13,
+                        fontWeight: 600,
+                        color: "var(--text)",
+                      }}
+                    >
+                      {t.name}
+                    </span>
+                    <span
+                      style={{ fontSize: 11, color: "#ffcc66", letterSpacing: 1 }}
+                      title={`Tier ${inst.tier}`}
+                    >
+                      {tierStars(inst.tier)}
+                    </span>
+                  </div>
+                  <TraitDescription lines={t.description} tier={inst.tier} />
+                </div>
+              );
+            })}
+          </div>
+          {/* Foreign governors also carry a behavioural personality (their reaction
+              function); the player's chair does not. */}
+          {isGovernor(currentChair) && (
+            <>
+              <span style={{ ...LABEL, marginTop: 4 }}>Personality</span>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                {describePersonality(currentChair.personality).map((chip) => (
+                  <span
+                    key={chip.label}
+                    style={{
+                      fontSize: 12,
+                      color: CHIP_COLORS[chip.tone],
+                      background: "#0b0d10",
+                      border: "1px solid var(--border)",
+                      borderRadius: 6,
+                      padding: "6px 10px",
+                    }}
+                  >
+                    {chip.label}
+                  </span>
+                ))}
+              </div>
+            </>
           )}
         </div>
       </div>
@@ -331,16 +335,23 @@ export function ChairmanTab() {
                 const qServed = Math.floor(
                   stats.weeksServed / WEEKS_PER_QUARTER,
                 );
-                const detail = isPlayerChair(c)
-                  ? c.traits
-                      .map(
-                        (inst) =>
-                          `${traitById(inst.traitId)?.name ?? inst.traitId} ${tierStars(inst.tier)}`,
-                      )
-                      .join(", ") || "—"
-                  : describePersonality(c.personality)
-                      .map((chip) => chip.label)
-                      .join(", ");
+                const traitStr =
+                  c.traits
+                    .map(
+                      (inst) =>
+                        `${traitById(inst.traitId)?.name ?? inst.traitId} ${tierStars(inst.tier)}`,
+                    )
+                    .join(", ") || "—";
+                const detail = isGovernor(c)
+                  ? [
+                      describePersonality(c.personality)
+                        .map((chip) => chip.label)
+                        .join(", "),
+                      traitStr,
+                    ]
+                      .filter((s) => s && s !== "—")
+                      .join(" · ")
+                  : traitStr;
                 return (
                   <tr key={`${c.name}-${c.startWeek}`}>
                     <td style={TD_LEFT}>{c.name}</td>

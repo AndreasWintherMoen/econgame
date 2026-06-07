@@ -112,6 +112,7 @@ export function expectedAvgShortRate(
   s: RateExpectInputs,
   monthsAhead: number,
   config: SimConfig,
+  mods: ChairModifiers = NEUTRAL_MODIFIERS,
 ): number {
   const neutralNominal = config.neutralRealRate + s.inflationTarget;
   const tau = config.expectationsMeanReversionYears;
@@ -120,7 +121,13 @@ export function expectedAvgShortRate(
   const rw = 1 - Math.exp(-(monthsAhead / 12) / tau);
   const flatAvg = (1 - rw) * s.policyRate + rw * neutralNominal;
   const pathAvg = pathAverageRate(s, monthsAhead, neutralNominal, tau);
-  let delta = config.pathBelievabilityWeight * (pathAvg - flatAvg);
+  // Plain-Spoken/Cryptic scale how much of the published path the market prices in,
+  // capped at 1 (markets can't price MORE than your whole path).
+  const believability = Math.min(
+    1,
+    config.pathBelievabilityWeight * mods.pathBelievabilityMultiplier,
+  );
+  let delta = believability * (pathAvg - flatAvg);
   if (delta < 0) {
     // Easing direction (path pulls long rates DOWN — the spiral-relevant one):
     // attenuate as the slump deepens (gate on the gap, not the slow credibility
@@ -179,12 +186,16 @@ export function inflationRiskPremium(
   inflationTarget: number,
   monthsAhead: number,
   config: SimConfig,
+  irpMultiplier = 1,
 ): number {
   const yearsAhead = monthsAhead / 12;
   if (yearsAhead < 0.5) return 0;
   const credGap = Math.max(0, config.inflationRiskPremiumCredRef - credibility);
   const upside = Math.max(0, Math.min(1, inflationExpected / inflationTarget));
-  return config.inflationRiskPremiumScale * credGap * upside * yearsAhead;
+  // Independent scales the premium markets demand for inflation uncertainty (<1).
+  return (
+    config.inflationRiskPremiumScale * credGap * upside * yearsAhead * irpMultiplier
+  );
 }
 
 /** Empirically-observed minimum on nominal yields (e.g. Bunds at ECB QE peak,
@@ -199,7 +210,7 @@ export function priceYieldCurve(
 ): YieldPoint[] {
   return STANDARD_TENORS_MONTHS.map((months) => {
     const raw =
-      expectedAvgShortRate(state, months, config) +
+      expectedAvgShortRate(state, months, config, mods) +
       termPremium(
         months,
         state.cbBalanceSheet,
@@ -213,6 +224,7 @@ export function priceYieldCurve(
         state.inflationTarget,
         months,
         config,
+        mods.inflationRiskPremiumMultiplier,
       ) +
       state.levelShock;
     return { months, rate: Math.max(NOMINAL_YIELD_FLOOR, raw) };
@@ -226,7 +238,7 @@ export function longTermNominalRate(
   mods: ChairModifiers = NEUTRAL_MODIFIERS,
 ): number {
   const raw =
-    expectedAvgShortRate(state, monthsAhead, config) +
+    expectedAvgShortRate(state, monthsAhead, config, mods) +
     termPremium(
       monthsAhead,
       state.cbBalanceSheet,
@@ -240,6 +252,7 @@ export function longTermNominalRate(
       state.inflationTarget,
       monthsAhead,
       config,
+      mods.inflationRiskPremiumMultiplier,
     ) +
     state.levelShock;
   return Math.max(NOMINAL_YIELD_FLOOR, raw);
@@ -291,6 +304,7 @@ export function computeMarkets(
     state.inflationTarget,
     120,
     config,
+    mods.inflationRiskPremiumMultiplier,
   );
   const tp10y =
     termPremium(

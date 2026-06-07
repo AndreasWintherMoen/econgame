@@ -215,10 +215,27 @@ These have real internal dynamics worth trusting and building on:
     target home and the strip's amber "involves you" grading would light up. (The **content
     sprint** that was the deferred payoff is now DONE — Phase 9 grew the catalog to 39
     templates.)
-- **Chairmen & traits** (`src/sim/chairmen.ts`, `src/sim/traits.ts`) — named chairs with
-  term limits and a reappointment check; each chair carries a trait that nudges sim
-  parameters (bidirectional — every trait has a downside). Successors are procedurally
-  generated; the world continues across chairs.
+- **Chairmen, traits & the confirmation vote** (`src/sim/traits.ts`, `src/sim/election.ts`,
+  `src/sim/chairmen.ts`) — a **gamified reputation-progression** layer (rework 2026-06; plan in
+  `planning/chairman-traits-progression-plan.md`). The chair carries a LIST of **all-positive,
+  specialised** trait buffs (18-trait catalog, 1:1 field↔trait mapping, tier 1/2/3 scaling at
+  0.5/1.0/**2.0**). The player picks one signature trait at tier 3 at setup and **earns more only by
+  surviving the 5-year reappointment**, reframed as a **13-ballot board confirmation vote**
+  (`election.ts`): each ballot is a seeded `Bernoulli(p)` draw on the chair's performance-derived
+  per-ballot win probability (`winProbabilityPerBallot`, which retains a per-term tenure decay so
+  chairs age out — no 50-year reigns), and **≥7 confirms**. The ≥7-of-13 binomial *sharpens* `p` (a
+  strong record → near-certain confirmation; the old "unlucky loss" is gone), and the vote **margin**
+  sets the tiers of a **3-card draft** (`cardTierDistribution`: bare 7 → all T1, unanimous 13 → all
+  T3, rolled independently per card). Win → keep your build + draft one card; lose or step aside →
+  continue as the shown challenger with **your build reset to their single trait** (the "stick" — not
+  a game-over; the world continues). The whole interaction is a **pure, deterministic state machine**
+  (`beginElection` / `castConfirmationVote` / `confirmReappointment` / `installChallenger`) on
+  `RunState.election`, driven by the **Reappointment-tab UI** (forced-nav + the two-bar vote
+  animation + the card draft). **Foreign governors run the EXACT same engine, headless** — they
+  accumulate personality-weighted traits over tenure (`governors.ts → rotatePeerGovernors`,
+  auto-drafted via `traitAffinity`/`pickBestCard`), feeding their economies through the same
+  `combineModifiers` path home uses (no longer `NEUTRAL_MODIFIERS`); a `≥1000-seed` stability sweep
+  (`trait-stability.measure.test.ts`) confirms the all-positive peer buffs stay bounded.
 - **Financial stress** — an aggregate index that couples micro stress and abrupt policy
   moves back into the credit channel. A built bank **capital buffer** damps the micro-stress
   inflow (loss absorption — see Player tools, capital ratio).
@@ -485,10 +502,10 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
 | `nations.ts` | The single symmetric nation generator: `NATION_SPECS` / `NationId` / `generateCountryEconomy` / `generateWorld` / `sectorParamsFor` — builds home and every peer from one path. |
 | `peers.ts` / `peerStep.ts` | Peer semantic alias (`PeerCountry`) + peer FX (bilateral vs home numeraire) & multilateral trade coupling (`stepFx` / `computeNationTrade`). Peer *economies* run via the shared `stepCountry`. |
 | `founder.ts` | The shared central-bank brain (`centralBankPolicy` / `founderTaylorDecisions`) and its `CentralBankParams` / `DEFAULT_CB_PARAMS` — drives the warmup founder and every peer CB. |
-| `governors.ts` / `governorPersonality.ts` | Per-nation CB governor succession + reaction-param differentiation: `rotatePeerGovernors` / `currentGovernor` / `effectiveCbParams` / `archetypeBaseParams`, and per-archetype personalities (`ARCHETYPE_PERSONALITY` / `generateGovernor`). |
+| `governors.ts` / `governorPersonality.ts` | Per-nation CB governor succession + reaction-param differentiation: `rotatePeerGovernors` (now runs the shared confirmation vote headless + accumulates personality-weighted traits) / `currentGovernor` / `effectiveCbParams` / `archetypeBaseParams`, per-archetype personalities (`ARCHETYPE_PERSONALITY` / `generateGovernor`), and the trait-affinity picker (`traitAffinity` / `pickBestCard`). |
 | `archetypes.ts` | Country sector-composition presets (`COUNTRY_ARCHETYPES`), consumed by `nations.ts` (`sectorParamsFor` → `generateCountryEconomy`) to build each nation's real sectors. |
 | `events.ts` | World-event catalog and per-nation effect aggregation (`aggregateCountryEffects`). |
-| `chairmen.ts` / `traits.ts` | Chair persona, reappointment, trait modifiers. |
+| `traits.ts` / `election.ts` / `chairmen.ts` | Trait catalog (18 all-positive specialised buffs) + `combineModifiers`; the 13-ballot confirmation vote, margin-tiered 3-card draft, and the pure election-flow state machine (`begin`/`cast`/`confirm`/`installChallenger`) shared by player + headless peers; chair records + tenure stats. |
 | `clamp.ts` | `softClamp` / `softFloor` limiters. |
 | `publish.ts` | Noisy, no-lag official stat releases: `publishInterimStats` (monthly CPI+U) and `publishQuarterlyStats` (adds GDP). |
 | `rng.ts` / `normal.ts` | Seeded PRNG and normal sampling. |

@@ -16,9 +16,14 @@ const PANEL: React.CSSProperties = {
   border: "1px solid var(--border)",
   borderRadius: 8,
   padding: 24,
-  maxWidth: 720,
+  // Wide enough for a 3-column trait grid (18 traits → 6 rows instead of 9). The text
+  // inputs are capped separately (INPUT_ROW) so they don't stretch to the full width.
+  maxWidth: 1000,
   margin: "40px auto",
 };
+
+// Caps the name/seed input rows so they stay a readable width inside the wide panel.
+const INPUT_ROW: React.CSSProperties = { display: "flex", gap: 8, maxWidth: 560 };
 
 const FIELD: React.CSSProperties = {
   display: "flex",
@@ -66,13 +71,13 @@ const TRAIT_CARD: React.CSSProperties = {
   background: "#0b0d10",
   border: "1px solid var(--border)",
   borderRadius: 6,
-  padding: 10,
+  padding: "8px 10px",
   cursor: "pointer",
   display: "flex",
   flexDirection: "column",
-  gap: 4,
-  fontSize: 12,
-  lineHeight: 1.4,
+  gap: 3,
+  fontSize: 11.5,
+  lineHeight: 1.3,
 };
 
 const TRAIT_CARD_SELECTED: React.CSSProperties = {
@@ -92,6 +97,9 @@ function freshSeed(): number {
 }
 
 const TRAIT_COUNT = 1;
+// The starting trait is granted at tier 3 — your "signature strength". A future
+// difficulty setting can lower this (e.g. to tier 1) for a harder, unproven start.
+const START_TIER: Tier = 3;
 
 export function RunSetup() {
   const defaults = useGameStore((s) => s.setupDefaults);
@@ -125,7 +133,8 @@ export function RunSetup() {
     // each click differs. It is NOT part of the deterministic sim — the run is
     // seeded separately from the seed field. Do not lift this into run creation.
     const rng = mulberry32(Date.now() & 0xffffffff);
-    setTraits(rollTraits(rng, TRAIT_COUNT));
+    const [rolled] = rollTraits(rng, TRAIT_COUNT);
+    setTraits(rolled ? [{ traitId: rolled.traitId, tier: START_TIER }] : []);
   };
 
   const submit = async () => {
@@ -163,7 +172,7 @@ export function RunSetup() {
 
         <div style={FIELD}>
           <label style={LABEL}>Chairman / Chairwoman</label>
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={INPUT_ROW}>
             <input
               style={{ ...INPUT, flex: 1 }}
               value={chair}
@@ -187,7 +196,7 @@ export function RunSetup() {
 
         <div style={FIELD}>
           <label style={LABEL}>Seed</label>
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={INPUT_ROW}>
             <input
               style={{ ...INPUT, flex: 1 }}
               value={seed}
@@ -218,8 +227,11 @@ export function RunSetup() {
             }}
           >
             <label style={LABEL}>
-              Chair trait — pick {TRAIT_COUNT} at tier 1, 2 or 3 (
-              {traits.length}/{TRAIT_COUNT})
+              Signature strength — pick one, granted at{" "}
+              <span style={{ color: "#ffcc66", letterSpacing: 1 }}>
+                {"★".repeat(START_TIER)}
+              </span>{" "}
+              ({traits.length}/{TRAIT_COUNT})
             </label>
             <button type="button" style={BTN} onClick={randomizeTraits}>
               randomize
@@ -228,18 +240,18 @@ export function RunSetup() {
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "1fr 1fr",
+              gridTemplateColumns: "repeat(3, 1fr)",
               gap: 8,
               marginTop: 6,
             }}
           >
             {CHAIR_TRAITS.map((t) => {
-              const selected = traits.find((s) => s.traitId === t.id);
-              const previewTier: Tier = selected?.tier ?? 2;
+              const selected = traits.some((s) => s.traitId === t.id);
               return (
                 <div
                   key={t.id}
                   style={selected ? TRAIT_CARD_SELECTED : TRAIT_CARD}
+                  onClick={() => selectTrait(t.id, START_TIER)}
                 >
                   <div
                     style={{
@@ -250,38 +262,19 @@ export function RunSetup() {
                     }}
                   >
                     <span style={TRAIT_NAME}>{t.name}</span>
-                    <div style={{ display: "flex", gap: 3 }}>
-                      {([1, 2, 3] as Tier[]).map((starTier) => {
-                        const active = selected?.tier === starTier;
-                        return (
-                          <button
-                            key={starTier}
-                            type="button"
-                            style={{
-                              background: active ? "#1d3a5f" : "transparent",
-                              color: active ? "#cde0ff" : "var(--text-dim)",
-                              border: `1px solid ${active ? "#2d5a8f" : "var(--border)"}`,
-                              borderRadius: 3,
-                              padding: "1px 5px",
-                              cursor: "pointer",
-                              fontSize: 10,
-                              letterSpacing: 1,
-                            }}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              selectTrait(t.id, starTier);
-                            }}
-                            title={`Tier ${starTier} (${starTier === 1 ? "mild" : starTier === 2 ? "base" : "amplified"})`}
-                          >
-                            {"★".repeat(starTier)}
-                          </button>
-                        );
-                      })}
-                    </div>
+                    <span
+                      style={{
+                        fontSize: 11,
+                        color: selected ? "#ffcc66" : "var(--text-dim)",
+                        letterSpacing: 1,
+                      }}
+                    >
+                      {"★".repeat(START_TIER)}
+                    </span>
                   </div>
                   <TraitDescription
                     lines={t.description}
-                    tier={previewTier}
+                    tier={START_TIER}
                     compact
                   />
                 </div>

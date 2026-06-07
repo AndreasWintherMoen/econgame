@@ -5,6 +5,7 @@ import type { TierState } from "./households";
 import type { NationId } from "./nations";
 import type { RNG } from "./rng";
 import type { SectorId } from "./sectors";
+import type { ChairTraitInstance } from "./traits";
 
 /** One scheduled policy-rate move on the published path: "in N quarters, ±X". */
 export interface RatePathAdjustment {
@@ -142,8 +143,14 @@ export interface GovernorRecord {
   endWeek: number | null;
   /** Completed terms (initial appointment counts as 1). */
   termsServed: number;
-  /** Behavioural personality (CentralBankParams perturbation). */
+  /** Behavioural personality (CentralBankParams perturbation — shapes the reaction
+   * function). Distinct from `traits`, which are the same earned modifier buffs the
+   * player accumulates. A governor carries BOTH. */
   personality: GovernorPersonality;
+  /** Earned trait buffs, accumulated over successful tenure via the same confirmation
+   * engine as the player (election.ts) — auto-drafted, personality-weighted. Feeds the
+   * peer's economy through combineModifiers, exactly as the player's do for home. */
+  traits: readonly ChairTraitInstance[];
 }
 
 /** One country's COMPLETE economy — every field that exists per-nation. Home sits
@@ -392,6 +399,39 @@ export interface QuarterEvent {
   durationWeeks?: number;
 }
 
+/** Outcome of a 13-ballot confirmation vote (see election.ts). */
+export interface VoteTally {
+  /** Ballots cast for the chair (0..13). */
+  votesFor: number;
+  /** Ballots cast for the challenger. */
+  votesAgainst: number;
+  confirmed: boolean;
+}
+
+/** The President's appointee shown at a confirmation — the player may step aside to
+ * become them instead of standing. */
+export interface Challenger {
+  name: string;
+  trait: ChairTraitInstance;
+}
+
+/** The in-progress confirmation interaction, attached to the run when the player's
+ * term ends and resolved through the reappointment-page actions. Persisted so a save
+ * mid-confirmation restores faithfully. Lifecycle:
+ *   pending (vote === null) → player Stands → vote/cards set → player picks a card
+ *   (if confirmed) or acknowledges (if rejected) → election cleared.
+ * Stepping aside resolves it directly from the pending state. */
+export interface ElectionState {
+  challenger: Challenger;
+  /** The chair's per-ballot win probability, from their tenure record. */
+  perBallotP: number;
+  /** Null until the player Stands; then the resolved 13-ballot tally (the UI
+   * replays it as the animation). */
+  vote: VoteTally | null;
+  /** The 3-card draft offered on a confirmed vote (null until a winning Stand). */
+  cards: readonly ChairTraitInstance[] | null;
+}
+
 export interface RunState {
   countryName: string;
   /** Denormalised: mirror of the current (last) chairman's name. */
@@ -408,7 +448,11 @@ export interface RunState {
   peerReleases: Partial<Record<NationId, readonly PublishedStats[]>>;
   events: readonly QuarterEvent[];
   decisions: readonly Decisions[];
-  /** The economy's randomness: shocks, event rolls, reappointment dice. */
+  /** The in-progress confirmation interaction, or null when the player isn't at a
+   * term boundary. While non-null, time advance is blocked (the reappointment page
+   * takes over). */
+  election: ElectionState | null;
+  /** The economy's randomness: shocks, event rolls, confirmation-vote dice. */
   rng: RNG;
   /** Measurement-noise randomness for stat releases, kept as a separate stream
    * from `rng` so publication frequency (monthly vs quarterly) never perturbs the

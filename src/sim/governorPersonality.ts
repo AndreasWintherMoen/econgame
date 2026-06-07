@@ -30,6 +30,13 @@ import type { ArchetypeId } from "./archetypes";
 import { generateChairName } from "./chairmen";
 import { sampleNormal } from "./normal";
 import type { RNG } from "./rng";
+import {
+  CHAIR_TRAITS,
+  type ChairTraitId,
+  type ChairTraitInstance,
+  rollTier,
+  type Tier,
+} from "./traits";
 import type { GovernorPersonality, GovernorRecord } from "./types";
 
 /** A governor with no behavioural lean. */
@@ -103,11 +110,100 @@ export function samplePersonality(
   return out;
 }
 
+/** How well a trait fits a governor's personality — peers draft the buffs that suit
+ * their institutional character (a hawk stacks hawkish traits, a macropru-activist
+ * stacks macroprudential ones). Higher = better fit; the magnitude maps to the
+ * personality dial it keys off (those are ~±0.5–1.2). FX/political traits are
+ * personality-neutral. */
+function traitAffinity(traitId: ChairTraitId, p: GovernorPersonality): number {
+  const h = p.hawkishness ?? 0;
+  const g = p.gradualism ?? 0;
+  const m = p.macropruActivism ?? 0;
+  const q = p.qeBoldness ?? 0;
+  switch (traitId) {
+    case "inflationHawk":
+      return h;
+    case "expectationsAnchor":
+      return 0.8 * h;
+    case "independent":
+      return 0.5 * h;
+    case "dualMandateDove":
+      return -h;
+    case "forbearance":
+      return -0.6 * h;
+    case "bankFriendly":
+      return -0.5 * h;
+    case "housingSpecialist":
+      return m;
+    case "householdDebtSentinel":
+      return 0.8 * m;
+    case "capitalArchitect":
+      return 0.7 * m;
+    case "bubbleHunter":
+      return 0.6 * m;
+    case "reserveRequirementHand":
+      return 0.4 * m;
+    case "qeMaestro":
+      return q;
+    case "lenderOfLastResort":
+      return 0.6 * q;
+    case "steadyHand":
+      return g;
+    case "plainSpoken":
+      return 0.5 * g;
+    case "cryptic":
+      return -g;
+    case "fxHawk":
+    case "politicallySavvy":
+      return 0;
+  }
+}
+
+/** Pick a governor's next trait at `tier`, personality-weighted (softmax over affinity
+ * with a floor so off-axis traits still appear) and never one already held. Draws once
+ * from `rng`. Used for the founding trait; rotation reuses the affinity via pickBestCard. */
+function pickGovernorTrait(
+  rng: RNG,
+  personality: GovernorPersonality,
+  tier: Tier,
+  heldIds: readonly ChairTraitId[],
+): ChairTraitInstance {
+  const pool = CHAIR_TRAITS.map((t) => t.id).filter(
+    (id) => !heldIds.includes(id),
+  );
+  const fallback: ChairTraitId = pool[pool.length - 1] ?? "politicallySavvy";
+  const weights = pool.map((id) => Math.exp(traitAffinity(id, personality)) + 0.3);
+  const total = weights.reduce((a, b) => a + b, 0);
+  let threshold = rng.next() * total;
+  let chosen = fallback;
+  for (let i = 0; i < pool.length; i++) {
+    threshold -= weights[i]!;
+    if (threshold < 0) {
+      chosen = pool[i]!;
+      break;
+    }
+  }
+  return { traitId: chosen, tier };
+}
+
+/** Choose the best of a drafted card set for a governor: highest personality fit,
+ * tie-broken by tier. Deterministic (the cards were already rng-drawn). */
+export function pickBestCard(
+  cards: readonly ChairTraitInstance[],
+  personality: GovernorPersonality,
+): ChairTraitInstance {
+  return [...cards].sort((a, b) => {
+    const da = traitAffinity(b.traitId, personality) - traitAffinity(a.traitId, personality);
+    if (Math.abs(da) > 1e-9) return da;
+    return b.tier - a.tier;
+  })[0]!;
+}
+
 /** Generate a fresh governor taking office at `startWeek` for a nation of the given
  * archetype: a procedural name (chairmen.ts name pool) + a personality sampled
- * around the archetype's center. Used for the founding governor (nations.ts) and
- * every successor (governors.ts rotation). Draw order — name, then dials — is the
- * determinism contract. */
+ * around the archetype's center + one personality-weighted starting trait. Used for
+ * the founding governor (nations.ts) and every successor (governors.ts rotation).
+ * Draw order — name, dials, trait-tier, trait — is the determinism contract. */
 export function generateGovernor(
   rng: RNG,
   startWeek: number,
@@ -115,5 +211,13 @@ export function generateGovernor(
 ): GovernorRecord {
   const name = generateChairName(rng);
   const personality = samplePersonality(rng, archetypeId);
-  return { name, startWeek, endWeek: null, termsServed: 1, personality };
+  const trait = pickGovernorTrait(rng, personality, rollTier(rng), []);
+  return {
+    name,
+    startWeek,
+    endWeek: null,
+    termsServed: 1,
+    personality,
+    traits: [trait],
+  };
 }

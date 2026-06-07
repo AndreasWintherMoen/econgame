@@ -12,6 +12,7 @@ import {
 } from "./events";
 import { centralBankPolicy } from "./founder";
 import {
+  currentGovernor,
   effectiveCbParams,
   governorSubStream,
   rotatePeerGovernors,
@@ -39,7 +40,11 @@ import {
   quarterFromWeek,
   WEEKS_PER_QUARTER,
 } from "./time";
-import { NEUTRAL_MODIFIERS, type ChairModifiers } from "./traits";
+import {
+  type ChairModifiers,
+  combineModifiers,
+  NEUTRAL_MODIFIERS,
+} from "./traits";
 import type {
   CountryEconomy,
   Decisions,
@@ -365,7 +370,10 @@ export function stepCountry(
     // forgiven — scale the nick down, but never to zero (the stress pulse stays unforgiven).
     const credNick =
       Math.min(
-        config.surpriseCredScale * rawSurprise * rawSurprise,
+        config.surpriseCredScale *
+          mods.surpriseCredScaleMultiplier *
+          rawSurprise *
+          rawSurprise,
         config.surpriseCredMaxNick,
       ) *
       (1 - shockForgiveness(evHome, config));
@@ -410,9 +418,11 @@ export function stepCountry(
     config.isLongRateWeight * longReal;
   const discountSpreadEffect =
     config.isDiscountSpreadSensitivity *
+    mods.isDiscountSpreadSensitivityMultiplier *
     (discountSpread - config.defaultDiscountSpread);
   const reservesEffect =
     config.reservesDampening *
+    mods.reservesDampeningMultiplier *
     (reserveRatio - config.structuralReserveRatio[prev.archetypeId]);
   // Capital ratio as a slow countercyclical BUFFER. The realised buffer is an EMA of
   // the capitalRatioMin requirement (banks rebuild/run-down capital over years), so a
@@ -431,6 +441,7 @@ export function stepCountry(
     config.capitalBufferCushionFloor,
     1 -
       config.capitalBufferCushionGain *
+        mods.capitalBufferCushionMultiplier *
         Math.max(0, capitalBuffer - config.capitalRatioReference),
   );
   // Use prev.financialStress so the spread reflects last week's stress (avoids
@@ -454,7 +465,9 @@ export function stepCountry(
   //    scaled by dt.
   const alphaPiQuarterly =
     config.pcExpectationsBase +
-    config.pcExpectationsCredibilityWeight * prev.credibility;
+    config.pcExpectationsCredibilityWeight *
+      mods.pcExpectationsCredibilityMultiplier *
+      prev.credibility;
   const alphaPi = partialAlphaWeekly(alphaPiQuarterly);
 
   // Per-week potential-output growth — used by the sector leverage trend, the
@@ -475,7 +488,10 @@ export function stepCountry(
   // term that would make a hands-off bank self-correcting. Spread × DT over the
   // 13 weekly ticks.
   const fiscalCushionWeekly =
-    config.fiscalStabilizerStrength * Math.max(0, -prev.outputGap) * DT;
+    config.fiscalStabilizerStrength *
+    mods.fiscalStabilizerMultiplier *
+    Math.max(0, -prev.outputGap) *
+    DT;
 
   // Commodity-cycle channel. The nation's signed commodityExposure × the global
   // price gap (slow supercycle + fast + events) drives two effects:
@@ -555,7 +571,9 @@ export function stepCountry(
     const baseCreditGrowth =
       (p.creditElasticityToRate *
         (-laggedRealRateGap +
-          config.creditProcyclicality * prevSector.outputGap) +
+          config.creditProcyclicality *
+            mods.creditProcyclicalityMultiplier *
+            prevSector.outputGap) +
         config.structuralCreditTrendAnnual / 4) *
       DT;
     // Event-driven per-sector credit shock (additive, already DT×severity
@@ -635,6 +653,7 @@ export function stepCountry(
       dtiCap: decisions.householdDtiCap,
     },
     config,
+    mods,
   );
   const tierContribution = tierGapContribution(
     newTiers,
@@ -696,7 +715,10 @@ export function stepCountry(
     config.financialStressDiscountSensitivity *
       discountExcess *
       discountExcess +
-    config.financialStressPolicyRateSensitivity * surprise * surprise;
+    config.financialStressPolicyRateSensitivity *
+      mods.policyShockStressMultiplier *
+      surprise *
+      surprise;
   // The capital buffer damps the micro-distress → systemic-stress inflow (loss
   // absorption), but NOT the self-inflicted policy-shock pulse. At the default buffer
   // bufferCushion = 1, so this is identical to the pre-buffer behaviour.
@@ -1064,13 +1086,16 @@ function stepPeerNation(
     peers: [],
     sectorParams: sectorParamsFor(prevPeer.archetypeId),
   };
+  // The sitting governor's accumulated traits shape this peer's economy, via the SAME
+  // combineModifiers path the player's traits use for home (no longer NEUTRAL).
+  const govMods = combineModifiers(currentGovernor(prevPeer)?.traits ?? []);
   const { economy } = stepCountry(
     prevPeerState,
     decisions,
     ctx,
     peerRng,
     peerConfig,
-    NEUTRAL_MODIFIERS,
+    govMods,
   );
 
   // Evolve the bilateral FX vs home (UIP carry + PPP reversion + AR(1) shock +

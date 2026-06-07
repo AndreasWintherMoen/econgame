@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   QUARTERS_PER_YEAR,
   WEEKS_PER_QUARTER,
@@ -16,6 +16,7 @@ import { HistoryTab } from "./HistoryTab";
 import { HouseholdsTab } from "./HouseholdsTab";
 import { MarketsTab } from "./MarketsTab";
 import { PolicyPanel } from "./PolicyPanel";
+import { ReappointmentTab } from "./ReappointmentTab";
 import { RunSetup } from "./RunSetup";
 import { SavesPanel } from "./SavesPanel";
 import { SectorsTab } from "./SectorsTab";
@@ -32,7 +33,8 @@ type TabId =
   | "markets"
   | "history"
   | "events"
-  | "chairman";
+  | "chairman"
+  | "reappointment";
 
 const TABS: ReadonlyArray<TabSpec<TabId>> = [
   { id: "policy", label: "Policy" },
@@ -118,6 +120,7 @@ export function App() {
     if (g.adjustments.some((a) => !isAdjustmentComplete(a))) return "invalid";
     return null;
   });
+  const electionPending = useGameStore((s) => s.run?.election != null);
 
   const [tab, setTab] = useState<TabId>("policy");
   const [savesOpen, setSavesOpen] = useState(false);
@@ -128,17 +131,28 @@ export function App() {
   const observing = !viewed.isHome;
   const setViewedCountry = useGameStore((s) => s.setViewedCountry);
   const homeName = useGameStore((s) => s.run?.history.at(-1)?.name ?? "home");
-  const visibleTabs = observing
-    ? TABS.filter((t) => t.id !== "policy")
-    : TABS;
-  // Policy is home-only (the player's levers); fall back to Economy if we're on it
-  // while observing. The Chairman tab stays visible — it shows the viewed nation's
-  // own CB governor.
-  const activeTab: TabId = observing && tab === "policy" ? "dashboard" : tab;
+  const baseTabs = observing ? TABS.filter((t) => t.id !== "policy") : TABS;
+  // A pending confirmation adds a flagged Reappointment tab (home view only). The
+  // forced-nav button points here, but the player can browse the other tabs first to
+  // inform their stand/step-aside and card choices.
+  const visibleTabs: ReadonlyArray<TabSpec<TabId>> =
+    electionPending && !observing
+      ? [...baseTabs, { id: "reappointment", label: "⚠ Reappointment" }]
+      : baseTabs;
+  // Policy + Reappointment are home-only; fall back to Economy if we're on one while
+  // observing. The Chairman tab stays visible — it shows the viewed nation's own CB.
+  const activeTab: TabId =
+    observing && (tab === "policy" || tab === "reappointment")
+      ? "dashboard"
+      : tab;
 
   // Intercept Next Quarter while the rate path is unresolved: send the player to the
   // Policy tab and flash the Rate Path instead of advancing.
   const handleNextQuarter = () => {
+    if (electionPending) {
+      setTab("reappointment");
+      return;
+    }
     if (ratePathBlock) {
       setTab("policy");
       promptRatePath();
@@ -150,6 +164,16 @@ export function App() {
   useEffect(() => {
     void boot();
   }, [boot]);
+
+  // Forced-nav for the confirmation beat: jump to the Reappointment tab the moment a
+  // term ends, and bounce back to Policy once it's resolved.
+  const prevElection = useRef(false);
+  useEffect(() => {
+    const was = prevElection.current;
+    prevElection.current = electionPending;
+    if (electionPending && !was && !observing) setTab("reappointment");
+    else if (!electionPending && tab === "reappointment") setTab("policy");
+  }, [electionPending, observing, tab]);
 
   if (bootStatus === "loading") {
     return (
@@ -205,27 +229,33 @@ export function App() {
             <button
               type="button"
               style={
-                ratePathBlock === "invalid"
-                  ? HEADER_BTN_INVALID
-                  : ratePathBlock === "due"
-                    ? HEADER_BTN_DUE
-                    : HEADER_BTN_PRIMARY
+                electionPending
+                  ? HEADER_BTN_DUE
+                  : ratePathBlock === "invalid"
+                    ? HEADER_BTN_INVALID
+                    : ratePathBlock === "due"
+                      ? HEADER_BTN_DUE
+                      : HEADER_BTN_PRIMARY
               }
               onClick={handleNextQuarter}
               disabled={animating}
               title={
-                ratePathBlock === "due"
-                  ? "Annual rate-path assessment due — review the Rate Path first"
-                  : ratePathBlock === "invalid"
-                    ? "A rate-path adjustment is incomplete — pick a quarter and amount, or remove it"
-                    : undefined
+                electionPending
+                  ? "Your term has ended — resolve the confirmation first"
+                  : ratePathBlock === "due"
+                    ? "Annual rate-path assessment due — review the Rate Path first"
+                    : ratePathBlock === "invalid"
+                      ? "A rate-path adjustment is incomplete — pick a quarter and amount, or remove it"
+                      : undefined
               }
             >
-              {ratePathBlock === "invalid"
-                ? "Fix rate path →"
-                : ratePathBlock === "due"
-                  ? "Rate path due →"
-                  : "Next Quarter →"}
+              {electionPending
+                ? "⚠ Confirmation due →"
+                : ratePathBlock === "invalid"
+                  ? "Fix rate path →"
+                  : ratePathBlock === "due"
+                    ? "Rate path due →"
+                    : "Next Quarter →"}
             </button>
           )}
         </div>
@@ -261,6 +291,7 @@ export function App() {
       {activeTab === "history" && <HistoryTab />}
       {activeTab === "events" && <EventsTab />}
       {activeTab === "chairman" && <ChairmanTab />}
+      {activeTab === "reappointment" && <ReappointmentTab />}
 
       {savesOpen && <SavesPanel onClose={() => setSavesOpen(false)} />}
     </div>
