@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CONFIG, type SimConfig } from "./config";
 import type { ActiveEvent } from "./events";
+import { founderTaylorDecisions } from "./founder";
 import { createCalmInitialState } from "./init";
 import { stepFx } from "./peerStep";
 import { mulberry32 } from "./rng";
@@ -229,7 +230,6 @@ describe("commodity-cycle channel — event mean-offset (Phase 5)", () => {
     years: number,
   ): { goldFrac: number; meanPrice: number } {
     const cfg: SimConfig = { ...DEFAULT_CONFIG, commodityEventMeanOffset: offset };
-    const d = heldDecisions(NEUTRAL);
     let above = 0;
     let total = 0;
     let priceSum = 0;
@@ -237,6 +237,11 @@ describe("commodity-cycle channel — event mean-offset (Phase 5)", () => {
       let s = createCalmInitialState(cfg, mulberry32(seed));
       const rng = mulberry32(seed * 1_000_003);
       for (let q = 0; q < years * 4; q++) {
+        // Govern SENSIBLY (Taylor) rather than sit passive at NEUTRAL for 80y — under the
+        // policy-error credibility erosion, an 80-year unconditional hold is itself a
+        // sustained "wrong stance" that erodes credibility and muddies the commodity
+        // measurement. A governed run isolates the commodity dynamics this test is about.
+        const d = founderTaylorDecisions(s, cfg);
         for (let w = 0; w < WEEKS_PER_QUARTER; w++) {
           s = step(s, d, rng, cfg, NEUTRAL_MODIFIERS).state;
           if (s.commodityShock > s.commodityCycle) above++;

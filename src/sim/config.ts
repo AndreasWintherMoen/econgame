@@ -42,6 +42,23 @@ export interface SimConfig {
   /** Extra adjust-speed per unit of |inflation deviation|. Big deviations decay credibility faster. */
   credibilityDecayDeviationCoef: number;
   credibilityDeviationScale: number;
+  // --- Policy-error credibility erosion (difficulty rebalance, step 1). Credibility also
+  // erodes when the STANCE is clearly wrong for conditions — how far the policy rate sits
+  // from the Taylor-warranted rate, beyond a tolerance band. Breaks the catch-22 where a
+  // too-tame inflation print kept credibility from ever reflecting reckless policy, so
+  // deliberate extremes (0% into a boom / 7% into a slump) can finally lose the market's
+  // faith. Sensible play (rate near warranted) erodes nothing. ---
+  /** Tolerance: policy error within this band of the Taylor-warranted rate costs nothing
+   * (normal smoothing/judgment is free). ~150 bp. */
+  credibilityPolicyErrorDeadband: number;
+  /** Drop in the credibility *target*, CONVEX (× policy-error SQUARED) so only EGREGIOUS
+   * stances bite hard while moderate / transient divergence (normal smoothing, an AI
+   * governor that can't move fast enough during a shock) slides — a "slow-then-sudden"
+   * credibility collapse as a sustained error compounds. */
+  credibilityPolicyErrorScale: number;
+  /** Extra adjust-speed per unit of policy error — a big stance error erodes FAST, not just
+   * to a lower level (the market reacts quickly to visibly reckless policy). */
+  credibilityPolicyErrorSpeedCoef: number;
 
   neutralRealRate: number;
   potentialGrowthAnnual: number;
@@ -638,6 +655,9 @@ export const DEFAULT_CONFIG: SimConfig = {
   credibilityAdjustSpeed: 0.05,
   credibilityDecayDeviationCoef: 2.0,
   credibilityDeviationScale: 15,
+  credibilityPolicyErrorDeadband: 0.015, // ≤150 bp off the warranted rate is free
+  credibilityPolicyErrorScale: 700, // CONVEX (×error²): 150bp-over→−0.16, 450bp-over→craters; moderate spared
+  credibilityPolicyErrorSpeedCoef: 3, // erosion accelerates as the error compounds (slow→sudden)
 
   neutralRealRate: 0.0098,
   potentialGrowthAnnual: 0.02,

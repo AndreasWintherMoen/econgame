@@ -194,6 +194,27 @@ export function shockForgiveness(
   return config.shockForgivenessMax * ramp;
 }
 
+// The standard Taylor rule the MARKET judges the bank against — the "warranted" nominal
+// policy rate for current conditions (a 1.5 inflation response, 0.5 output response, mirroring
+// the founder/peer reaction coefficients so "policy error" means what the AI governors would
+// consider warranted). Clamped at the nominal floor: holding at the ZLB while the rule wants
+// deeply negative rates is a constraint, not an error.
+const WARRANTED_RATE_INFLATION_COEF = 1.5;
+const WARRANTED_RATE_OUTPUT_COEF = 0.5;
+export function warrantedRate(
+  inflation: number,
+  outputGap: number,
+  inflationTarget: number,
+  config: SimConfig,
+): number {
+  const taylor =
+    config.neutralRealRate +
+    inflationTarget +
+    WARRANTED_RATE_INFLATION_COEF * (inflation - inflationTarget) +
+    WARRANTED_RATE_OUTPUT_COEF * outputGap;
+  return Math.max(config.nominalRateFloor, taylor);
+}
+
 export function stepCountry(
   prev: MacroState,
   decisions: Decisions,
@@ -743,13 +764,29 @@ export function stepCountry(
 
   // 8. Credibility — partial-update rate scaled to weekly cadence.
   const deviation = Math.abs(inflation - prev.inflationTarget);
+  // Policy-error erosion (difficulty step 1): the market also loses faith when the STANCE is
+  // clearly wrong for conditions — the rate's distance from the Taylor-warranted rate, beyond
+  // a tolerance band (so normal smoothing is free). This breaks the catch-22 where a too-tame
+  // inflation print kept credibility from reflecting reckless policy. Sensible play → ~0; a
+  // 0%-into-a-boom or 7%-into-a-slump stance → a big sustained error that craters credibility
+  // (both the level it falls toward AND how fast). Peers self-govern via Taylor, so theirs ≈ 0.
+  const policyError = Math.max(
+    0,
+    Math.abs(
+      policyRate -
+        warrantedRate(inflation, outputGap, prev.inflationTarget, config),
+    ) - config.credibilityPolicyErrorDeadband,
+  );
   const targetCred = Math.max(
     0,
-    1 - config.credibilityDeviationScale * deviation,
+    1 -
+      config.credibilityDeviationScale * deviation -
+      config.credibilityPolicyErrorScale * policyError * policyError,
   );
   const baseSpeedQuarterly =
     config.credibilityAdjustSpeed +
-    config.credibilityDecayDeviationCoef * deviation;
+    config.credibilityDecayDeviationCoef * deviation +
+    config.credibilityPolicyErrorSpeedCoef * policyError;
   const adjustSpeed = Math.min(
     0.9,
     partialAlphaWeekly(baseSpeedQuarterly) * mods.credibilityDecayMultiplier,

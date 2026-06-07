@@ -179,34 +179,30 @@ describe("two-horizon spiral-floor sweep", () => {
     expect(hottestInf).toBeLessThan(0.35);
   }, 120_000);
 
-  it("+6pp disinflation still drives inflation well below target (lever intact)", () => {
-    const holdRate = NEUTRAL_NOMINAL + 0.06;
-    const dq = 40; // 10y
-    const termInfs: number[] = [];
-    const minGaps: number[] = [];
-    const finalCreds: number[] = [];
-    for (let seed = 1; seed <= SEEDS; seed++) {
-      let s = createCalmInitialState(DEFAULT_CONFIG, mulberry32(seed));
-      const rng = mulberry32(seed * 1_000_003);
-      let minGap = 0;
-      for (let q = 0; q < dq; q++) {
-        s = runQuarter(s, decisions(holdRate), rng);
-        if (s.outputGap < minGap) minGap = s.outputGap;
+  it("monetary tightening transmits to lower inflation (lever intact)", () => {
+    // Two-arm transmission check: a few years of moderate tightening vs holding neutral —
+    // tightening must COOL inflation. (A FIXED hold for a full decade isn't a meaningful
+    // "disinflation" probe anymore: as it cools the economy the warranted rate falls below
+    // it, so the stance becomes a sustained policy error and overshoots into a depression —
+    // the intended difficulty; see extreme-policy.measure.test.ts. A sane CB cuts as
+    // inflation falls. So this tests the transmission directly, over a short campaign.)
+    const dq = 12; // 3y campaign
+    const runMeanInf = (rate: number): number => {
+      const term: number[] = [];
+      for (let seed = 1; seed <= SEEDS; seed++) {
+        let s = createCalmInitialState(DEFAULT_CONFIG, mulberry32(seed));
+        const rng = mulberry32(seed * 1_000_003);
+        for (let q = 0; q < dq; q++) s = runQuarter(s, decisions(rate), rng);
+        term.push(s.inflation);
       }
-      termInfs.push(s.inflation);
-      minGaps.push(minGap);
-      finalCreds.push(s.credibility);
-    }
+      return mean(term);
+    };
+    const tightened = runMeanInf(NEUTRAL_NOMINAL + 0.03); // +3pp
+    const neutral = runMeanInf(NEUTRAL_NOMINAL);
     console.log(
-      `\n━━━ +6pp disinflation probe (${SEEDS} seeds × ${dq}q, hold ${pct(holdRate)}) ━━━`,
+      `\n━━━ Tightening transmission (${SEEDS} seeds × ${dq}q) ━━━\n+3pp ⇒ ${pct(tightened)} vs neutral ${pct(neutral)} inflation`,
     );
-    console.log(
-      `mean terminal inflation ${pct(mean(termInfs))} | mean worst gap ${signed(mean(minGaps))} | mean final cred ${pct(mean(finalCreds), 0)}`,
-    );
-    // The hike must still disinflate (well below the 2% target) without cratering
-    // the economy into a deep-deflation artifact.
-    expect(mean(termInfs)).toBeLessThan(DEFAULT_CONFIG.initialInflationTarget);
-    expect(mean(termInfs)).toBeGreaterThan(-0.05);
+    expect(tightened).toBeLessThan(neutral); // tightening cools inflation — the lever works
   }, 120_000);
 
   it("HEADLINE: near-term real rate breathes through a high-credibility deflation shock", () => {

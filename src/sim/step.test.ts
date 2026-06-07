@@ -5,7 +5,7 @@ import { giniFromShares, paramsForTier, stepTiers } from "./households";
 import { createCalmInitialState } from "./init";
 import { mulberry32 } from "./rng";
 import { paramsForSector } from "./sectors";
-import { crisisVulnerability, shockForgiveness, step } from "./step";
+import { crisisVulnerability, shockForgiveness, step, warrantedRate } from "./step";
 import { WEEKS_PER_QUARTER } from "./time";
 import type { Decisions, MacroState } from "./types";
 
@@ -927,11 +927,14 @@ describe("Phase 3 monetary tools", () => {
   });
 
   it("precautionary saving reverts to baseline once the gap closes", () => {
-    // Open a gap with a few years of tightening, then hold at neutral long enough
-    // for the gap to close — saving should mean-revert back toward its baseline.
+    // Open a gap with a MODERATE (in-tolerance) tightening, then hold at neutral long
+    // enough for the gap to close — saving should mean-revert back toward baseline. The
+    // tightening is deliberately moderate (+2.5pp): a bigger/longer one would now be a
+    // sustained policy error that craters credibility (the difficulty rework) and the
+    // economy couldn't cleanly recover — a different dynamic than this no-ratchet test.
     let s = createCalmInitialState(noShockConfig);
     const rng = mulberry32(5);
-    const hikeRate = NEUTRAL_RATE + 0.04;
+    const hikeRate = NEUTRAL_RATE + 0.025;
     for (let i = 0; i < 8 * WEEKS_PER_QUARTER; i++) {
       s = step(s, decisions({ policyRate: hikeRate }), rng, noShockConfig).state;
     }
@@ -1558,5 +1561,44 @@ describe("crisis vulnerability gate (state → multiplier)", () => {
     expect(crisisVulnerability(fragile(peer), DEFAULT_CONFIG)).toBeGreaterThan(
       crisisVulnerability(healthy(peer), DEFAULT_CONFIG),
     );
+  });
+});
+
+describe("warranted rate (Taylor benchmark for policy-error erosion)", () => {
+  const cfg = DEFAULT_CONFIG;
+  const T = cfg.initialInflationTarget;
+  it("equals neutral nominal at target & zero gap", () => {
+    expect(warrantedRate(T, 0, T, cfg)).toBeCloseTo(cfg.neutralRealRate + T, 6);
+  });
+  it("rises with hot inflation + a positive gap (standard Taylor)", () => {
+    expect(warrantedRate(0.05, 0.02, T, cfg)).toBeGreaterThan(cfg.neutralRealRate + T);
+  });
+  it("is clamped at the nominal floor in a deep deflationary slump (ZLB ≠ error)", () => {
+    expect(warrantedRate(-0.05, -0.1, T, cfg)).toBe(cfg.nominalRateFloor);
+  });
+});
+
+describe("policy-error credibility erosion (difficulty rebalance, step 1)", () => {
+  const runHold = (rate: number, quarters: number): number => {
+    let s = createCalmInitialState(noShockConfig);
+    const rng = mulberry32(3);
+    for (let q = 0; q < quarters; q++) {
+      for (let w = 0; w < WEEKS_PER_QUARTER; w++) {
+        s = step(
+          s,
+          decisions({ policyRate: rate, guidance: { adjustments: [] } }),
+          rng,
+          noShockConfig,
+        ).state;
+      }
+    }
+    return s.credibility;
+  };
+
+  it("a wildly-off stance craters credibility; a sensible one keeps it", () => {
+    const sensible = runHold(DEFAULT_CONFIG.initialPolicyRate, 16); // ≈ warranted in calm
+    const reckless = runHold(0, 16); // 0% into a calm/hot economy — a huge sustained error
+    expect(sensible).toBeGreaterThan(0.7); // sensible play stays credible (no erosion)
+    expect(reckless).toBeLessThan(sensible - 0.3); // recklessness costs ≥30pp of credibility
   });
 });
