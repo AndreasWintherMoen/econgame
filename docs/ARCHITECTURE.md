@@ -608,6 +608,78 @@ Two cross-tab conventions live in `src/charts/` and `src/ui/format.ts`:
    a running game. Use for UI/interaction checks; read numbers via the store, not canvas
    screenshots.
 
+### Measurement harnesses (`*.measure.test.ts`)
+
+The `*.measure.test.ts` suffix marks a **third class of test**, distinct from the assertion
+tests (`*.test.ts`, e.g. `step.test.ts`) and the scenario printer (`scenarios.test.ts`). These
+are **headless trajectory/sweep dumps**: they step the sim from seeds over multi-decade horizons
+and `console.log` decomposition tables. Their assertions are deliberately loose — anti-regression
+floors and anti-NaN/coherence guards that "pass" trivially (`expect(true).toBe(true)` in
+`phase9-content`/`recessionary-bias`, or wide bounds like `worstGap > -0.30` in `spiral-sweep`).
+**The signal is the printed table, not the green checkmark.** `vite.config.ts` has no `test.exclude`,
+so they all run under `make test` — but with the default (silent) reporter you see only "passed". You
+must run them with `--reporter=verbose` to read the tables, and a passing `make test` tells you
+nothing about whether a calibration change was good.
+
+| File (`src/sim/`) | What it measures | Verbose run command |
+| --- | --- | --- |
+| `recessionary-bias.measure.test.ts` | Deflation-spiral floor, passive-vs-Taylor depth, `fiscalStabilizerStrength` sweep — the IS/stress/expectations/anchor cluster | `npx vitest run src/sim/recessionary-bias.measure.test.ts --reporter=verbose` |
+| `spiral-sweep.measure.test.ts` | Two-horizon expectations: that the credibility-floored `inflationExpectedShort` adds no new spiral gain; near-term real-rate "breathing" | `SWEEP_SEEDS=1000 npx vitest run src/sim/spiral-sweep.measure.test.ts --reporter=verbose` |
+| `extreme-policy.measure.test.ts` | Pure transmission under a held extreme rate (0% / 7% / anchor-loosened) — does it overheat/crash realistically vs. self-stabilize | `npx vitest run src/sim/extreme-policy.measure.test.ts --reporter=verbose` |
+| `foreign-nations.measure.test.ts` | Per-nation health under the Phase-6 governor personalities (inflation/gap/rate/FX/reserves bounds across the 6 nations) | `npx vitest run src/sim/foreign-nations.measure.test.ts --reporter=verbose` |
+| `phase9-content.measure.test.ts` | Commodity `gold>grey` ratio + mean (re-centring `commodityEventMeanOffset`); realized per-template events/decade | `MEAS_SEEDS=40 MEAS_YEARS=150 npx vitest run src/sim/phase9-content.measure.test.ts --reporter=verbose` |
+| `trait-stability.measure.test.ts` | Peers accumulating positive trait buffs over tenure don't destabilize the world; confirms the Phase-5 wiring fired | `npx vitest run src/sim/trait-stability.measure.test.ts --reporter=verbose` |
+
+**High-seed gate — the everyday default is too small to trust.** Two harnesses default to a LOW
+seed count so `make test` stays fast, and expose an env var to scale up for the actual calibration
+gate. `spiral-sweep` reads `SEEDS = Number(process.env.SWEEP_SEEDS ?? 250)` (`spiral-sweep.measure.test.ts:47`);
+`phase9-content` reads `MEAS_SEEDS ?? 8` and `MEAS_YEARS ?? 40` (`phase9-content.measure.test.ts:21-22`).
+The phenomena they measure only surface at the high count — the deflation tail "only surfaces at
+many hundreds of seeds" (`spiral-sweep.measure.test.ts:5-8`), and the `config.ts`
+`commodityEventMeanOffset` was tuned at `MEAS_SEEDS=40 MEAS_YEARS=150` (`phase9-content.measure.test.ts:17-19`).
+**Rule: the default run is for a quick green; re-run at the high seed count (`SWEEP_SEEDS=1000`,
+`MEAS_SEEDS=40 MEAS_YEARS=150`) before trusting any absolute floor/ratio number or signing off a
+calibration change.** `recessionary-bias` is hardcoded (60–120 seeds across its `it`s) and its own
+comment (`recessionary-bias.measure.test.ts:230-233`) warns the worst-case floor needs many hundreds
+of seeds — so the re-runnable 1000-seed gate is `spiral-sweep`'s `SWEEP_SEEDS`. (`foreign-nations`
+60 seeds and `trait-stability` 150 seeds are hardcoded; their headers note one-off 200-/1200-seed
+tail sweeps were run and the bounds held with margin.)
+
+**The `seed * 1_000_003` RNG-decoupling idiom.** Every harness inits the world with
+`createCalmInitialState(config, mulberry32(seed))` but steps with a *separate* RNG derived as
+`mulberry32(seed * 1_000_003)`. World/peer generation consumes RNG draws, so if the step loop reused
+the init seed's stream the number of peer-gen draws would shift the economy's shock sequence — "so
+peer-gen rng doesn't affect shocks" (`scenarios.test.ts:99`). The literal `1_000_003` recurs across
+10 sim test files (`spiral-sweep`, `phase9-content`, `recessionary-bias`, `foreign-nations`,
+`scenarios`, `step`, `commodity`, `governors`, `multilateral`, and `trait-stability` — the last using
+the `seed * 1_000_003 + 7` variant, `trait-stability.measure.test.ts:48`). **When stepping a run in a
+new harness, derive the step RNG this way and reuse the same multiplier** — a given seed only
+reproduces an established harness baseline if the step stream is decoupled identically.
+
+**The deterministic-config shock-silencing block.** To get a pure deterministic-drift run (no random
+shocks, no events) the harnesses inline the same 14-field override (named `DETERMINISTIC` /
+`DET` / `noShockConfig`), copy-pasted with no shared helper across
+`recessionary-bias.measure.test.ts:22-38`, `extreme-policy.measure.test.ts:14-30`,
+`spiral-sweep.measure.test.ts:29-45`, and `step.test.ts:12-27`. "Fully deterministic" means **all** of
+these set to `0`:
+
+```ts
+demandShockSigma, supplyShockSigma, equityNoiseSigma, tpShockSigma, levelShockSigma,
+sectorShockMultiplier, commodityShockSigma, commodityCycleSigma, commodityWorldDemandGain,
+peerInitGapSigma, peerInitInflationSigma, peerInitFxSigma, peerInitSizeSigma,
+eventTriggerMultiplier
+```
+
+The non-obvious members are the four `peerInit*Sigma` (silence the procedural peer-economy draws —
+miss these and randomness leaks in through the trade/FX coupling), `commodityWorldDemandGain`
+(closes the world-demand→commodity-price channel), and `eventTriggerMultiplier` (the events gate,
+the only non-sigma here). **If a new shock sigma is added to `config.ts`, add it to this block too**
+— there is no shared `silenceShocks(cfg)` helper to update in one place, and a missed field makes a
+"deterministic" run quietly non-reproducible with no error. (Note: not every harness runs
+deterministic — `spiral-sweep`, `phase9-content`, `foreign-nations`, and `trait-stability` step with
+full `DEFAULT_CONFIG` shocks ON across many seeds, since the tail/ratio they measure *is* the random
+behaviour; `DETERMINISTIC` in `spiral-sweep` is reserved for the single-seed "breathing" probe.)
+
 ---
 
 ## Known weak spots & intended reworks
