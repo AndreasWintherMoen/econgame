@@ -418,6 +418,78 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
 
 ---
 
+## The state & UI layer (`src/state`, `src/ui`)
+
+The sim is pure; everything non-pure — the player loop, animation, persistence, stat-release *timing*, and observer mode — lives in `src/state/store.ts` (a Zustand store, the UI↔sim bridge) and the hand-rolled router in `src/ui/App.tsx`. The store is exposed at `window.__store` for inspection/automation (`store.ts:820`). This is the single biggest non-pure module and is full of load-bearing, silent-failure-prone invariants; read it before touching the quarter-advance, save, or release flow.
+
+### Quarter advance: the animation loop
+
+A quarter is **not** stepped synchronously in the player path. `nextQuarter()` (`store.ts:669`) plays the 13 weekly `tickWeek` calls out over wall-clock time via a self-rescheduling `window.setTimeout(tick, ANIMATION_TICK_MS)` chain (`ANIMATION_TICK_MS = 1000`, `store.ts:77`, `:697`, `:717`). Four invariants make this safe:
+
+- **`animationToken` guards against orphaned ticks.** A monotonic id (`store.ts:111`) is bumped on every new-run / load / setup / skip (`store.ts:631`, `:649`, `:729`, `:807`). Each scheduled `tick` captures the token at launch and aborts if `cur.animationToken !== token` — so a timer from a superseded run can never tick (and corrupt) the run the user has since replaced (`store.ts:676`, `:690`).
+- **Decisions are snapshotted at the quarter's first tick.** `nextQuarter` builds `decisions` once and stores them in `activeDecisions` (`store.ts:115`, `:675`, `:682`). The 13 ticks all use that frozen object; slider edits mid-animation apply to the *next* quarter, not retroactively.
+- **`skipAnimation` reuses that exact object.** It runs the remaining ticks in a synchronous loop using `s.activeDecisions` (`store.ts:720`, `:726`, `:732`), so a skipped quarter is byte-identical to a watched one. It also bumps the token first so the in-flight timer aborts.
+- **Persist only the post-`finalizeQuarter` state.** `run.rng` is **shared mutable state** — every intermediate per-tick snapshot `tickWeek` returns aliases the *same* PRNG instance, whose serialized position reflects only the latest draw (`store.ts:281-288`). Persisting an intermediate tick would capture an rng state inconsistent with that snapshot's `history` and break reload determinism. Autosave therefore fires only after `finalizeLiveQuarter` (`store.ts:702`, `:735`).
+
+There is also a separate **synchronous** `advance()` (`store.ts:420`) — the 13-tick-loop-then-`finalizeQuarter` path used for the warmup pre-simulation (`startNewRun`, `store.ts:582`) and the release-cadence test. It is exported precisely for that test. The animated path (`finalizeLiveQuarter`, `store.ts:406`) differs from `advance` in one way: it does **not** auto-resolve the player's term-end, instead calling `beginElection` to attach a pending confirmation (see below); the warmup/founder uses `advance` with the headless auto-resolution (and only the *final* warmup quarter skips the term-end check — `store.ts:582-584`).
+
+### Decisions: pending draft → sim `Decisions`
+
+The store holds `pending: PendingDecisions` (the in-progress, slider-edited draft) and bridges it into the sim's `Decisions` at quarter advance. The two types are nearly identical — `PendingDecisions = Omit<Decisions, "guidance"> & { guidance: RatePathRevision | null }` (`store.ts:64`) — i.e. every lever maps 1:1 **except `guidance`**, where the UI edits a draft `RatePathRevision` that `buildDecisionsFromPending` passes straight through into `Decisions.guidance`; `step` applies it only at the annual Q1 assessment boundary (`store.ts:206-219`). `patchPending` merges partial edits (`store.ts:662`); `pendingFromMacro` re-derives the whole draft from the latest `MacroState` after each quarter, on load, and on boot (`store.ts:192`, `:633`, `:709`, `:547`), resetting `guidance` to `null` — which is what makes the annual rate-path "due" prompt fire each Q1.
+
+**Adding a lever is a five-site change**, all in lockstep, or the typecheck passes for the sim while the UI silently drops the new lever ("the slider does nothing"): `Decisions` (sim, `types.ts`), `PendingDecisions` (`store.ts:64`), `pendingFromMacro` (`store.ts:192`), `buildDecisionsFromPending` (`store.ts:206`), and `INITIAL_PENDING` (`store.ts:485`).
+
+### Observer mode (nation POV)
+
+Viewing a peer's economy read-only is implemented by `useViewedRun()` (`useViewed.ts:16`), which returns a **synthetic `RunState`** whose `history` is rebuilt frame-by-frame as a `MacroState`-shaped view (the viewed peer's economy for that week + the world globals copied across: `week`, `commodityShock`, `commodityCycle`, `worldDemandGap`, `levelShock`, `peers`, `activeEvents`), and whose `releases` is swapped to `run.peerReleases[viewedId]` (`useViewed.ts:23-38`). When viewing home, or an unknown id, it returns the real `run` unchanged. The contract:
+
+> **Read-only tab ⇒ `useViewedRun()`; interactive / write path ⇒ `s.run` (home).**
+
+A new read-only tab wired to `s.run` will silently show home's numbers while observing — wrong data, no error. The tabs that opt in (verified): **Dashboard, Sectors, Households, Markets, History, Events, Chairman, and TopBar** (`grep useViewedRun src/ui/*.tsx`). Interactive/home-only surfaces deliberately read `s.run`: `PolicyPanel`, `ReappointmentTab`, `UserInfo`. **`ForeignTab` also reads `s.run` directly** (`ForeignTab.tsx:114`) — it's the all-nations comparison list, not a single-POV view, so it must stay on home. `ActiveEventsBar` uses only `useViewedNation()` (the viewer's identity) to POV-filter the strip.
+
+`viewedCountryId` is **session-only UI state** synced to a `?nation=` URL param (validated against `NATION_IDS`, garbage → home) and is **not serialized** (`store.ts:88-95`, `:511-523`, `readViewedFromUrl` `:180`). `useTimeSeriesAxis` reads `s.run` (home) for its bounds, not the viewed run (`useTimeSeriesAxis.ts:43-46`) — safe only because all nations share one world clock, so home's week range is correct for any POV. While observing, the header swaps "Next Quarter" for a "← Back" button, so time can't advance; the Policy tab is dropped from the tab list and the Reappointment tab is never added, with `activeTab` falling back to Economy if you're on either (`App.tsx:134`, `:144`, `:211-218`).
+
+### Screen/tab map & forced-nav gates
+
+`App.tsx` is a hand-rolled router with three boot states — `BootStatus = "loading" | "setup" | "playing"` (`store.ts:47`) — and a `TabId` union of 10 tabs (`App.tsx:27-37`). Nine are listed in `TABS` (`App.tsx:39`); Reappointment is appended dynamically and flagged `⚠` only while `run.election != null` and not observing (`App.tsx:138`). Policy + Reappointment are home-only and fall back to Economy while observing (`App.tsx:144`). **To add a tab:** add to the `TabId` union, the `TABS` array, and the `activeTab` render switch (`App.tsx:285-294`).
+
+Two **forced-nav beats** hijack the "Next Quarter" button (`handleNextQuarter`, `App.tsx:151`) instead of advancing:
+
+1. **Annual Q1 rate-path assessment.** In Q1, if `pending.guidance === null` the button turns amber "Rate path due →", redirects to Policy, and calls `promptRatePath()` (which bumps `ratePathPrompt`, `store.ts:142-148`; the Policy tab watches it to scroll/flash the Rate Path section). A third button state, red "Fix rate path →", appears when a *staged* adjustment is incomplete (no quarter / 0 bp) — `ratePathBlock` computes `"due" | "invalid" | null` (`App.tsx:114-122`).
+2. **Term-end confirmation vote.** `beginElection` attaches `run.election`; the button turns "⚠ Confirmation due →" and a `useEffect` force-navigates to the Reappointment tab, bouncing back to Policy on resolution (`App.tsx:170-176`). `nextQuarter` is **hard-blocked** while `run.election != null` (`store.ts:673`) — the economy must not tick during an election.
+
+**Confirmation-vote binding.** The store exposes four thin, guarded wrappers over the pure election state machine (documented sim-side under "Chairmen, traits & the confirmation vote"): `standForConfirmation` → `castConfirmationVote`, `stepAside`/`acknowledgeDefeat` → `installChallenger`, `pickCard` → `confirmReappointment` (`store.ts:750-776`). Each guards against double-fire by checking `e.vote`, and commits via `commitElectionRun`, which **autosaves but leaves `pending` untouched** because an election is a meta-event — the economy did not advance a quarter (`store.ts:155-166`). The `ReappointmentTab`'s timed multi-stage reveal (`VOTE_START_DELAY_MS` / `BALLOT_REVEAL_MS` / `VERDICT_PAUSE_MS`, `ReappointmentTab.tsx:13-17`) is pure presentation over an already-decided, committed result — retune or skip it freely.
+
+### Stat releases — orchestrated in the store, not a `releases.ts`
+
+There is **no `src/state/releases.ts`** (only `releases.test.ts`). The *publishers* are pure functions in `src/sim/publish.ts` — `publishInterimStats` (monthly CPI+U + household figures) and `publishQuarterlyStats` (adds GDP growth + per-sector contributions) — but **when** they fire and **how** the year-ago anchor is found live in `store.ts`:
+
+- **Interim (monthly) releases** fire mid-quarter inside `tickWeek` when `isMonthlyReleaseWeek(week)` is true, carrying CPI+U (plus the monthly household figures) — no GDP (`store.ts:304-321`).
+- **The quarter-end print** (with GDP) is emitted by `finalizeQuarter` (`store.ts:343-348`).
+- **Trailing-1y figures** are anchored by `stateAtWeek(history, week - WEEKS_PER_YEAR)` (`store.ts:222-234`), which relies on history being contiguous-from-week-0 so `index === week`, with a `.find` search fallback; returns `undefined` for a week before history starts (only the first warmup year).
+- **Per-peer noise streams.** Every foreign nation gets its own deterministic measurement-noise stream `mulberry32(mix32(mix32(seed, hash(peerId)), week))`, so peer releases are independently noisy/lagged; each peer's truth is reconstructed as a `MacroState`-shaped view with the world globals zeroed (`publishPeerReleases`, `store.ts:243-279`).
+
+The determinism invariant: **all measurement noise draws from `run.noiseRng` (or a per-peer stream), never `run.rng`** (`store.ts:309`, `:347`; `publish.ts` takes the noise stream as `rng`). A given seed yields the identical economy whether stats publish monthly, quarterly, or never — adding release noise via the economy stream would silently break this.
+
+### Save / load — what's persisted, the version gate, the write paths
+
+(Extends the brief "Save / load" note above with the load-bearing rules.)
+
+- **Only `run` is serialized** (`buildSlot` → `serializeRun`, `persistence.ts:145`, `:227`). `viewedCountryId`, `chartLegends`, `timeRange`, and all animation state are **session-only UI state, intentionally excluded** (`store.ts:88-101`) — persisting them would risk breaking determinism. The saved state is the full `history` + the two PRNG positions (`rngState`, `noiseRngState`), both re-derived from `seed` on load (`persistence.ts:171-176`).
+- **`SCHEMA_VERSION` is an exact-version gate with NO migration** (currently **44**, `persistence.ts:111`). Any mismatch throws in `deserializeRun` (`persistence.ts:166`); `boot()` catches it and falls back to setup (`store.ts:551`), and `loadFromSlot` translates it into a user-facing error (`store.ts:794`). The per-field `?? default` back-compat shims were deliberately removed because the gate makes them unreachable (`persistence.ts:177-181`). **The bump-or-break rule:** any change to the shape of `MacroState` / `RunState` (or anything riding inside `history`) **requires bumping `SCHEMA_VERSION`**, or old autosaves load with a missing field and produce NaN trajectories. Breaking old saves is fine (CLAUDE.md) — bump, don't migrate.
+- **Three write paths** all go through `buildSlot` → `writeSlot` to `AUTOSAVE_ID`: per-quarter finalize (`store.ts:703`, `:736`), election resolution (`commitElectionRun`, `store.ts:161`), and load (re-autosaves the loaded run, `store.ts:800`). `saveAs` is the one exception — it writes a named slot under a fresh `newSlotId()` (`store.ts:781`).
+- **The changelog at the top of `persistence.ts` (lines 14-110) is the de-facto migration log** — every schema bump is annotated with what shape changed and why old saves are rejected. Add a line when you bump.
+
+### Charts & shared formatters
+
+Two cross-tab conventions live in `src/charts/` and `src/ui/format.ts`:
+
+- **Persisted legend selection.** `LineChart` runs with ECharts `notMerge`, which wipes the internal legend selection on every re-render, so the selection is tracked externally — local state, or, when a `persistKey` is given, in `store.chartLegends` so show/hide survives remounts *and* time-range changes (`LineChart.tsx:123-146`). Charts sharing a `persistKey` are driven by one master legend (the Sectors and Households tabs use this with `hideLegend`). `chartLegends` is session-only (not serialized).
+- **Shared time axis.** `useTimeSeriesAxis()` bundles `xMin`/`xMax`/`xInterval` + cross-chart hover-sync state; spread its result onto every time-series chart in a tab so they pan/zoom/hover together (`useTimeSeriesAxis.ts:38-69`).
+- **Canonical formatters.** `format.ts` centralises `pct` / `signedPct` / `pp` (the latter two use the Unicode minus U+2212), the `stressBucket` thresholds, and `trailingYoY` — explicitly hoisted to kill per-tab drift in sign glyphs and precision. Reuse these rather than re-implementing percent/pp formatting.
+
+---
+
 ## Verification
 
 (Repeated from `CLAUDE.md` because it's the crux of changing the sim safely.)
