@@ -10,6 +10,25 @@ guide, see `POLICY.md`.
 
 ---
 
+## Where to look for X (orientation map)
+
+A symptom/topic → file index for the cold-start hunt. When code and a row disagree, the
+code wins — fix the row. Section names in the right column point elsewhere in this doc.
+
+| If you're chasing… | Open… |
+|---|---|
+| **A lever "does nothing"** | Its default in `config.ts` (e.g. `defaultDiscountSpread`, `defaultHouseholdDtiCap`, `structuralReserveRatio`) → where it's *applied*: the housing-LTV and capital-ratio levers both flow through `macroprudentialModifier` in `step.ts` (`macropruModifier = macroprudentialModifier(…)`), but only the LTV leg is gated by the per-sector `housingLtvAffected` flag in `sectors.ts` — the capital-ratio leg (`capAdj`) scales credit in *every* sector; the DTI cap gates the positive credit impulse in `households.ts` (`stepTiers`, via `dtiCap`/`dtiCapGateBand`) → and the **UI bridge** in `store.ts` (`PendingDecisions`, `pendingFromMacro`, `buildDecisionsFromPending`, `INITIAL_PENDING`). A new lever is a *five-site* change — see "The state & UI layer". |
+| **FX / currency looks wrong** | `peerStep.ts`: `stepFx` (bilateral-vs-home cross-rate update + PPP `fxAnchor` reversion) and `computeNationTrade` (multilateral effective index + net-export drag off a frozen prev-frame). Home FX intervention is routed in `step.ts` (the "3c. FX intervention + trade-weighted FX index" block). See "Player tools → FX intervention" and "Trade / FX coupling". |
+| **Credibility / inflation expectations** | `step.ts` pipeline steps 11 (two-horizon expectations: `inflationExpected` anchor + `inflationExpectedShort`, with `expectationsAnchorFloor`) and 12 (credibility incl. `warrantedRate` policy-error erosion). Market-side signals — `inflationRiskPremium`, `breakeven` — in `markets.ts`. See "Known weak spots → Credibility & expectations". |
+| **A new event / chaining / archetype affinity** | `events.ts`: the `EventTemplateId` catalog + `EVENT_TEMPLATES`, `aggregateCountryEffects`, `relevanceOf`/`nationEventLog`. Chain successors are spawned in `step.ts` (`maxChainDepth`, the `"chain:"+ownerId` sub-stream). See "What's genuinely simulated → World events". |
+| **The chair / traits / the confirmation vote** | `traits.ts` (`ChairTraitId` catalog + `ChairModifierEffects` + `combineModifiers`), `election.ts` (the pure `beginElection`/`castConfirmationVote`/`confirmReappointment`/`installChallenger` state machine), `chairmen.ts` (records/tenure). Peer governors reuse all of it via `governors.ts`. See "What's genuinely simulated → Chairmen, traits…". |
+| **The quarter loop / save / observer mode** | `store.ts`: `nextQuarter` (animated 13-tick loop + `animationToken` guard), `skipAnimation` (reuses the snapshotted `activeDecisions`), `viewedCountryId` + `useViewed.ts` (nation-POV read-only swap to a synthetic run), the four election action wrappers (`standForConfirmation`/`stepAside`/`pickCard`/`acknowledgeDefeat`). Serialization in `persistence.ts` (`SCHEMA_VERSION`). See "The state & UI layer". |
+| **"Is a run realistic?" (decades-long trajectories)** | The `*.measure.test.ts` harnesses — print-only diagnostics, run `--reporter=verbose`: `recessionary-bias` (spiral/drift), `extreme-policy`, `spiral-sweep` (`SWEEP_SEEDS=1000` gate), `phase9-content` (`MEAS_SEEDS=40 MEAS_YEARS=150`), `foreign-nations`, `trait-stability`. See "Verification → Measurement harnesses". |
+| **Tuning a number** | `config.ts` first (global `SimConfig`/`DEFAULT_CONFIG` "physics"). But per-*nation* statics live on `NationProfile` (`types.ts`), per-*sector* in `SectorParams` (`sectors.ts`), per-*tier* in `TierParams` (`households.ts`), and the CB reaction function in `CentralBankParams` (`founder.ts`). See "Calibration philosophy" and "Config & type navigation". |
+| **The rules before editing the sim** | "Invariants you must not break" — the per-tick RNG discipline, `× DT` weekly scaling, frozen prev-frame cross-nation reads, `noiseRng`-not-`rng` for releases, soft-limiters, and the spiral-stability gate. Read it before touching `step.ts` steps 6–8/11–12. |
+
+---
+
 ## The shape of it
 
 - **Frontend & sim:** TypeScript + React + Vite SPA, browser-only, no backend.
@@ -267,7 +286,7 @@ These have real internal dynamics worth trusting and building on:
     templates.)
 - **Chairmen, traits & the confirmation vote** (`src/sim/traits.ts`, `src/sim/election.ts`,
   `src/sim/chairmen.ts`) — a **gamified reputation-progression** layer (rework 2026-06; plan in
-  `planning/chairman-traits-progression-plan.md`). The chair carries a LIST of **all-positive,
+  `planning/chairman-traits-progression-plan.md` *(gitignored — local workspace)*). The chair carries a LIST of **all-positive,
   specialised** trait buffs (18-trait catalog, 1:1 field↔trait mapping, tier 1/2/3 scaling at
   0.5/1.0/**2.0**). The player picks one signature trait at tier 3 at setup and **earns more only by
   surviving the 5-year reappointment**, reframed as a **13-ballot board confirmation vote**
