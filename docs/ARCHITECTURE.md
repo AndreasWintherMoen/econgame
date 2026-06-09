@@ -75,7 +75,13 @@ outside the deterministic core.)
 ## The step pipeline
 
 `step(prev, decisions, rng, config = DEFAULT_CONFIG, mods = NEUTRAL_MODIFIERS)` in
-`src/sim/step.ts` returns `{ state, events }`. One weekly tick, in order:
+`src/sim/step.ts` returns `{ state, events }`. The numbered list below is the **logical**
+decomposition of one weekly tick, grouped by topic. The **actual call order is world-first**:
+`step()` runs the events pre-pass, the background shocks, peer evolution, and home's FX-intervention
++ trade, and only *then* steps **home** through the same `stepCountry` engine the peers use — so
+home's per-economy stages (apply-decisions, guidance, the real-rate/sector/household machinery)
+actually execute last, inside that `stepCountry` call. Order is immaterial to the result (home's
+stages don't read this tick's freshly-rolled event/shock state):
 
 1. **Apply decisions** — policy rate, discount spread, reserve ratio, QE flow (added to the
    CB balance sheet `× DT`), LTV cap, capital-ratio min, household DTI cap. Decision-change
@@ -93,8 +99,11 @@ outside the deterministic core.)
    what makes the world order-independent (a nation's effects can't depend on peer-map order).
 4. **Background shocks** — demand and supply (i.i.d. Gaussian noise, no persistence),
    plus term-premium (slope), level, and commodity AR(1) processes. All weekly-scaled.
-5. **Peers** — each peer steps through the shared `stepCountry` engine; every nation's own
-   trade/FX feeds its OWN output gap via `computeNationTrade` (multilateral, frozen prev-frame).
+5. **Peers, FX & trade** — each peer steps through the shared `stepCountry` engine on its own
+   sub-stream. Then home's **FX intervention** (a standing units/quarter order, with `fxReserves` as
+   the buy-side ammunition constraint → the currency-crisis dynamic) is routed onto the bilateral
+   cross-rates, and `computeNationTrade` (multilateral, home = numeraire, off a frozen prev-frame)
+   derives every nation's effective FX index + net-export drag, feeding its OWN output gap.
 6. **Effective real rate** — blends short and long real rates (the short leg nets out the
     near-term `inflationExpectedShort`, the long leg the long anchor), plus discount-spread,
    reserve, and financial-stress spreads; compared to neutral to get the real-rate gap,
@@ -195,10 +204,13 @@ These have real internal dynamics worth trusting and building on:
     `rampOutQuarters`) instead of a rectangular pulse — financial busts heal slowly, supply
     shocks spike then grind down, build-and-unwind realism. One-shot *triggers* stay instant.
     Default 0/0 = byte-identical.
-  - **Chaining.** A significant (tier ≥ 2) event spawns a causal successor on expiry
-    (creditBoom→creditCrunch, bubblePop→bankFailure, bankFailure→sovereignCrisis), depth-
-    capped. A boom/bust **mutex** keeps opposite phenomena (boom & crunch, stimulus & austerity)
-    from running in one economy at once.
+  - **Chaining.** A significant (tier ≥ 2) event spawns a causal successor on expiry. The 11 chains
+    today: financial cascades (creditBoom→creditCrunch, bubblePop→bankFailure,
+    corporateFraud→bankFailure, bankFailure→sovereignCrisis, techMania→bubblePop), the commodity
+    supercycle's overshoot (commodityBoom→oilGlut), and every strike→wageSettlement (the pay deal that
+    ends the walkout — public-sector / healthcare / transport / industrial / energy). Depth-capped at
+    `maxChainDepth` = 2. A boom/bust **mutex** keeps opposite phenomena (boom & crunch, stimulus &
+    austerity) from running in one economy at once.
   - **Global events hit everyone.** A `globalScope` event's real-economy flow (demand/supply/
     per-sector/credit) lands on **every** nation scaled by its own sector weights — a worldwide
     crop failure guts a farm-heavy economy's output, not just the owner's — while the world
@@ -246,8 +258,9 @@ These have real internal dynamics worth trusting and building on:
   animation + the card draft). **Foreign governors run the EXACT same engine, headless** — they
   accumulate personality-weighted traits over tenure (`governors.ts → rotatePeerGovernors`,
   auto-drafted via `traitAffinity`/`pickBestCard`), feeding their economies through the same
-  `combineModifiers` path home uses (no longer `NEUTRAL_MODIFIERS`); a `≥1000-seed` stability sweep
-  (`trait-stability.measure.test.ts`) confirms the all-positive peer buffs stay bounded.
+  `combineModifiers` path home uses (no longer `NEUTRAL_MODIFIERS`); a stability sweep
+  (`trait-stability.measure.test.ts` — 150 seeds in-suite, verified once at 1200 seeds × 40y)
+  confirms the all-positive peer buffs stay bounded.
 - **Financial stress** — an aggregate index that couples micro stress and abrupt policy
   moves back into the credit channel. A built bank **capital buffer** damps the micro-stress
   inflow (loss absorption — see Player tools, capital ratio).
@@ -386,8 +399,12 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
 1. `make test` — `src/sim/step.test.ts` (core relationships, determinism) and
    `src/sim/scenarios.test.ts` (a harness that prints multi-decade trajectory tables; run
    with `--reporter=verbose` and read the console output).
-2. **Headless trajectory dump** — step the sim from a seed and inspect the key series. Best
-   tool for "does a 30-year run look realistic?" *(Not built yet; worth adding.)*
+2. **Headless trajectory dumps** (`src/sim/*.measure.test.ts`) — step the sim from a seed over
+   multi-decade horizons and print the key series for eyeballing; the best tool for "does a 30-year
+   run look realistic?". These aren't pass/fail gates (assertions are loose coherence guards) — run
+   with `--reporter=verbose` to read the printed tables, e.g.
+   `npx vitest run src/sim/extreme-policy.measure.test.ts --reporter=verbose`. (See "Measurement
+   harnesses" below for what each covers.)
 3. **Playwright** — the store is on `window.__store`, so you can read exact sim values from
    a running game. Use for UI/interaction checks; read numbers via the store, not canvas
    screenshots.
