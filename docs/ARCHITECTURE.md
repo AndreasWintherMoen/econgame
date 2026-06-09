@@ -456,30 +456,56 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
   accelerator off a profitability / nominal proxy (output gap blended with the sector price/margin) —
   is a core, calibrated change deferred to its own scoped task (sweep-gated). *(Design notes are kept
   in the author's local `planning/` workspace, not committed.)*
-- **Forward-guidance — redesigned, MVP BUILT (2026-05-31).** The old single "rate will be X in Y
+- **Forward-guidance — redesigned, BUILT (2026-05/06).** The old single "rate will be X in Y
   quarters" announcement (neutered at long horizons) is **replaced** by a standing **rate path**: the
   yield curve mean-reverts toward the player's published path within its horizon (curve-follows-path,
-  `markets.ts`), so guidance moves long rates and horizon matters. **Surprise→stress**: deviating from
-  the published path spikes financial stress + a credibility nick, scored against a path-vs-inertial
-  baseline with an anti-farming floor (`step.ts`). The path is revisable only at a **forced annual
-  assessment**. UI: a path editor with a live published-vs-market-vs-predicted curve. Spiral-safe via an
-  easing-side cap + output-gap slump-gate (1000-seed sweep, floor unchanged at −18.56%). (The
-  standalone design + as-built docs have since been removed; this bullet is the surviving summary.)
-  **Deferred** (designed, not built): commitments, the ZLB expectations lift, the extraordinary lever,
-  two-sided credibility, and the press-conference Q&A + local-LLM layer. The two-sided-credibility and
-  ZLB-expectations pieces, plus the forward-guidance honesty/anti-farming fixes, are tracked in
-  `planning/credibility-expansion.md` (Strands E / F / A).
-- **Credibility & expectations rework — Phase 1 done, rest planned.** The real policy rate
-  used to be near-rigid because a single `inflationExpected` was both the long anchor and the
-  expectation netted out for the real rate. **Phase 1 (2026-05-31)** split it: a near-term
-  `inflationExpectedShort` now feeds the displayed real rate + IS `shortReal` and breathes with
-  the cycle, guarded by a credibility-scaled deflation floor so the spiral stays bounded (worst-
-  case passive floor unchanged at ~−18%). **Still planned** (the credibility-numbers deep-dive):
-  legibility (breakevens + an inflation risk premium), a reputation-as-track-record accumulator,
-  crisis→credibility feedback, forward-guidance honesty/anti-farming fixes, and an optional
-  two-sided (communication vs. mandate) split — all specced in `planning/credibility-expansion.md`.
-  Hard guardrail throughout: deflation-spiral stability (the ≥1000-seed sweep gates any anchor /
-  expectations / credibility change).
+  `markets.ts`), so guidance moves long rates and horizon matters. How much of the path markets price
+  in is a fixed `pathBelievabilityWeight` nudged by the chair's Plain-Spoken/Cryptic trait — **not**
+  credibility (credibility moves long yields through the separate inflation-risk-premium channel, see
+  the credibility bullet below). **Surprise→stress**: deviating from the published path spikes financial
+  stress + a credibility nick. Since the honesty fixes (Strand A, A1–A3) the surprise is scored against
+  the **absolute announced level** (publish-time rate + every adjustment landed since), blended with the
+  inertial prior rate at a believability weight capped below 1 so a move can't be fully telegraphed away
+  (the anti-farming floor); the stress pulse keeps a small-move dead-band, but the credibility nick is
+  **convex (quadratic) and dead-band-light** (even an un-telegraphed ~25 bp surprise dents your track
+  record), and a deviation FORCED by an extreme exogenous shock is partly forgiven (`shockForgiveness`,
+  `step.ts`). The path is revisable only at a **forced annual assessment**. UI: a path editor with a
+  live published-vs-market-vs-predicted curve. Spiral-safe via an easing-side cap + output-gap
+  slump-gate. (The standalone design + as-built docs have since been removed; this bullet is the
+  surviving summary.) **Deferred** (designed, not built): commitments, the ZLB expectations lift
+  (Strand F), the extraordinary lever, two-sided credibility (Strand E), and the press-conference Q&A +
+  local-LLM layer — tracked in `planning/credibility-expansion.md` *(gitignored)*.
+- **Credibility & expectations rework — Phase 1 + legibility + guidance-honesty + policy-error
+  erosion DONE; rest planned.** The real policy rate used to be near-rigid because a single
+  `inflationExpected` was both the long anchor and the expectation netted out for the real rate.
+  **Phase 1 (2026-05-31)** split it: a near-term `inflationExpectedShort` now feeds the displayed real
+  rate + IS `shortReal` and breathes with the cycle, guarded by a credibility-scaled deflation floor so
+  the spiral stays bounded (the split itself added no new spiral gain). **Shipped since (2026-06):**
+  - **Legibility (Strand C).** A credibility-driven **inflation risk premium** in long yields
+    (`inflationRiskPremium`, `markets.ts`: zero while credibility is at/above its reference, widening as
+    it erodes, gated to upside-inflation risk so it vanishes in a deflation) plus a market-implied
+    **breakeven inflation** series surfaced on the Dashboard (`breakeven`); coeffs `inflationRiskPremium*`
+    in `config.ts`.
+  - **Guidance honesty / anti-farming (Strand A, A1–A3).** Absolute-announced-level surprise scoring,
+    a convex dead-band-light credibility nick, and partial forgiveness of shock-forced deviations
+    (`step.ts`; detailed in the forward-guidance bullet above).
+  - **Policy-error erosion (the difficulty rebalance, step 1).** Credibility now erodes on a wrong
+    *stance*, not just realized inflation: the policy rate's distance from a Taylor-**warranted** rate
+    (`warrantedRate`, a 1.5-inflation / 0.5-gap rule, ZLB-floored so holding at the floor isn't an
+    "error"), beyond a ~150 bp dead-band, docks the credibility target **convexly** (∝ error²) and
+    **speeds** the decay toward it (`credibilityPolicyError{Deadband,Scale,SpeedCoef}`, `config.ts`).
+    This closes the catch-22 where a too-tame inflation print masked reckless policy — a 0%-into-a-boom
+    or 7%-into-a-slump hold now craters credibility even while the anchor keeps realized inflation tame.
+    (Sensible play → ≈0; peers self-govern via Taylor, so theirs ≈0.) It deliberately **deepened** the
+    1000-seed passive-hold floor (~−14.8% → ~−17.7%) — passivity now costs more, but stays bounded and
+    coherent.
+
+  **Still planned:** a reputation-as-track-record accumulator (Strand D), crisis→credibility feedback
+  (Strand B), and an optional two-sided (communication vs. mandate) split (Strand E) — all specced in
+  `planning/credibility-expansion.md` *(gitignored)*. Hard guardrail throughout: deflation-spiral
+  stability — the ≥1000-seed passive-floor sweep (`recessionary-bias.measure.test.ts` /
+  `spiral-sweep.measure.test.ts`, run at `SWEEP_SEEDS=1000`) gates any anchor / expectations /
+  credibility change.
 - **General mechanics audit (done 2026-05).** A full bug/realism/maintainability audit was
   run (the standalone `audit-2026-05.md` write-up has since been removed). Most correctness bugs,
   contained realism gaps, and maintainability items were fixed; the recessionary-bias cluster
