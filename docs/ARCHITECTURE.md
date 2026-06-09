@@ -117,8 +117,12 @@ outside the deterministic core.)
     cycle — realized pass-through + a gap-implied lead, with a credibility-scaled deflation-side
     floor — and feeds ONLY the displayed real rate and the IS `shortReal` leg (step 6), so the
     real policy rate breathes during shocks.
-12. **Credibility** — partial-adjusts toward a target set by inflation deviation; the guidance
-    surprise nick (step 2) and event deltas are applied.
+12. **Credibility** — partial-adjusts toward a target set by BOTH the inflation deviation AND the
+    *policy error*: how far the policy rate sits from the Taylor-warranted rate (`warrantedRate()`, a
+    1.5-inflation / 0.5-gap rule, ZLB-floored), beyond a tolerance dead-band so ordinary smoothing is
+    free. A clearly-wrong stance (e.g. 0% into a boom, 7% into a slump) craters both the level
+    credibility falls toward (convex — `× policyError²`) and how fast it falls, independent of the
+    inflation print. The guidance surprise nick (step 2) and event deltas are then applied.
 13. **Other macro** — potential GDP grows; real GDP = potential × (1 + gap); unemployment
     partial-adjusts toward its Okun target then through a soft frictional floor.
 14. **Markets** — yield curve, term premium, equity index (`src/sim/markets.ts`).
@@ -150,9 +154,17 @@ These have real internal dynamics worth trusting and building on:
   **credit cycle** (builds in a low-rate housing boom, deleverages in a bust), throttled on the
   build-up side by the **household DTI cap** lever (see Player tools).
 - **Markets** (`src/sim/markets.ts`) — yield curve (short ≈ policy rate, plus a small
-  neutral-reversion pull and the level shock; long = expected avg future short rate + term
-  premium), term premium responding to QE (its compression is soft-saturated), equity
-  index (gap-beta + rate-beta + risk premium + noise). Forward guidance makes the expected
+  neutral-reversion pull and the level shock; long = expected avg future short rate + term premium +
+  a credibility-driven **inflation risk premium**), the term premium responding to QE (its compression
+  is soft-saturated), and the equity index (gap-beta + rate-beta + risk premium + noise). The
+  inflation risk premium (`inflationRiskPremium`) is zero while credibility is at/above its reference
+  and widens as credibility erodes — gated to upside-inflation risk, so it vanishes in a deflation
+  (which also keeps it off the deflation spiral's long-rate leg); it's folded into the reported 10y
+  term premium, so the Markets tab responds to credibility, not just QE. Markets also publish a
+  **market-implied (breakeven) inflation** series (`breakeven` = the long inflation expectation + that
+  same risk premium, bounded) — display-only (the sim never reads it back), surfaced on the Dashboard
+  inflation chart as the signal the player reads credibility off: it hugs target while credible and
+  peels away, carrying the widening premium, as faith erodes. Forward guidance makes the expected
   short-rate path mean-revert toward the player's published rate path within its horizon
   (curve-follows-path), reverting toward neutral only past it — see the forward-guidance bullet
   under "Known weak spots & intended reworks".
@@ -525,7 +537,7 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
 | `init.ts` | Initial calm state + run construction. |
 | `sectors.ts` | 10-sector parameters and sector identities. |
 | `households.ts` | 5 income tiers + the default "double trigger". |
-| `markets.ts` | Yield curve, term premium, equity, forward-guidance pricing. |
+| `markets.ts` | Yield curve, term premium (incl. a credibility-driven inflation risk premium), equity, forward-guidance pricing, and market-implied (breakeven) inflation. |
 | `nations.ts` | The single symmetric nation generator: `NATION_SPECS` / `NationId` / `generateCountryEconomy` / `generateWorld` / `sectorParamsFor` — builds home and every peer from one path. |
 | `peers.ts` / `peerStep.ts` | Peer semantic alias (`PeerCountry`) + peer FX (bilateral vs home numeraire) & multilateral trade coupling (`stepFx` / `computeNationTrade`). Peer *economies* run via the shared `stepCountry`. |
 | `founder.ts` | The shared central-bank brain (`centralBankPolicy` / `founderTaylorDecisions`) and its `CentralBankParams` / `DEFAULT_CB_PARAMS` — drives the warmup founder and every peer CB. |
