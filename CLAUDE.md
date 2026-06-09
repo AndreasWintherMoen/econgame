@@ -159,9 +159,10 @@ calibration philosophy, invariants, and known weak spots — see **`docs/ARCHITE
   forward-guidance system (legibility, reputation-as-track-record, crisis→credibility,
   guidance honesty/anti-farming, optional two-sided split). The shipped pieces (two-horizon
   expectations, the rate-path MVP) are as-built in `docs/ARCHITECTURE.md`.
-- **`docs/recessionary-bias-plan.md`** — recessionary-bias realism refinements; the core fixes
-  shipped, with only minor bias-coupled items pending (the FX/trade channel is now subsumed by
-  the multilateral-FX/trade rework).
+
+(The recessionary-bias refinements no longer have a standalone plan doc — the core fixes
+shipped and are as-built in `docs/ARCHITECTURE.md` → "Known weak spots"; the before/after gate
+for that near-unstable cluster is `src/sim/recessionary-bias.measure.test.ts`.)
 
 The foreign peers used to be a thin mean-field stub; that's no longer true. The
 **foreign-nations rework** (done 2026-06) made the 5 peers **full home-parity economies** —

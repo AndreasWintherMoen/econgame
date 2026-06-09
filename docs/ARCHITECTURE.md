@@ -419,9 +419,10 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
   - **Kept by design:** the net-negative event catalog and the passivity deflation-spiral (a
     fixed rate *should* be unstable — Taylor principle; Fix 2 only caps its magnitude).
   - **Still pending:** the minor bias-coupled items (tier steady-state benchmark, the
-    `commonDemandLoading` 0.78 average, AR-vs-noise sigma) and the FX/trade re-tune. Read
-    **`docs/recessionary-bias-plan.md`** before touching the IS/stress/expectations machinery,
-    the neutral-rate definition, or the warmup.
+    `commonDemandLoading` 0.78 average, AR-vs-noise sigma) and the FX/trade re-tune. Before
+    touching the IS/stress/expectations machinery, the neutral-rate definition, or the warmup,
+    re-run **`src/sim/recessionary-bias.measure.test.ts`** (the before/after gate for this
+    near-unstable cluster) — the standalone plan doc has been removed.
 - **Foreign nations rework — DONE (2026-06).** Was "the known weak point" — the peers are now a
   **full simulation with home parity**: each runs the same `stepCountry` engine (real sectors,
   household tiers, markets, procedural governors), coupled by multilateral trade/FX/commodity
@@ -483,7 +484,7 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
   run (the standalone `audit-2026-05.md` write-up has since been removed). Most correctness bugs,
   contained realism gaps, and maintainability items were fixed; the recessionary-bias cluster
   (above) and a few calibration-coupled FX/trade items were deferred to focused follow-ups — see
-  `docs/recessionary-bias-plan.md`.
+  the recessionary-bias bullet above.
 
 ---
 
