@@ -409,6 +409,107 @@ output gap (`MacroState.worldDemandGap`) is computed once per tick and feeds the
 
 ---
 
+## Config & type navigation
+
+Two of the most-referenced files in the sim — `config.ts` (173 fields, 923 lines) and the
+scattered domain-type files — have no top-level index. This section is the drill-down the
+File map points at: where a given knob lives, where heterogeneity belongs, the closed-union
+vocabulary, and the trait↔config bridge that silently rots.
+
+### Where parameters live: the four-place split
+
+`config.ts` is **not** the only home for tunables. There are five distinct stores, with a
+hard placement rule: **global "physics" → `config.ts`; what makes one nation/sector/tier
+differ → its own profile/params struct, never global `config`.**
+
+| Store | Defined in | Holds | Rule of thumb |
+|---|---|---|---|
+| `SimConfig` / `DEFAULT_CONFIG` | `config.ts:3` / `config.ts:638` | Global physics — every coefficient shared by *every* nation (IS lags, Phillips slopes' weights, credibility speeds, event budgets, soft-cap widths). | "How the world works." |
+| `NationProfile` | `types.ts:89` | Per-nation macro statics carried on each `CountryEconomy.profile`: `neutralRealRate` (r\*), `gdpShareVsHome`, `openness`, signed `commodityExposure`, `fxPersistence` / `fxShockSigma` / `fxUipStrength`. | "What makes *this* nation different." |
+| `SectorParams` | `sectors.ts:13` | Per-sector statics: `rateSensitivity` (β_IS), `persistence`, `pcSlope`, `initialLeverage`, `creditElasticityToRate`, the output/CPI/employment weights. Archetypes override only *composition* (the weight vectors + selected `initialLeverage` / `creditElasticityToRate`), never the dynamics knobs (`persistence`, `pcSlope`, `rateSensitivity`) — `archetypes.ts:23`. | "What makes housing ≠ healthcare." |
+| `TierParams` | `households.ts:8` | Per-income-tier statics: `incomeShare`, `initialDebtToIncome`, `variableRateExposure`, `mpc`, `savingsRate`, `cyclicality`, `liquidityCap`, `assetExposure`. | "What makes the bottom quintile ≠ the top." |
+| `CentralBankParams` / `DEFAULT_CB_PARAMS` | `founder.ts:47` / `founder.ts:120` | The CB *reaction function* — Taylor coefs, smoothing, macropru gains, FX-intervention regime, RRR gains. The shared brain every nation (warmup founder + peers) runs; `archetypeBaseParams` + `effectiveCbParams` (`governors.ts`) differentiate it. | "How a central bank decides," not "how the economy responds." |
+
+The footgun: `config.ts` is the obvious first stop, so a task like "make housing more
+rate-sensitive" or "make the petrostate more commodity-exposed" sends you there — but those
+knobs are in `SectorParams.rateSensitivity` and `NationProfile.commodityExposure`. Conversely,
+adding a *per-nation-varying* knob to global `config` violates the no-privileged-home value
+(`nations.ts:1-11` spells out that per-nation CB behaviour lives in `CentralBankParams`
+[differentiated in `governors.ts`], not here).
+
+### `config.ts` parameter map
+
+`SimConfig` (the interface, `config.ts:3-636`) and `DEFAULT_CONFIG` (the values,
+`config.ts:638-923`) are **two parallel lists kept in sync by hand** — add a field to one and
+you must add it to the other (TypeScript catches a missing value, not a mis-ordered or
+mis-grouped one). Only 13 informal `// ---` markers exist; several large blocks run
+unlabelled. Index by subsystem:
+
+| Subsystem | Field-name prefixes / examples | Read in the step pipeline (`step.ts` unless noted) |
+|---|---|---|
+| IS / transmission | `isLagQuarters`, `isLongRateWeight`, `isDiscountSpreadSensitivity`, `defaultDiscountSpread` | §6 effective real rate; lag ring-buffer `realRateGapBuffer` |
+| Reserves | `structuralReserveRatio` (per-archetype `Record<ArchetypeId,number>`), `reservesDampening` | §6 reserve spread |
+| Phillips | `pcExpectationsBase`, `pcExpectationsCredibilityWeight` | §7 sector inflation (`sectors.ts`) |
+| Okun / unemployment | `okunCoef`, `unemploymentAdjustSpeed`, `unemploymentFrictionalFloor`, `unemploymentFloorScale` | §13 |
+| Credibility | `credibilityAdjustSpeed`, `credibilityDecayDeviationCoef`, `credibilityDeviationScale`, `credibilityPolicyError{Deadband,Scale,SpeedCoef}` | §12 (`warrantedRate()` policy-error erosion) |
+| Cushioning / expectations | `fiscalStabilizerStrength`, `expectationsAnchorFloor`, `expectationsShort{Passthrough,GapSensitivity,AdjustSpeed,DeflationBreathe}`, `stressSpread{Soft,Hard}Cap` | §6 (short leg), §8 (cushion), §11 (anchor) — the spiral-stability cluster |
+| Shocks / events | `demandShockSigma`, `supplyShockSigma`, `sectorShockMultiplier`, `eventTriggerMultiplier`, `domesticEventBudgetPerQuarter`, `homeDomesticBudgetShare`, `intlEventPerQuarterProb`, `maxChainDepth`, `chainProbabilityScale`, `crisis*` (vulnerability gate) | §3 events pre-pass (`events.ts`), §4 background shocks |
+| Measurement noise | `cpiNoiseSigma`, `gdpNoiseSigma`, `unemploymentNoiseSigma`, `household*NoiseSigma`, `sectorContributionNoiseSigma` | release-time only (`publish.ts`, drawn from the dedicated `noiseRng`, not the economy `rng`) |
+| Term premium / markets | `termPremiumPerYear`, `cbBalanceSheetNeutral`, `qeTermPremiumElasticity`, `inflationRiskPremium{Scale,CredRef}`, `tpShock*`, `levelShock*`, `expectationsMeanReversionYears` | §14 (`markets.ts`) |
+| Forward guidance | `pathBelievabilityWeight`, `pathMaxEasingPull`, `pathEasingSlumpFloor`, `surpriseFloorWeight`, `surpriseCred{Scale,MaxNick}`, `shockForgiveness{Threshold,Ramp,Max}` | §2 (surprise→stress/cred), `markets.ts` (curve-follows-path) |
+| Equity | `equityGapBeta`, `equityRateBeta`, `equityNoiseSigma`, `equityRiskPremium` | §14 (`markets.ts`) |
+| Initial conditions | `initial*` (Inflation, Unemployment, Credibility, PolicyRate, CbBalanceSheet, FxReserves, EquityIndex, …), `nominalRateFloor`, `default{HousingLtvCap,CapitalRatioMin,HouseholdDtiCap}`, `housingLtvReference`, `capitalRatioReference` | `init.ts` / `nations.ts`; defaults are lever zero-points |
+| Capital buffer | `capitalBufferAdjustSpeed`, `capitalBufferCushion{Gain,Floor}` | §10 financial-stress cushion |
+| FX / trade / commodity | `tradePeerGapElasticity`, `tradeFxElasticity`, `fxInterventionElasticity`, `fxRoutingElasticity`, `fxPppReversion`, `commodity*` (Shock/Cycle σ+persistence, OutputElasticity, CostPushElasticity, FxElasticity, WorldDemandGain, EventMeanOffset), `peerInit*Sigma` | §5 (`peerStep.ts`: `stepFx` / `computeNationTrade`), §4 commodity AR(1) |
+| Households / tiers | `dsr*` (Amortization, MortgageSpread, InterestScaler, SavingsIncomeScaler, Reprice*), `tierDefault*`, `leverageFragilityGain`, `householdDti*` (CreditGain, Reversion, Soft/HardBand), `dtiCapGateBand`, `precautionarySaving*`, `share*` (income-share dynamics), `tierConsumption*` | §9 (`households.ts`) |
+| Election / traits | `termLengthQuarters`, `reappointment*`, `electionWinProb{Floor,Ceil}`, `newChairCred{Baseline,Recovery}` | `election.ts`, `chairmen.ts` (end-of-quarter, not per-tick) |
+| Stress composition | `financialStress*` (Decay, Sector/HouseholdWeight, SmallMoveThreshold, Reserve/Discount/PolicyRateSensitivity, ToSpread), `structuralCreditTrendAnnual`, `creditProcyclicality`, `sectorStress*`, `tierStress*` | §10 (stress); `creditProcyclicality` is the financial accelerator |
+
+### Domain type vocabulary
+
+The strict-id convention (CLAUDE.md) mandates importing each closed union from its one
+source of truth, never redeclaring it or falling back to bare `string`. The closed domains
+and their member counts (counted from the unions themselves):
+
+| Type | Members (count) | Defined in |
+|---|---|---|
+| `ArchetypeId` | `advancedServices`, `energyExporter`, `emergingAgrarian`, `financialHub`, `diversifiedEmerging`, `mfgHeavyweight` (**6**) | `archetypes.ts:39` |
+| `SectorId` | housing, finance, mfgDurable, mfgNondurable, energy, tech, retail, healthcare, government, agriculture (**10**) | `sectors.ts:1` |
+| `NationId` / `NATION_IDS` | `home`, `peer-1` … `peer-5` (**6**); `NationId = (typeof NATION_IDS)[number]` so list and type can't drift | `nations.ts:39` (const) / `:53` (type) |
+| `TierId` | `t1`, `t2`, `t3`, `t4`, `t5` (**5**) | `households.ts:6` |
+| `EventTemplateId` | the 17 originals + 22 Phase-9 additions = **39** | `events.ts:30` |
+| `EventKind` | `decision`, `shock`, `release`, `milestone` (**4**) | `types.ts:379` |
+| `EventRelevance` | `domestic`, `abroad`, `worldwide`, `irrelevant` (**4**) | `types.ts:386` |
+| `ChairTraitId` | the trait catalog ids (**18**, 1:1 with `CHAIR_TRAITS`) | `traits.ts:22` |
+| `Tier` (trait tier) | `1` \| `2` \| `3` (**3**); scales via `TIER_FACTORS` 0.5 / 1.0 / 2.0 | `traits.ts:17` |
+
+(`structuralReserveRatio` is typed `Record<ArchetypeId, number>` — a worked example of keying
+a map against the union so a missing archetype is a build error.)
+
+### The trait↔config coupling — and the "dead field" invariant
+
+`ChairModifierEffects` (`traits.ts:57`) has **18 optional fields**, each named to mirror the
+config knob it scales. A chair's collected traits are merged into a `ChairModifiers` by
+`combineModifiers` (`traits.ts:460`); `step.ts` / `markets.ts` / `households.ts` then read each
+field and bend the matching `DEFAULT_CONFIG` value. Examples of the 1:1 naming:
+
+- `credibilityDecayMultiplier` × the credibility partial-adjustment speed (built from `credibilityAdjustSpeed`) — slows credibility erosion
+- `pathBelievabilityMultiplier` × `pathBelievabilityWeight` (guidance moves long rates harder)
+- `capitalBufferCushionMultiplier` × `capitalBufferCushionGain`
+- `dtiGateBandMultiplier` × `dtiCapGateBand`
+
+**Invariant: a `ChairModifierEffects` field with no live consumer outside `traits.ts` is
+DEAD** — and nothing makes it a compile error. The guidance redesign once orphaned several
+(`forwardGuidance*` / `guidanceHit`/`MissPenalty`) when it removed the config knobs they fed;
+they kept type-checking while doing nothing. The inverse is just as silent: rename or repurpose
+a config field and its matching trait multiplier quietly goes inert. So when you touch a config
+knob, grep `traits.ts` for a multiplier riding on it; when you add a modifier field, confirm a
+real consumer reads it. As of this writing all 18 fields have a live consumer (`step.ts`,
+`markets.ts`, `households.ts`, `chairmen.ts`/`election.ts`); re-verify after any guidance or
+config refactor.
+
+---
+
 ## Save / load
 
 `src/state/persistence.ts` serializes the `RunState` to IndexedDB (autosave each quarter +
