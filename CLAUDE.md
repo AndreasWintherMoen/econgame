@@ -153,6 +153,9 @@ Three tiers, cheapest first:
 
 For the full as-built model — the step pipeline, what's genuinely simulated vs. stubbed,
 calibration philosophy, invariants, and known weak spots — see **`docs/ARCHITECTURE.md`**.
+Before editing the sim, scan its **"Invariants you must not break"** checklist — those rules
+(RNG discipline, `× DT` scaling, frozen prev-frame reads, the spiral-stability gate) fail
+*silently* if broken.
 
 ## The docs
 
