@@ -14,7 +14,7 @@ Your headline tool — the rate banks charge each other overnight. Every other r
 - **What to watch**: inflation vs. target, output gap, credibility (markets penalise you for tolerating drift).
 
 ### Rate path (forward guidance)
-Your published **rate path** — a schedule of planned rate *moves* (a ± adjustment at a quarter you choose; the rate holds steady between them). It isn't a single promise about one future date; it's the whole trajectory you're signalling. Markets price it *proportional to your credibility* — a highly-credible chair moves long yields just by publishing a path; a low-credibility chair barely moves them. Within the path's horizon the yield curve leans toward your schedule, then drifts back to neutral beyond it. This is how you move **long** rates without touching today's short rate (e.g., signal "lower for longer" in a recession, or a gradual hiking cycle to cool things slowly).
+Your published **rate path** — a schedule of planned rate *moves* (a ± adjustment at a quarter you choose; the rate holds steady between them). It isn't a single promise about one future date; it's the whole trajectory you're signalling. Markets price in a large share of your published path: within its horizon the yield curve leans toward your schedule, then drifts back to neutral beyond it. (How much of the path markets lean on is mostly a fixed weight, nudged by your communication style as chair — a plain-spoken chair gets a bit more of it priced in, a cryptic one less — *not* by your credibility.) Credibility moves long rates through a **separate** door: as it erodes, investors demand a fatter inflation-risk premium, which lifts long yields on its own. This is how you move **long** rates without touching today's short rate (e.g., signal "lower for longer" in a recession, or a gradual hiking cycle to cool things slowly).
 
 - **Annual cadence**: you set the path once a year, at a forced **Q1 assessment** — you can't advance past Q1 until you've revised it or confirmed it. The rest of the year it's locked and you live with your forecast. It carries forward: each new year the moves you already scheduled are pre-loaded, so you review and adjust rather than start from scratch.
 - **Deviating costs you**: if your actual rate move surprises markets versus what your published path led them to expect, that spikes **financial stress** and takes a **small credibility nick**. Following your own path is roughly free; springing a move nobody saw coming — or promising a move you never deliver — is what hurts. (Even a perfectly telegraphed move isn't *entirely* free — you can't farm zero-surprise moves.)
@@ -33,10 +33,11 @@ What banks pay to borrow directly from the central bank. The *spread* over the p
 - **Narrow the spread**: easier credit, modest stimulus.
 
 ### Reserve ratio
-Fraction of deposits banks must hold (default 10%). A direct lever on credit creation.
+Fraction of deposits banks must hold — a blunt, direct lever on credit creation. What matters is how far you move it *above your own structural baseline*, which is the neutral, zero-effect point.
 
-- **Raise** (e.g., to 12%): banks lend less. Tightens broadly without a rate move.
-- **Lower** (e.g., to 8%): banks lend more — every dollar of deposits supports more credit.
+- **Your advanced economy starts near 0%** — a vestigial requirement, held dormant. So for you this is effectively a *one-way* lever: you raise it above baseline to tighten. (Emerging-market central banks instead carry a meaningful structural requirement — roughly 8–12% — and actively work it up and down against the credit cycle.)
+- **Raise it above baseline**: banks lend less. Tightens broadly without a rate move — the further above your baseline, the harder the brake.
+- **Cut back toward baseline**: eases credit again, but only meaningful if you'd previously raised it. There's no easing *below* the baseline (the floor is zero), so once you're back at baseline, "lower" has nowhere to go.
 - Effect is unsubtle and immediate; not a finetuning instrument.
 
 ### QE / QT (quarterly amount)
@@ -56,6 +57,13 @@ Maximum loan-to-value for mortgages (default 80%).
 - **Tighten** (e.g., to 60%): mortgage credit slows sharply, housing-sector leverage falls. Doesn't affect retail/healthcare/etc.
 - **Loosen**: housing credit accelerates, leverage builds — fine in a recession, dangerous if a bubble's brewing.
 - **When to use**: housing is overheating but the rest of the economy is fine, and you don't want to hammer everyone with a rate hike.
+
+### Household DTI cap
+A ceiling on how much households can borrow relative to income (default 300% of income, and **non-binding by default** — it starts above the leverage even the deepest boom reaches, so it does nothing until you tighten it).
+
+- **Tighten** (e.g., to 250%): throttles the *build-up* of household debt during a credit boom. It bites first on the most-stretched households (everyone shares one cap, so the most-levered tiers hit it first), and only while borrowing is actually accelerating — it never forces households to deleverage below their normal level.
+- **Loosen**: lets household borrowing run further before the brake engages.
+- **When to use**: household balance sheets are stretching in a boom and you want to lean specifically on *household* leverage — distinct from the LTV cap (mortgage credit only) and the capital ratio (all sectors at once).
 
 ### Capital ratio minimum
 Minimum bank capital (default 10%). A blunt brake on *all* sectors at once.
@@ -78,7 +86,7 @@ Think of yourself as having three layers of tools, in order of bluntness:
 
 1. **The rate** does ~80% of the work. Move this first.
 2. **Discount/reserve/QE** are secondary — for when the rate alone isn't enough or has limits (zero lower bound).
-3. **LTV / capital ratio / FX** are surgical. Use them when one sector is misbehaving but the rest of the economy is fine.
+3. **LTV / DTI / capital ratio / FX** are surgical. Use them when one sector — or households specifically — is misbehaving but the rest of the economy is fine.
 
 A few rules of thumb:
 - **Lag**: nothing happens immediately. ~2 quarters before the rate hits demand, ~3-4 before inflation responds. Don't keep tightening just because last quarter looked the same.

@@ -10,6 +10,25 @@ guide, see `POLICY.md`.
 
 ---
 
+## Where to look for X (orientation map)
+
+A symptom/topic → file index for the cold-start hunt. When code and a row disagree, the
+code wins — fix the row. Section names in the right column point elsewhere in this doc.
+
+| If you're chasing… | Open… |
+|---|---|
+| **A lever "does nothing"** | Its default in `config.ts` (e.g. `defaultDiscountSpread`, `defaultHouseholdDtiCap`, `structuralReserveRatio`) → where it's *applied*: the housing-LTV and capital-ratio levers both flow through `macroprudentialModifier` in `step.ts` (`macropruModifier = macroprudentialModifier(…)`), but only the LTV leg is gated by the per-sector `housingLtvAffected` flag in `sectors.ts` — the capital-ratio leg (`capAdj`) scales credit in *every* sector; the DTI cap gates the positive credit impulse in `households.ts` (`stepTiers`, via `dtiCap`/`dtiCapGateBand`) → and the **UI bridge** in `store.ts` (`PendingDecisions`, `pendingFromMacro`, `buildDecisionsFromPending`, `INITIAL_PENDING`). A new lever is a *five-site* change — see "The state & UI layer". |
+| **FX / currency looks wrong** | `peerStep.ts`: `stepFx` (bilateral-vs-home cross-rate update + PPP `fxAnchor` reversion) and `computeNationTrade` (multilateral effective index + net-export drag off a frozen prev-frame). Home FX intervention is routed in `step.ts` (the "3c. FX intervention + trade-weighted FX index" block). See "Player tools → FX intervention" and "Trade / FX coupling". |
+| **Credibility / inflation expectations** | `step.ts` pipeline steps 11 (two-horizon expectations: `inflationExpected` anchor + `inflationExpectedShort`, with `expectationsAnchorFloor`) and 12 (credibility incl. `warrantedRate` policy-error erosion). Market-side signals — `inflationRiskPremium`, `breakeven` — in `markets.ts`. See "Known weak spots → Credibility & expectations". |
+| **A new event / chaining / archetype affinity** | `events.ts`: the `EventTemplateId` catalog + `EVENT_TEMPLATES`, `aggregateCountryEffects`, `relevanceOf`/`nationEventLog`. Chain successors are spawned in `step.ts` (`maxChainDepth`, the `"chain:"+ownerId` sub-stream). See "What's genuinely simulated → World events". |
+| **The chair / traits / the confirmation vote** | `traits.ts` (`ChairTraitId` catalog + `ChairModifierEffects` + `combineModifiers`), `election.ts` (the pure `beginElection`/`castConfirmationVote`/`confirmReappointment`/`installChallenger` state machine), `chairmen.ts` (records/tenure). Peer governors reuse all of it via `governors.ts`. See "What's genuinely simulated → Chairmen, traits…". |
+| **The quarter loop / save / observer mode** | `store.ts`: `nextQuarter` (animated 13-tick loop + `animationToken` guard), `skipAnimation` (reuses the snapshotted `activeDecisions`), `viewedCountryId` + `useViewed.ts` (nation-POV read-only swap to a synthetic run), the four election action wrappers (`standForConfirmation`/`stepAside`/`pickCard`/`acknowledgeDefeat`). Serialization in `persistence.ts` (`SCHEMA_VERSION`). See "The state & UI layer". |
+| **"Is a run realistic?" (decades-long trajectories)** | The `*.measure.test.ts` harnesses — print-only diagnostics, run `--reporter=verbose`: `recessionary-bias` (spiral/drift), `extreme-policy`, `spiral-sweep` (`SWEEP_SEEDS=1000` gate), `phase9-content` (`MEAS_SEEDS=40 MEAS_YEARS=150`), `foreign-nations`, `trait-stability`. See "Verification → Measurement harnesses". |
+| **Tuning a number** | `config.ts` first (global `SimConfig`/`DEFAULT_CONFIG` "physics"). But per-*nation* statics live on `NationProfile` (`types.ts`), per-*sector* in `SectorParams` (`sectors.ts`), per-*tier* in `TierParams` (`households.ts`), and the CB reaction function in `CentralBankParams` (`founder.ts`). See "Calibration philosophy" and "Config & type navigation". |
+| **The rules before editing the sim** | "Invariants you must not break" — the per-tick RNG discipline, `× DT` weekly scaling, frozen prev-frame cross-nation reads, `noiseRng`-not-`rng` for releases, soft-limiters, and the spiral-stability gate. Read it before touching `step.ts` steps 6–8/11–12. |
+
+---
+
 ## The shape of it
 
 - **Frontend & sim:** TypeScript + React + Vite SPA, browser-only, no backend.
@@ -72,10 +91,42 @@ outside the deterministic core.)
 
 ---
 
+## Invariants you must not break
+
+These are the load-bearing rules that, when violated, fail **silently** — no compile error, usually no failing test — and corrupt determinism, save-compat, peer-order-independence, or calibration. Scan this before editing the step pipeline. (When code and this doc disagree, the code wins — fix the doc.)
+
+1. **One master RNG draw per tick; everything else is a salted sub-stream.** `step` draws exactly one entropy value from the master `rng` per tick (`tickEntropy = nextU32(rng)`, `step.ts:1217`), then derives every per-scope stream from it via `subStream(tickEntropy, salt)` (`rng.ts:55-60`): the world stream (`WORLD_SALT`), home's economy (`HOME_SALT`), one per peer (salted by `hashStringToU32(id)`), and per-nation event streams (`"evt:"+id`, `"chain:"+ownerId`). The master therefore advances by **one** draw regardless of how much any sub-stream consumes (`step.ts:1210-1219`). **Adding a stray `rng.next()` / `nextU32(rng)` in the tick body shifts every downstream draw and breaks determinism + save-compat.** New randomness goes through a `subStream`, never the master.
+
+2. **Within a sub-stream the draw ORDER is fixed — append, never splice.** A sub-stream is reproducible only if its draw *sequence* is preserved. In `stepCountry` the order is per-sector **demand-then-supply** across the sectors (`step.ts:529-538`, inside the `sectorParams.map`), *then* the markets draw (`computeMarkets`, `step.ts:893-897`). In `stepPeerNation` it is demand, supply, tpShock (`step.ts:1025-1038`), then `stepCountry`, then `stepFx` (`step.ts:1092`, `1104`). Inserting a new draw in the middle, or reordering two existing draws, yields a **different economy from the same seed** even though the master advanced identically. New draws go at the **END** of the relevant sub-stream's sequence. The determinism test (`step.test.ts:165`, `expect(a).toEqual(b)`) catches this — expect it to go red.
+
+3. **Scale every per-quarter term to weekly, or it runs ~13× too strong.** The engine ticks weekly; config coefficients are per-quarter. A flow needs `× DT`; an AR(1) state needs `arPersistWeekly`/`arSigmaWeekly`; a partial-adjustment speed `partialAlphaWeekly`; i.i.d. noise `noiseSigmaWeekly` (`time.ts`). **Nothing compiles-checks or tests this** — an unscaled term simply applies 13× per quarter and silently over-drives the sim. When you add a term, scale it the same way the surrounding code does (`ARCHITECTURE.md:47-51`).
+
+4. **Cross-nation reads use the FROZEN prev-tick frame.** Trade/FX coupling reads `prev` state, never this-tick peer state: `computeNationTrade(self, partners)` is RNG-free and reads partners' `outputGap`/`fxVsHome` off a frozen frame (`peerStep.ts:104-123`); `stepPeerNation` builds its partners from `prevWorld` + `prevWorld.peers` (`step.ts:1064-1068`) and feeds `stepFx` home's **prev** rate (`step.ts:1109`). The one-tick lag is what makes the N×N web acyclic and **peer-order-independent**. Reading this-tick peer state would create same-tick circularity and make the result depend on peer-map order.
+
+5. **Measurement noise draws from `noiseRng`, never the economy `rng`.** Stat-release noise uses the dedicated `RunState.noiseRng` (`types.ts:457-462`), kept separate so publication frequency never perturbs the trajectory — a given seed yields the identical economy whether stats print monthly, quarterly, or never. Drawing release noise from `rng` silently breaks that invariant.
+
+6. **Soft limiters for new bounded quantities; hard clamps only for true invariants.** Use `softClamp` / `softFloor` (`clamp.ts:18`, `46`) so charts approach extremes smoothly instead of slamming into flat absorbing lines. Reserve hard `Math.min`/`Math.max` for genuine invariants (credibility ∈ [0,1], non-negative indices, the `fxVsHome ∈ [0.2, 5.0]` clamp, `peerStep.ts:79`).
+
+7. **Home steps LAST.** The world loop runs the event pre-pass, background shocks, and every peer (`step.ts:1449`), *then* routes home's FX intervention onto the resolved peers (`routedPeers`, `step.ts:1531-1541`) and only then computes home's trade and steps home through `stepCountry` (`step.ts:1549`, `1575`). Home's `computeNationTrade` reads the **already-resolved routed peers** non-circularly because home is last (`step.ts:1542-1549`). Moving home earlier would make it read stale or unrouted peers.
+
+8. **Symmetric engine, asymmetric storage — `MacroState extends CountryEconomy`.** The same `stepCountry` engine advances every nation, but the storage is *not* a symmetric `nations[]` array. `MacroState extends CountryEconomy` (`types.ts:274`), so **home's economy IS the top level** — `state.policyRate` is home's rate, `state.outputGap` is home's gap, etc. The 5 peers live in `state.peers` as plain `CountryEconomy` (`types.ts:300`), and the world-global fields (`week`, `commodityShock`/`commodityCycle`, `levelShock`, `worldDemandGap`, `activeEvents`, `peers`) exist **only** on `MacroState`, never on a `CountryEconomy` — so a peer carries no world state and there is no recursion (`types.ts:156-162`, `275-302`). Do **not** "fix" this asymmetry to match the no-privileged-home *value* (which governs the engine, not the storage) — the entire UI/save layer reads `state.policyRate` and friends, and reshaping it into a `nations[]` array breaks all of it. The reconciliation: symmetric engine, home hoisted onto `MacroState`, peers in `state.peers`.
+
+9. **AI central banks see TRUE state; the player sees released stats.** Both the warmup founder (`ARCHITECTURE.md:62-63`) and every peer governor read the true, no-lag macro state by design (`centralBankPolicy(prevPeer, …)`, `step.ts:1015-1021` — the comment flags released-stats parity as a *deferred* refinement, not an oversight). The player, by contrast, reads the noisy lagged releases (`publish.ts`). The known player-facing true-state leaks (the output-gap panel, the TopBar "true (analyst est.)" peek) are **accepted, not bugs** — don't route peer CBs through released stats, and don't re-litigate those UI leaks as if they were defects.
+
+10. **The deflation-spiral stability gate.** The passive (fixed-rate) deflation spiral is **near-unstable by design** (a fixed rate *should* be unstable — Taylor principle). What actually caps it is **the anchor, not the soft clamps**: the `expectationsAnchorFloor` on the long expectations weight (`step.ts:734-750`) plus the credibility-scaled deflation floor on the short series (`step.ts:764-785`, which adds *no* new responsiveness to the spiral loop). The stress→spread `softClamp` is only a cushion. Therefore **any change to the IS / stress / expectations / credibility / anchor machinery MUST re-run the ≥1000-seed passive-floor sweep before *and* after** — a plausible-looking tweak can flip a stable economy into a tail-only cartoon spiral that `make test` never shows. The gate is `recessionary-bias.measure.test.ts` and `spiral-sweep.measure.test.ts` (run at `SWEEP_SEEDS=1000 … --reporter=verbose`; the default 250 seeds is deliberately too small to surface the tail, `spiral-sweep.measure.test.ts:47`).
+
+---
+
 ## The step pipeline
 
 `step(prev, decisions, rng, config = DEFAULT_CONFIG, mods = NEUTRAL_MODIFIERS)` in
-`src/sim/step.ts` returns `{ state, events }`. One weekly tick, in order:
+`src/sim/step.ts` returns `{ state, events }`. The numbered list below is the **logical**
+decomposition of one weekly tick, grouped by topic. The **actual call order is world-first**:
+`step()` runs the events pre-pass, the background shocks, peer evolution, and home's FX-intervention
++ trade, and only *then* steps **home** through the same `stepCountry` engine the peers use — so
+home's per-economy stages (apply-decisions, guidance, the real-rate/sector/household machinery)
+actually execute last, inside that `stepCountry` call. Order is immaterial to the result (home's
+stages don't read this tick's freshly-rolled event/shock state):
 
 1. **Apply decisions** — policy rate, discount spread, reserve ratio, QE flow (added to the
    CB balance sheet `× DT`), LTV cap, capital-ratio min, household DTI cap. Decision-change
@@ -93,8 +144,11 @@ outside the deterministic core.)
    what makes the world order-independent (a nation's effects can't depend on peer-map order).
 4. **Background shocks** — demand and supply (i.i.d. Gaussian noise, no persistence),
    plus term-premium (slope), level, and commodity AR(1) processes. All weekly-scaled.
-5. **Peers** — each peer steps through the shared `stepCountry` engine; every nation's own
-   trade/FX feeds its OWN output gap via `computeNationTrade` (multilateral, frozen prev-frame).
+5. **Peers, FX & trade** — each peer steps through the shared `stepCountry` engine on its own
+   sub-stream. Then home's **FX intervention** (a standing units/quarter order, with `fxReserves` as
+   the buy-side ammunition constraint → the currency-crisis dynamic) is routed onto the bilateral
+   cross-rates, and `computeNationTrade` (multilateral, home = numeraire, off a frozen prev-frame)
+   derives every nation's effective FX index + net-export drag, feeding its OWN output gap.
 6. **Effective real rate** — blends short and long real rates (the short leg nets out the
     near-term `inflationExpectedShort`, the long leg the long anchor), plus discount-spread,
    reserve, and financial-stress spreads; compared to neutral to get the real-rate gap,
@@ -117,8 +171,12 @@ outside the deterministic core.)
     cycle — realized pass-through + a gap-implied lead, with a credibility-scaled deflation-side
     floor — and feeds ONLY the displayed real rate and the IS `shortReal` leg (step 6), so the
     real policy rate breathes during shocks.
-12. **Credibility** — partial-adjusts toward a target set by inflation deviation; the guidance
-    surprise nick (step 2) and event deltas are applied.
+12. **Credibility** — partial-adjusts toward a target set by BOTH the inflation deviation AND the
+    *policy error*: how far the policy rate sits from the Taylor-warranted rate (`warrantedRate()`, a
+    1.5-inflation / 0.5-gap rule, ZLB-floored), beyond a tolerance dead-band so ordinary smoothing is
+    free. A clearly-wrong stance (e.g. 0% into a boom, 7% into a slump) craters both the level
+    credibility falls toward (convex — `× policyError²`) and how fast it falls, independent of the
+    inflation print. The guidance surprise nick (step 2) and event deltas are then applied.
 13. **Other macro** — potential GDP grows; real GDP = potential × (1 + gap); unemployment
     partial-adjusts toward its Okun target then through a soft frictional floor.
 14. **Markets** — yield curve, term premium, equity index (`src/sim/markets.ts`).
@@ -150,9 +208,17 @@ These have real internal dynamics worth trusting and building on:
   **credit cycle** (builds in a low-rate housing boom, deleverages in a bust), throttled on the
   build-up side by the **household DTI cap** lever (see Player tools).
 - **Markets** (`src/sim/markets.ts`) — yield curve (short ≈ policy rate, plus a small
-  neutral-reversion pull and the level shock; long = expected avg future short rate + term
-  premium), term premium responding to QE (its compression is soft-saturated), equity
-  index (gap-beta + rate-beta + risk premium + noise). Forward guidance makes the expected
+  neutral-reversion pull and the level shock; long = expected avg future short rate + term premium +
+  a credibility-driven **inflation risk premium**), the term premium responding to QE (its compression
+  is soft-saturated), and the equity index (gap-beta + rate-beta + risk premium + noise). The
+  inflation risk premium (`inflationRiskPremium`) is zero while credibility is at/above its reference
+  and widens as credibility erodes — gated to upside-inflation risk, so it vanishes in a deflation
+  (which also keeps it off the deflation spiral's long-rate leg); it's folded into the reported 10y
+  term premium, so the Markets tab responds to credibility, not just QE. Markets also publish a
+  **market-implied (breakeven) inflation** series (`breakeven` = the long inflation expectation + that
+  same risk premium, bounded) — display-only (the sim never reads it back), surfaced on the Dashboard
+  inflation chart as the signal the player reads credibility off: it hugs target while credible and
+  peels away, carrying the widening premium, as faith erodes. Forward guidance makes the expected
   short-rate path mean-revert toward the player's published rate path within its horizon
   (curve-follows-path), reverting toward neutral only past it — see the forward-guidance bullet
   under "Known weak spots & intended reworks".
@@ -183,10 +249,13 @@ These have real internal dynamics worth trusting and building on:
     `rampOutQuarters`) instead of a rectangular pulse — financial busts heal slowly, supply
     shocks spike then grind down, build-and-unwind realism. One-shot *triggers* stay instant.
     Default 0/0 = byte-identical.
-  - **Chaining.** A significant (tier ≥ 2) event spawns a causal successor on expiry
-    (creditBoom→creditCrunch, bubblePop→bankFailure, bankFailure→sovereignCrisis), depth-
-    capped. A boom/bust **mutex** keeps opposite phenomena (boom & crunch, stimulus & austerity)
-    from running in one economy at once.
+  - **Chaining.** A significant (tier ≥ 2) event spawns a causal successor on expiry. The 11 chains
+    today: financial cascades (creditBoom→creditCrunch, bubblePop→bankFailure,
+    corporateFraud→bankFailure, bankFailure→sovereignCrisis, techMania→bubblePop), the commodity
+    supercycle's overshoot (commodityBoom→oilGlut), and every strike→wageSettlement (the pay deal that
+    ends the walkout — public-sector / healthcare / transport / industrial / energy). Depth-capped at
+    `maxChainDepth` = 2. A boom/bust **mutex** keeps opposite phenomena (boom & crunch, stimulus &
+    austerity) from running in one economy at once.
   - **Global events hit everyone.** A `globalScope` event's real-economy flow (demand/supply/
     per-sector/credit) lands on **every** nation scaled by its own sector weights — a worldwide
     crop failure guts a farm-heavy economy's output, not just the owner's — while the world
@@ -217,7 +286,7 @@ These have real internal dynamics worth trusting and building on:
     templates.)
 - **Chairmen, traits & the confirmation vote** (`src/sim/traits.ts`, `src/sim/election.ts`,
   `src/sim/chairmen.ts`) — a **gamified reputation-progression** layer (rework 2026-06; plan in
-  `planning/chairman-traits-progression-plan.md`). The chair carries a LIST of **all-positive,
+  `planning/chairman-traits-progression-plan.md` *(gitignored — local workspace)*). The chair carries a LIST of **all-positive,
   specialised** trait buffs (18-trait catalog, 1:1 field↔trait mapping, tier 1/2/3 scaling at
   0.5/1.0/**2.0**). The player picks one signature trait at tier 3 at setup and **earns more only by
   surviving the 5-year reappointment**, reframed as a **13-ballot board confirmation vote**
@@ -234,8 +303,9 @@ These have real internal dynamics worth trusting and building on:
   animation + the card draft). **Foreign governors run the EXACT same engine, headless** — they
   accumulate personality-weighted traits over tenure (`governors.ts → rotatePeerGovernors`,
   auto-drafted via `traitAffinity`/`pickBestCard`), feeding their economies through the same
-  `combineModifiers` path home uses (no longer `NEUTRAL_MODIFIERS`); a `≥1000-seed` stability sweep
-  (`trait-stability.measure.test.ts`) confirms the all-positive peer buffs stay bounded.
+  `combineModifiers` path home uses (no longer `NEUTRAL_MODIFIERS`); a stability sweep
+  (`trait-stability.measure.test.ts` — 150 seeds in-suite, verified once at 1200 seeds × 40y)
+  confirms the all-positive peer buffs stay bounded.
 - **Financial stress** — an aggregate index that couples micro stress and abrupt policy
   moves back into the credit channel. A built bank **capital buffer** damps the micro-stress
   inflow (loss absorption — see Player tools, capital ratio).
@@ -358,12 +428,185 @@ output gap (`MacroState.worldDemandGap`) is computed once per tick and feeds the
 
 ---
 
+## Config & type navigation
+
+Two of the most-referenced files in the sim — `config.ts` (173 fields, 923 lines) and the
+scattered domain-type files — have no top-level index. This section is the drill-down the
+File map points at: where a given knob lives, where heterogeneity belongs, the closed-union
+vocabulary, and the trait↔config bridge that silently rots.
+
+### Where parameters live: the four-place split
+
+`config.ts` is **not** the only home for tunables. There are five distinct stores, with a
+hard placement rule: **global "physics" → `config.ts`; what makes one nation/sector/tier
+differ → its own profile/params struct, never global `config`.**
+
+| Store | Defined in | Holds | Rule of thumb |
+|---|---|---|---|
+| `SimConfig` / `DEFAULT_CONFIG` | `config.ts:3` / `config.ts:638` | Global physics — every coefficient shared by *every* nation (IS lags, Phillips slopes' weights, credibility speeds, event budgets, soft-cap widths). | "How the world works." |
+| `NationProfile` | `types.ts:89` | Per-nation macro statics carried on each `CountryEconomy.profile`: `neutralRealRate` (r\*), `gdpShareVsHome`, `openness`, signed `commodityExposure`, `fxPersistence` / `fxShockSigma` / `fxUipStrength`. | "What makes *this* nation different." |
+| `SectorParams` | `sectors.ts:13` | Per-sector statics: `rateSensitivity` (β_IS), `persistence`, `pcSlope`, `initialLeverage`, `creditElasticityToRate`, the output/CPI/employment weights. Archetypes override only *composition* (the weight vectors + selected `initialLeverage` / `creditElasticityToRate`), never the dynamics knobs (`persistence`, `pcSlope`, `rateSensitivity`) — `archetypes.ts:23`. | "What makes housing ≠ healthcare." |
+| `TierParams` | `households.ts:8` | Per-income-tier statics: `incomeShare`, `initialDebtToIncome`, `variableRateExposure`, `mpc`, `savingsRate`, `cyclicality`, `liquidityCap`, `assetExposure`. | "What makes the bottom quintile ≠ the top." |
+| `CentralBankParams` / `DEFAULT_CB_PARAMS` | `founder.ts:47` / `founder.ts:120` | The CB *reaction function* — Taylor coefs, smoothing, macropru gains, FX-intervention regime, RRR gains. The shared brain every nation (warmup founder + peers) runs; `archetypeBaseParams` + `effectiveCbParams` (`governors.ts`) differentiate it. | "How a central bank decides," not "how the economy responds." |
+
+The footgun: `config.ts` is the obvious first stop, so a task like "make housing more
+rate-sensitive" or "make the petrostate more commodity-exposed" sends you there — but those
+knobs are in `SectorParams.rateSensitivity` and `NationProfile.commodityExposure`. Conversely,
+adding a *per-nation-varying* knob to global `config` violates the no-privileged-home value
+(`nations.ts:1-11` spells out that per-nation CB behaviour lives in `CentralBankParams`
+[differentiated in `governors.ts`], not here).
+
+### `config.ts` parameter map
+
+`SimConfig` (the interface, `config.ts:3-636`) and `DEFAULT_CONFIG` (the values,
+`config.ts:638-923`) are **two parallel lists kept in sync by hand** — add a field to one and
+you must add it to the other (TypeScript catches a missing value, not a mis-ordered or
+mis-grouped one). Only 13 informal `// ---` markers exist; several large blocks run
+unlabelled. Index by subsystem:
+
+| Subsystem | Field-name prefixes / examples | Read in the step pipeline (`step.ts` unless noted) |
+|---|---|---|
+| IS / transmission | `isLagQuarters`, `isLongRateWeight`, `isDiscountSpreadSensitivity`, `defaultDiscountSpread` | §6 effective real rate; lag ring-buffer `realRateGapBuffer` |
+| Reserves | `structuralReserveRatio` (per-archetype `Record<ArchetypeId,number>`), `reservesDampening` | §6 reserve spread |
+| Phillips | `pcExpectationsBase`, `pcExpectationsCredibilityWeight` | §7 sector inflation (`sectors.ts`) |
+| Okun / unemployment | `okunCoef`, `unemploymentAdjustSpeed`, `unemploymentFrictionalFloor`, `unemploymentFloorScale` | §13 |
+| Credibility | `credibilityAdjustSpeed`, `credibilityDecayDeviationCoef`, `credibilityDeviationScale`, `credibilityPolicyError{Deadband,Scale,SpeedCoef}` | §12 (`warrantedRate()` policy-error erosion) |
+| Cushioning / expectations | `fiscalStabilizerStrength`, `expectationsAnchorFloor`, `expectationsShort{Passthrough,GapSensitivity,AdjustSpeed,DeflationBreathe}`, `stressSpread{Soft,Hard}Cap` | §6 (short leg), §8 (cushion), §11 (anchor) — the spiral-stability cluster |
+| Shocks / events | `demandShockSigma`, `supplyShockSigma`, `sectorShockMultiplier`, `eventTriggerMultiplier`, `domesticEventBudgetPerQuarter`, `homeDomesticBudgetShare`, `intlEventPerQuarterProb`, `maxChainDepth`, `chainProbabilityScale`, `crisis*` (vulnerability gate) | §3 events pre-pass (`events.ts`), §4 background shocks |
+| Measurement noise | `cpiNoiseSigma`, `gdpNoiseSigma`, `unemploymentNoiseSigma`, `household*NoiseSigma`, `sectorContributionNoiseSigma` | release-time only (`publish.ts`, drawn from the dedicated `noiseRng`, not the economy `rng`) |
+| Term premium / markets | `termPremiumPerYear`, `cbBalanceSheetNeutral`, `qeTermPremiumElasticity`, `inflationRiskPremium{Scale,CredRef}`, `tpShock*`, `levelShock*`, `expectationsMeanReversionYears` | §14 (`markets.ts`) |
+| Forward guidance | `pathBelievabilityWeight`, `pathMaxEasingPull`, `pathEasingSlumpFloor`, `surpriseFloorWeight`, `surpriseCred{Scale,MaxNick}`, `shockForgiveness{Threshold,Ramp,Max}` | §2 (surprise→stress/cred), `markets.ts` (curve-follows-path) |
+| Equity | `equityGapBeta`, `equityRateBeta`, `equityNoiseSigma`, `equityRiskPremium` | §14 (`markets.ts`) |
+| Initial conditions | `initial*` (Inflation, Unemployment, Credibility, PolicyRate, CbBalanceSheet, FxReserves, EquityIndex, …), `nominalRateFloor`, `default{HousingLtvCap,CapitalRatioMin,HouseholdDtiCap}`, `housingLtvReference`, `capitalRatioReference` | `init.ts` / `nations.ts`; defaults are lever zero-points |
+| Capital buffer | `capitalBufferAdjustSpeed`, `capitalBufferCushion{Gain,Floor}` | §10 financial-stress cushion |
+| FX / trade / commodity | `tradePeerGapElasticity`, `tradeFxElasticity`, `fxInterventionElasticity`, `fxRoutingElasticity`, `fxPppReversion`, `commodity*` (Shock/Cycle σ+persistence, OutputElasticity, CostPushElasticity, FxElasticity, WorldDemandGain, EventMeanOffset), `peerInit*Sigma` | §5 (`peerStep.ts`: `stepFx` / `computeNationTrade`), §4 commodity AR(1) |
+| Households / tiers | `dsr*` (Amortization, MortgageSpread, InterestScaler, SavingsIncomeScaler, Reprice*), `tierDefault*`, `leverageFragilityGain`, `householdDti*` (CreditGain, Reversion, Soft/HardBand), `dtiCapGateBand`, `precautionarySaving*`, `share*` (income-share dynamics), `tierConsumption*` | §9 (`households.ts`) |
+| Election / traits | `termLengthQuarters`, `reappointment*`, `electionWinProb{Floor,Ceil}`, `newChairCred{Baseline,Recovery}` | `election.ts`, `chairmen.ts` (end-of-quarter, not per-tick) |
+| Stress composition | `financialStress*` (Decay, Sector/HouseholdWeight, SmallMoveThreshold, Reserve/Discount/PolicyRateSensitivity, ToSpread), `structuralCreditTrendAnnual`, `creditProcyclicality`, `sectorStress*`, `tierStress*` | §10 (stress); `creditProcyclicality` is the financial accelerator |
+
+### Domain type vocabulary
+
+The strict-id convention (CLAUDE.md) mandates importing each closed union from its one
+source of truth, never redeclaring it or falling back to bare `string`. The closed domains
+and their member counts (counted from the unions themselves):
+
+| Type | Members (count) | Defined in |
+|---|---|---|
+| `ArchetypeId` | `advancedServices`, `energyExporter`, `emergingAgrarian`, `financialHub`, `diversifiedEmerging`, `mfgHeavyweight` (**6**) | `archetypes.ts:39` |
+| `SectorId` | housing, finance, mfgDurable, mfgNondurable, energy, tech, retail, healthcare, government, agriculture (**10**) | `sectors.ts:1` |
+| `NationId` / `NATION_IDS` | `home`, `peer-1` … `peer-5` (**6**); `NationId = (typeof NATION_IDS)[number]` so list and type can't drift | `nations.ts:39` (const) / `:53` (type) |
+| `TierId` | `t1`, `t2`, `t3`, `t4`, `t5` (**5**) | `households.ts:6` |
+| `EventTemplateId` | the 17 originals + 22 Phase-9 additions = **39** | `events.ts:30` |
+| `EventKind` | `decision`, `shock`, `release`, `milestone` (**4**) | `types.ts:379` |
+| `EventRelevance` | `domestic`, `abroad`, `worldwide`, `irrelevant` (**4**) | `types.ts:386` |
+| `ChairTraitId` | the trait catalog ids (**18**, 1:1 with `CHAIR_TRAITS`) | `traits.ts:22` |
+| `Tier` (trait tier) | `1` \| `2` \| `3` (**3**); scales via `TIER_FACTORS` 0.5 / 1.0 / 2.0 | `traits.ts:17` |
+
+(`structuralReserveRatio` is typed `Record<ArchetypeId, number>` — a worked example of keying
+a map against the union so a missing archetype is a build error.)
+
+### The trait↔config coupling — and the "dead field" invariant
+
+`ChairModifierEffects` (`traits.ts:57`) has **18 optional fields**, each named to mirror the
+config knob it scales. A chair's collected traits are merged into a `ChairModifiers` by
+`combineModifiers` (`traits.ts:460`); `step.ts` / `markets.ts` / `households.ts` then read each
+field and bend the matching `DEFAULT_CONFIG` value. Examples of the 1:1 naming:
+
+- `credibilityDecayMultiplier` × the credibility partial-adjustment speed (built from `credibilityAdjustSpeed`) — slows credibility erosion
+- `pathBelievabilityMultiplier` × `pathBelievabilityWeight` (guidance moves long rates harder)
+- `capitalBufferCushionMultiplier` × `capitalBufferCushionGain`
+- `dtiGateBandMultiplier` × `dtiCapGateBand`
+
+**Invariant: a `ChairModifierEffects` field with no live consumer outside `traits.ts` is
+DEAD** — and nothing makes it a compile error. The guidance redesign once orphaned several
+(`forwardGuidance*` / `guidanceHit`/`MissPenalty`) when it removed the config knobs they fed;
+they kept type-checking while doing nothing. The inverse is just as silent: rename or repurpose
+a config field and its matching trait multiplier quietly goes inert. So when you touch a config
+knob, grep `traits.ts` for a multiplier riding on it; when you add a modifier field, confirm a
+real consumer reads it. As of this writing all 18 fields have a live consumer (`step.ts`,
+`markets.ts`, `households.ts`, `chairmen.ts`/`election.ts`); re-verify after any guidance or
+config refactor.
+
+---
+
 ## Save / load
 
 `src/state/persistence.ts` serializes the `RunState` to IndexedDB (autosave each quarter +
 named slots). Because the run is deterministic from its seed and decisions, the saved state
 is the full history plus the PRNG state. Changing the shape of `MacroState`/`RunState` can
 break old autosaves — `boot()` falls back to setup if an autosave fails to deserialize.
+
+---
+
+## The state & UI layer (`src/state`, `src/ui`)
+
+The sim is pure; everything non-pure — the player loop, animation, persistence, stat-release *timing*, and observer mode — lives in `src/state/store.ts` (a Zustand store, the UI↔sim bridge) and the hand-rolled router in `src/ui/App.tsx`. The store is exposed at `window.__store` for inspection/automation (`store.ts:820`). This is the single biggest non-pure module and is full of load-bearing, silent-failure-prone invariants; read it before touching the quarter-advance, save, or release flow.
+
+### Quarter advance: the animation loop
+
+A quarter is **not** stepped synchronously in the player path. `nextQuarter()` (`store.ts:669`) plays the 13 weekly `tickWeek` calls out over wall-clock time via a self-rescheduling `window.setTimeout(tick, ANIMATION_TICK_MS)` chain (`ANIMATION_TICK_MS = 1000`, `store.ts:77`, `:697`, `:717`). Four invariants make this safe:
+
+- **`animationToken` guards against orphaned ticks.** A monotonic id (`store.ts:111`) is bumped on every new-run / load / setup / skip (`store.ts:631`, `:649`, `:729`, `:807`). Each scheduled `tick` captures the token at launch and aborts if `cur.animationToken !== token` — so a timer from a superseded run can never tick (and corrupt) the run the user has since replaced (`store.ts:676`, `:690`).
+- **Decisions are snapshotted at the quarter's first tick.** `nextQuarter` builds `decisions` once and stores them in `activeDecisions` (`store.ts:115`, `:675`, `:682`). The 13 ticks all use that frozen object; slider edits mid-animation apply to the *next* quarter, not retroactively.
+- **`skipAnimation` reuses that exact object.** It runs the remaining ticks in a synchronous loop using `s.activeDecisions` (`store.ts:720`, `:726`, `:732`), so a skipped quarter is byte-identical to a watched one. It also bumps the token first so the in-flight timer aborts.
+- **Persist only the post-`finalizeQuarter` state.** `run.rng` is **shared mutable state** — every intermediate per-tick snapshot `tickWeek` returns aliases the *same* PRNG instance, whose serialized position reflects only the latest draw (`store.ts:281-288`). Persisting an intermediate tick would capture an rng state inconsistent with that snapshot's `history` and break reload determinism. Autosave therefore fires only after `finalizeLiveQuarter` (`store.ts:702`, `:735`).
+
+There is also a separate **synchronous** `advance()` (`store.ts:420`) — the 13-tick-loop-then-`finalizeQuarter` path used for the warmup pre-simulation (`startNewRun`, `store.ts:582`) and the release-cadence test. It is exported precisely for that test. The animated path (`finalizeLiveQuarter`, `store.ts:406`) differs from `advance` in one way: it does **not** auto-resolve the player's term-end, instead calling `beginElection` to attach a pending confirmation (see below); the warmup/founder uses `advance` with the headless auto-resolution (and only the *final* warmup quarter skips the term-end check — `store.ts:582-584`).
+
+### Decisions: pending draft → sim `Decisions`
+
+The store holds `pending: PendingDecisions` (the in-progress, slider-edited draft) and bridges it into the sim's `Decisions` at quarter advance. The two types are nearly identical — `PendingDecisions = Omit<Decisions, "guidance"> & { guidance: RatePathRevision | null }` (`store.ts:64`) — i.e. every lever maps 1:1 **except `guidance`**, where the UI edits a draft `RatePathRevision` that `buildDecisionsFromPending` passes straight through into `Decisions.guidance`; `step` applies it only at the annual Q1 assessment boundary (`store.ts:206-219`). `patchPending` merges partial edits (`store.ts:662`); `pendingFromMacro` re-derives the whole draft from the latest `MacroState` after each quarter, on load, and on boot (`store.ts:192`, `:633`, `:709`, `:547`), resetting `guidance` to `null` — which is what makes the annual rate-path "due" prompt fire each Q1.
+
+**Adding a lever is a five-site change**, all in lockstep, or the typecheck passes for the sim while the UI silently drops the new lever ("the slider does nothing"): `Decisions` (sim, `types.ts`), `PendingDecisions` (`store.ts:64`), `pendingFromMacro` (`store.ts:192`), `buildDecisionsFromPending` (`store.ts:206`), and `INITIAL_PENDING` (`store.ts:485`).
+
+### Observer mode (nation POV)
+
+Viewing a peer's economy read-only is implemented by `useViewedRun()` (`useViewed.ts:16`), which returns a **synthetic `RunState`** whose `history` is rebuilt frame-by-frame as a `MacroState`-shaped view (the viewed peer's economy for that week + the world globals copied across: `week`, `commodityShock`, `commodityCycle`, `worldDemandGap`, `levelShock`, `peers`, `activeEvents`), and whose `releases` is swapped to `run.peerReleases[viewedId]` (`useViewed.ts:23-38`). When viewing home, or an unknown id, it returns the real `run` unchanged. The contract:
+
+> **Read-only tab ⇒ `useViewedRun()`; interactive / write path ⇒ `s.run` (home).**
+
+A new read-only tab wired to `s.run` will silently show home's numbers while observing — wrong data, no error. The tabs that opt in (verified): **Dashboard, Sectors, Households, Markets, History, Events, Chairman, and TopBar** (`grep useViewedRun src/ui/*.tsx`). Interactive/home-only surfaces deliberately read `s.run`: `PolicyPanel`, `ReappointmentTab`, `UserInfo`. **`ForeignTab` also reads `s.run` directly** (`ForeignTab.tsx:114`) — it's the all-nations comparison list, not a single-POV view, so it must stay on home. `ActiveEventsBar` uses only `useViewedNation()` (the viewer's identity) to POV-filter the strip.
+
+`viewedCountryId` is **session-only UI state** synced to a `?nation=` URL param (validated against `NATION_IDS`, garbage → home) and is **not serialized** (`store.ts:88-95`, `:511-523`, `readViewedFromUrl` `:180`). `useTimeSeriesAxis` reads `s.run` (home) for its bounds, not the viewed run (`useTimeSeriesAxis.ts:43-46`) — safe only because all nations share one world clock, so home's week range is correct for any POV. While observing, the header swaps "Next Quarter" for a "← Back" button, so time can't advance; the Policy tab is dropped from the tab list and the Reappointment tab is never added, with `activeTab` falling back to Economy if you're on either (`App.tsx:134`, `:144`, `:211-218`).
+
+### Screen/tab map & forced-nav gates
+
+`App.tsx` is a hand-rolled router with three boot states — `BootStatus = "loading" | "setup" | "playing"` (`store.ts:47`) — and a `TabId` union of 10 tabs (`App.tsx:27-37`). Nine are listed in `TABS` (`App.tsx:39`); Reappointment is appended dynamically and flagged `⚠` only while `run.election != null` and not observing (`App.tsx:138`). Policy + Reappointment are home-only and fall back to Economy while observing (`App.tsx:144`). **To add a tab:** add to the `TabId` union, the `TABS` array, and the `activeTab` render switch (`App.tsx:285-294`).
+
+Two **forced-nav beats** hijack the "Next Quarter" button (`handleNextQuarter`, `App.tsx:151`) instead of advancing:
+
+1. **Annual Q1 rate-path assessment.** In Q1, if `pending.guidance === null` the button turns amber "Rate path due →", redirects to Policy, and calls `promptRatePath()` (which bumps `ratePathPrompt`, `store.ts:142-148`; the Policy tab watches it to scroll/flash the Rate Path section). A third button state, red "Fix rate path →", appears when a *staged* adjustment is incomplete (no quarter / 0 bp) — `ratePathBlock` computes `"due" | "invalid" | null` (`App.tsx:114-122`).
+2. **Term-end confirmation vote.** `beginElection` attaches `run.election`; the button turns "⚠ Confirmation due →" and a `useEffect` force-navigates to the Reappointment tab, bouncing back to Policy on resolution (`App.tsx:170-176`). `nextQuarter` is **hard-blocked** while `run.election != null` (`store.ts:673`) — the economy must not tick during an election.
+
+**Confirmation-vote binding.** The store exposes four thin, guarded wrappers over the pure election state machine (documented sim-side under "Chairmen, traits & the confirmation vote"): `standForConfirmation` → `castConfirmationVote`, `stepAside`/`acknowledgeDefeat` → `installChallenger`, `pickCard` → `confirmReappointment` (`store.ts:750-776`). Each guards against double-fire by checking `e.vote`, and commits via `commitElectionRun`, which **autosaves but leaves `pending` untouched** because an election is a meta-event — the economy did not advance a quarter (`store.ts:155-166`). The `ReappointmentTab`'s timed multi-stage reveal (`VOTE_START_DELAY_MS` / `BALLOT_REVEAL_MS` / `VERDICT_PAUSE_MS`, `ReappointmentTab.tsx:13-17`) is pure presentation over an already-decided, committed result — retune or skip it freely.
+
+### Stat releases — orchestrated in the store, not a `releases.ts`
+
+There is **no `src/state/releases.ts`** (only `releases.test.ts`). The *publishers* are pure functions in `src/sim/publish.ts` — `publishInterimStats` (monthly CPI+U + household figures) and `publishQuarterlyStats` (adds GDP growth + per-sector contributions) — but **when** they fire and **how** the year-ago anchor is found live in `store.ts`:
+
+- **Interim (monthly) releases** fire mid-quarter inside `tickWeek` when `isMonthlyReleaseWeek(week)` is true, carrying CPI+U (plus the monthly household figures) — no GDP (`store.ts:304-321`).
+- **The quarter-end print** (with GDP) is emitted by `finalizeQuarter` (`store.ts:343-348`).
+- **Trailing-1y figures** are anchored by `stateAtWeek(history, week - WEEKS_PER_YEAR)` (`store.ts:222-234`), which relies on history being contiguous-from-week-0 so `index === week`, with a `.find` search fallback; returns `undefined` for a week before history starts (only the first warmup year).
+- **Per-peer noise streams.** Every foreign nation gets its own deterministic measurement-noise stream `mulberry32(mix32(mix32(seed, hash(peerId)), week))`, so peer releases are independently noisy/lagged; each peer's truth is reconstructed as a `MacroState`-shaped view with the world globals zeroed (`publishPeerReleases`, `store.ts:243-279`).
+
+The determinism invariant: **all measurement noise draws from `run.noiseRng` (or a per-peer stream), never `run.rng`** (`store.ts:309`, `:347`; `publish.ts` takes the noise stream as `rng`). A given seed yields the identical economy whether stats publish monthly, quarterly, or never — adding release noise via the economy stream would silently break this.
+
+### Save / load — what's persisted, the version gate, the write paths
+
+(Extends the brief "Save / load" note above with the load-bearing rules.)
+
+- **Only `run` is serialized** (`buildSlot` → `serializeRun`, `persistence.ts:145`, `:227`). `viewedCountryId`, `chartLegends`, `timeRange`, and all animation state are **session-only UI state, intentionally excluded** (`store.ts:88-101`) — persisting them would risk breaking determinism. The saved state is the full `history` + the two PRNG positions (`rngState`, `noiseRngState`), both re-derived from `seed` on load (`persistence.ts:171-176`).
+- **`SCHEMA_VERSION` is an exact-version gate with NO migration** (currently **44**, `persistence.ts:111`). Any mismatch throws in `deserializeRun` (`persistence.ts:166`); `boot()` catches it and falls back to setup (`store.ts:551`), and `loadFromSlot` translates it into a user-facing error (`store.ts:794`). The per-field `?? default` back-compat shims were deliberately removed because the gate makes them unreachable (`persistence.ts:177-181`). **The bump-or-break rule:** any change to the shape of `MacroState` / `RunState` (or anything riding inside `history`) **requires bumping `SCHEMA_VERSION`**, or old autosaves load with a missing field and produce NaN trajectories. Breaking old saves is fine (CLAUDE.md) — bump, don't migrate.
+- **Three write paths** all go through `buildSlot` → `writeSlot` to `AUTOSAVE_ID`: per-quarter finalize (`store.ts:703`, `:736`), election resolution (`commitElectionRun`, `store.ts:161`), and load (re-autosaves the loaded run, `store.ts:800`). `saveAs` is the one exception — it writes a named slot under a fresh `newSlotId()` (`store.ts:781`).
+- **The changelog at the top of `persistence.ts` (lines 14-110) is the de-facto migration log** — every schema bump is annotated with what shape changed and why old saves are rejected. Add a line when you bump.
+
+### Charts & shared formatters
+
+Two cross-tab conventions live in `src/charts/` and `src/ui/format.ts`:
+
+- **Persisted legend selection.** `LineChart` runs with ECharts `notMerge`, which wipes the internal legend selection on every re-render, so the selection is tracked externally — local state, or, when a `persistKey` is given, in `store.chartLegends` so show/hide survives remounts *and* time-range changes (`LineChart.tsx:123-146`). Charts sharing a `persistKey` are driven by one master legend (the Sectors and Households tabs use this with `hideLegend`). `chartLegends` is session-only (not serialized).
+- **Shared time axis.** `useTimeSeriesAxis()` bundles `xMin`/`xMax`/`xInterval` + cross-chart hover-sync state; spread its result onto every time-series chart in a tab so they pan/zoom/hover together (`useTimeSeriesAxis.ts:38-69`).
+- **Canonical formatters.** `format.ts` centralises `pct` / `signedPct` / `pp` (the latter two use the Unicode minus U+2212), the `stressBucket` thresholds, and `trailingYoY` — explicitly hoisted to kill per-tab drift in sign glyphs and precision. Reuse these rather than re-implementing percent/pp formatting.
 
 ---
 
@@ -374,11 +617,87 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
 1. `make test` — `src/sim/step.test.ts` (core relationships, determinism) and
    `src/sim/scenarios.test.ts` (a harness that prints multi-decade trajectory tables; run
    with `--reporter=verbose` and read the console output).
-2. **Headless trajectory dump** — step the sim from a seed and inspect the key series. Best
-   tool for "does a 30-year run look realistic?" *(Not built yet; worth adding.)*
+2. **Headless trajectory dumps** (`src/sim/*.measure.test.ts`) — step the sim from a seed over
+   multi-decade horizons and print the key series for eyeballing; the best tool for "does a 30-year
+   run look realistic?". These aren't pass/fail gates (assertions are loose coherence guards) — run
+   with `--reporter=verbose` to read the printed tables, e.g.
+   `npx vitest run src/sim/extreme-policy.measure.test.ts --reporter=verbose`. (See "Measurement
+   harnesses" below for what each covers.)
 3. **Playwright** — the store is on `window.__store`, so you can read exact sim values from
    a running game. Use for UI/interaction checks; read numbers via the store, not canvas
    screenshots.
+
+### Measurement harnesses (`*.measure.test.ts`)
+
+The `*.measure.test.ts` suffix marks a **third class of test**, distinct from the assertion
+tests (`*.test.ts`, e.g. `step.test.ts`) and the scenario printer (`scenarios.test.ts`). These
+are **headless trajectory/sweep dumps**: they step the sim from seeds over multi-decade horizons
+and `console.log` decomposition tables. Their assertions are deliberately loose — anti-regression
+floors and anti-NaN/coherence guards that "pass" trivially (`expect(true).toBe(true)` in
+`phase9-content`/`recessionary-bias`, or wide bounds like `worstGap > -0.30` in `spiral-sweep`).
+**The signal is the printed table, not the green checkmark.** `vite.config.ts` has no `test.exclude`,
+so they all run under `make test` — but with the default (silent) reporter you see only "passed". You
+must run them with `--reporter=verbose` to read the tables, and a passing `make test` tells you
+nothing about whether a calibration change was good.
+
+| File (`src/sim/`) | What it measures | Verbose run command |
+| --- | --- | --- |
+| `recessionary-bias.measure.test.ts` | Deflation-spiral floor, passive-vs-Taylor depth, `fiscalStabilizerStrength` sweep — the IS/stress/expectations/anchor cluster | `npx vitest run src/sim/recessionary-bias.measure.test.ts --reporter=verbose` |
+| `spiral-sweep.measure.test.ts` | Two-horizon expectations: that the credibility-floored `inflationExpectedShort` adds no new spiral gain; near-term real-rate "breathing" | `SWEEP_SEEDS=1000 npx vitest run src/sim/spiral-sweep.measure.test.ts --reporter=verbose` |
+| `extreme-policy.measure.test.ts` | Pure transmission under a held extreme rate (0% / 7% / anchor-loosened) — does it overheat/crash realistically vs. self-stabilize | `npx vitest run src/sim/extreme-policy.measure.test.ts --reporter=verbose` |
+| `foreign-nations.measure.test.ts` | Per-nation health under the Phase-6 governor personalities (inflation/gap/rate/FX/reserves bounds across the 6 nations) | `npx vitest run src/sim/foreign-nations.measure.test.ts --reporter=verbose` |
+| `phase9-content.measure.test.ts` | Commodity `gold>grey` ratio + mean (re-centring `commodityEventMeanOffset`); realized per-template events/decade | `MEAS_SEEDS=40 MEAS_YEARS=150 npx vitest run src/sim/phase9-content.measure.test.ts --reporter=verbose` |
+| `trait-stability.measure.test.ts` | Peers accumulating positive trait buffs over tenure don't destabilize the world; confirms the Phase-5 wiring fired | `npx vitest run src/sim/trait-stability.measure.test.ts --reporter=verbose` |
+
+**High-seed gate — the everyday default is too small to trust.** Two harnesses default to a LOW
+seed count so `make test` stays fast, and expose an env var to scale up for the actual calibration
+gate. `spiral-sweep` reads `SEEDS = Number(process.env.SWEEP_SEEDS ?? 250)` (`spiral-sweep.measure.test.ts:47`);
+`phase9-content` reads `MEAS_SEEDS ?? 8` and `MEAS_YEARS ?? 40` (`phase9-content.measure.test.ts:21-22`).
+The phenomena they measure only surface at the high count — the deflation tail "only surfaces at
+many hundreds of seeds" (`spiral-sweep.measure.test.ts:5-8`), and the `config.ts`
+`commodityEventMeanOffset` was tuned at `MEAS_SEEDS=40 MEAS_YEARS=150` (`phase9-content.measure.test.ts:17-19`).
+**Rule: the default run is for a quick green; re-run at the high seed count (`SWEEP_SEEDS=1000`,
+`MEAS_SEEDS=40 MEAS_YEARS=150`) before trusting any absolute floor/ratio number or signing off a
+calibration change.** `recessionary-bias` is hardcoded (60–120 seeds across its `it`s) and its own
+comment (`recessionary-bias.measure.test.ts:230-233`) warns the worst-case floor needs many hundreds
+of seeds — so the re-runnable 1000-seed gate is `spiral-sweep`'s `SWEEP_SEEDS`. (`foreign-nations`
+60 seeds and `trait-stability` 150 seeds are hardcoded; their headers note one-off 200-/1200-seed
+tail sweeps were run and the bounds held with margin.)
+
+**The `seed * 1_000_003` RNG-decoupling idiom.** Every harness inits the world with
+`createCalmInitialState(config, mulberry32(seed))` but steps with a *separate* RNG derived as
+`mulberry32(seed * 1_000_003)`. World/peer generation consumes RNG draws, so if the step loop reused
+the init seed's stream the number of peer-gen draws would shift the economy's shock sequence — "so
+peer-gen rng doesn't affect shocks" (`scenarios.test.ts:99`). The literal `1_000_003` recurs across
+10 sim test files (`spiral-sweep`, `phase9-content`, `recessionary-bias`, `foreign-nations`,
+`scenarios`, `step`, `commodity`, `governors`, `multilateral`, and `trait-stability` — the last using
+the `seed * 1_000_003 + 7` variant, `trait-stability.measure.test.ts:48`). **When stepping a run in a
+new harness, derive the step RNG this way and reuse the same multiplier** — a given seed only
+reproduces an established harness baseline if the step stream is decoupled identically.
+
+**The deterministic-config shock-silencing block.** To get a pure deterministic-drift run (no random
+shocks, no events) the harnesses inline the same 14-field override (named `DETERMINISTIC` /
+`DET` / `noShockConfig`), copy-pasted with no shared helper across
+`recessionary-bias.measure.test.ts:22-38`, `extreme-policy.measure.test.ts:14-30`,
+`spiral-sweep.measure.test.ts:29-45`, and `step.test.ts:12-27`. "Fully deterministic" means **all** of
+these set to `0`:
+
+```ts
+demandShockSigma, supplyShockSigma, equityNoiseSigma, tpShockSigma, levelShockSigma,
+sectorShockMultiplier, commodityShockSigma, commodityCycleSigma, commodityWorldDemandGain,
+peerInitGapSigma, peerInitInflationSigma, peerInitFxSigma, peerInitSizeSigma,
+eventTriggerMultiplier
+```
+
+The non-obvious members are the four `peerInit*Sigma` (silence the procedural peer-economy draws —
+miss these and randomness leaks in through the trade/FX coupling), `commodityWorldDemandGain`
+(closes the world-demand→commodity-price channel), and `eventTriggerMultiplier` (the events gate,
+the only non-sigma here). **If a new shock sigma is added to `config.ts`, add it to this block too**
+— there is no shared `silenceShocks(cfg)` helper to update in one place, and a missed field makes a
+"deterministic" run quietly non-reproducible with no error. (Note: not every harness runs
+deterministic — `spiral-sweep`, `phase9-content`, `foreign-nations`, and `trait-stability` step with
+full `DEFAULT_CONFIG` shocks ON across many seeds, since the tail/ratio they measure *is* the random
+behaviour; `DETERMINISTIC` in `spiral-sweep` is reserved for the single-seed "breathing" probe.)
 
 ---
 
@@ -419,9 +738,10 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
   - **Kept by design:** the net-negative event catalog and the passivity deflation-spiral (a
     fixed rate *should* be unstable — Taylor principle; Fix 2 only caps its magnitude).
   - **Still pending:** the minor bias-coupled items (tier steady-state benchmark, the
-    `commonDemandLoading` 0.78 average, AR-vs-noise sigma) and the FX/trade re-tune. Read
-    **`docs/recessionary-bias-plan.md`** before touching the IS/stress/expectations machinery,
-    the neutral-rate definition, or the warmup.
+    `commonDemandLoading` 0.78 average, AR-vs-noise sigma) and the FX/trade re-tune. Before
+    touching the IS/stress/expectations machinery, the neutral-rate definition, or the warmup,
+    re-run **`src/sim/recessionary-bias.measure.test.ts`** (the before/after gate for this
+    near-unstable cluster) — the standalone plan doc has been removed.
 - **Foreign nations rework — DONE (2026-06).** Was "the known weak point" — the peers are now a
   **full simulation with home parity**: each runs the same `stepCountry` engine (real sectors,
   household tiers, markets, procedural governors), coupled by multilateral trade/FX/commodity
@@ -455,35 +775,61 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
   accelerator off a profitability / nominal proxy (output gap blended with the sector price/margin) —
   is a core, calibrated change deferred to its own scoped task (sweep-gated). *(Design notes are kept
   in the author's local `planning/` workspace, not committed.)*
-- **Forward-guidance — redesigned, MVP BUILT (2026-05-31).** The old single "rate will be X in Y
+- **Forward-guidance — redesigned, BUILT (2026-05/06).** The old single "rate will be X in Y
   quarters" announcement (neutered at long horizons) is **replaced** by a standing **rate path**: the
   yield curve mean-reverts toward the player's published path within its horizon (curve-follows-path,
-  `markets.ts`), so guidance moves long rates and horizon matters. **Surprise→stress**: deviating from
-  the published path spikes financial stress + a credibility nick, scored against a path-vs-inertial
-  baseline with an anti-farming floor (`step.ts`). The path is revisable only at a **forced annual
-  assessment**. UI: a path editor with a live published-vs-market-vs-predicted curve. Spiral-safe via an
-  easing-side cap + output-gap slump-gate (1000-seed sweep, floor unchanged at −18.56%). (The
-  standalone design + as-built docs have since been removed; this bullet is the surviving summary.)
-  **Deferred** (designed, not built): commitments, the ZLB expectations lift, the extraordinary lever,
-  two-sided credibility, and the press-conference Q&A + local-LLM layer. The two-sided-credibility and
-  ZLB-expectations pieces, plus the forward-guidance honesty/anti-farming fixes, are tracked in
-  `planning/credibility-expansion.md` (Strands E / F / A).
-- **Credibility & expectations rework — Phase 1 done, rest planned.** The real policy rate
-  used to be near-rigid because a single `inflationExpected` was both the long anchor and the
-  expectation netted out for the real rate. **Phase 1 (2026-05-31)** split it: a near-term
-  `inflationExpectedShort` now feeds the displayed real rate + IS `shortReal` and breathes with
-  the cycle, guarded by a credibility-scaled deflation floor so the spiral stays bounded (worst-
-  case passive floor unchanged at ~−18%). **Still planned** (the credibility-numbers deep-dive):
-  legibility (breakevens + an inflation risk premium), a reputation-as-track-record accumulator,
-  crisis→credibility feedback, forward-guidance honesty/anti-farming fixes, and an optional
-  two-sided (communication vs. mandate) split — all specced in `planning/credibility-expansion.md`.
-  Hard guardrail throughout: deflation-spiral stability (the ≥1000-seed sweep gates any anchor /
-  expectations / credibility change).
+  `markets.ts`), so guidance moves long rates and horizon matters. How much of the path markets price
+  in is a fixed `pathBelievabilityWeight` nudged by the chair's Plain-Spoken/Cryptic trait — **not**
+  credibility (credibility moves long yields through the separate inflation-risk-premium channel, see
+  the credibility bullet below). **Surprise→stress**: deviating from the published path spikes financial
+  stress + a credibility nick. Since the honesty fixes (Strand A, A1–A3) the surprise is scored against
+  the **absolute announced level** (publish-time rate + every adjustment landed since), blended with the
+  inertial prior rate at a believability weight capped below 1 so a move can't be fully telegraphed away
+  (the anti-farming floor); the stress pulse keeps a small-move dead-band, but the credibility nick is
+  **convex (quadratic) and dead-band-light** (even an un-telegraphed ~25 bp surprise dents your track
+  record), and a deviation FORCED by an extreme exogenous shock is partly forgiven (`shockForgiveness`,
+  `step.ts`). The path is revisable only at a **forced annual assessment**. UI: a path editor with a
+  live published-vs-market-vs-predicted curve. Spiral-safe via an easing-side cap + output-gap
+  slump-gate. (The standalone design + as-built docs have since been removed; this bullet is the
+  surviving summary.) **Deferred** (designed, not built): commitments, the ZLB expectations lift
+  (Strand F), the extraordinary lever, two-sided credibility (Strand E), and the press-conference Q&A +
+  local-LLM layer — tracked in `planning/credibility-expansion.md` *(gitignored)*.
+- **Credibility & expectations rework — Phase 1 + legibility + guidance-honesty + policy-error
+  erosion DONE; rest planned.** The real policy rate used to be near-rigid because a single
+  `inflationExpected` was both the long anchor and the expectation netted out for the real rate.
+  **Phase 1 (2026-05-31)** split it: a near-term `inflationExpectedShort` now feeds the displayed real
+  rate + IS `shortReal` and breathes with the cycle, guarded by a credibility-scaled deflation floor so
+  the spiral stays bounded (the split itself added no new spiral gain). **Shipped since (2026-06):**
+  - **Legibility (Strand C).** A credibility-driven **inflation risk premium** in long yields
+    (`inflationRiskPremium`, `markets.ts`: zero while credibility is at/above its reference, widening as
+    it erodes, gated to upside-inflation risk so it vanishes in a deflation) plus a market-implied
+    **breakeven inflation** series surfaced on the Dashboard (`breakeven`); coeffs `inflationRiskPremium*`
+    in `config.ts`.
+  - **Guidance honesty / anti-farming (Strand A, A1–A3).** Absolute-announced-level surprise scoring,
+    a convex dead-band-light credibility nick, and partial forgiveness of shock-forced deviations
+    (`step.ts`; detailed in the forward-guidance bullet above).
+  - **Policy-error erosion (the difficulty rebalance, step 1).** Credibility now erodes on a wrong
+    *stance*, not just realized inflation: the policy rate's distance from a Taylor-**warranted** rate
+    (`warrantedRate`, a 1.5-inflation / 0.5-gap rule, ZLB-floored so holding at the floor isn't an
+    "error"), beyond a ~150 bp dead-band, docks the credibility target **convexly** (∝ error²) and
+    **speeds** the decay toward it (`credibilityPolicyError{Deadband,Scale,SpeedCoef}`, `config.ts`).
+    This closes the catch-22 where a too-tame inflation print masked reckless policy — a 0%-into-a-boom
+    or 7%-into-a-slump hold now craters credibility even while the anchor keeps realized inflation tame.
+    (Sensible play → ≈0; peers self-govern via Taylor, so theirs ≈0.) It deliberately **deepened** the
+    1000-seed passive-hold floor (~−14.8% → ~−17.7%) — passivity now costs more, but stays bounded and
+    coherent.
+
+  **Still planned:** a reputation-as-track-record accumulator (Strand D), crisis→credibility feedback
+  (Strand B), and an optional two-sided (communication vs. mandate) split (Strand E) — all specced in
+  `planning/credibility-expansion.md` *(gitignored)*. Hard guardrail throughout: deflation-spiral
+  stability — the ≥1000-seed passive-floor sweep (`recessionary-bias.measure.test.ts` /
+  `spiral-sweep.measure.test.ts`, run at `SWEEP_SEEDS=1000`) gates any anchor / expectations /
+  credibility change.
 - **General mechanics audit (done 2026-05).** A full bug/realism/maintainability audit was
   run (the standalone `audit-2026-05.md` write-up has since been removed). Most correctness bugs,
   contained realism gaps, and maintainability items were fixed; the recessionary-bias cluster
   (above) and a few calibration-coupled FX/trade items were deferred to focused follow-ups — see
-  `docs/recessionary-bias-plan.md`.
+  the recessionary-bias bullet above.
 
 ---
 
@@ -498,7 +844,7 @@ break old autosaves — `boot()` falls back to setup if an autosave fails to des
 | `init.ts` | Initial calm state + run construction. |
 | `sectors.ts` | 10-sector parameters and sector identities. |
 | `households.ts` | 5 income tiers + the default "double trigger". |
-| `markets.ts` | Yield curve, term premium, equity, forward-guidance pricing. |
+| `markets.ts` | Yield curve, term premium (incl. a credibility-driven inflation risk premium), equity, forward-guidance pricing, and market-implied (breakeven) inflation. |
 | `nations.ts` | The single symmetric nation generator: `NATION_SPECS` / `NationId` / `generateCountryEconomy` / `generateWorld` / `sectorParamsFor` — builds home and every peer from one path. |
 | `peers.ts` / `peerStep.ts` | Peer semantic alias (`PeerCountry`) + peer FX (bilateral vs home numeraire) & multilateral trade coupling (`stepFx` / `computeNationTrade`). Peer *economies* run via the shared `stepCountry`. |
 | `founder.ts` | The shared central-bank brain (`centralBankPolicy` / `founderTaylorDecisions`) and its `CentralBankParams` / `DEFAULT_CB_PARAMS` — drives the warmup founder and every peer CB. |

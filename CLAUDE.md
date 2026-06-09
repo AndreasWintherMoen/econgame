@@ -117,10 +117,13 @@ Three tiers, cheapest first:
    determinism, etc.). `src/sim/scenarios.test.ts` is a **harness that prints multi-decade
    trajectory tables** to the console for eyeballing — run it with
    `npx vitest run src/sim/scenarios.test.ts --reporter=verbose` and read the output.
-2. **Headless trajectory dump.** For "does a 30-year run look realistic?" the reliable move
-   is to step the sim from a seed in a small script and print/inspect the key series. This
-   is the best way to catch "the charts look wrong and nobody noticed." *(Not built yet — a
-   strong candidate to add when it would help.)*
+2. **Headless trajectory dumps** (`src/sim/*.measure.test.ts`). For "does a 30-year run look
+   realistic?" step the sim from a seed over multi-decade horizons and print/inspect the key
+   series — the way to catch "the charts look wrong and nobody noticed." This pattern *is* built:
+   the `*.measure.test.ts` family (extreme-policy, recessionary-bias, spiral-sweep, foreign-nations,
+   phase9-content, trait-stability) does exactly this. They're print-only diagnostics, not pass/fail
+   gates — run with `--reporter=verbose`. See `docs/ARCHITECTURE.md` → Verification for what each
+   covers and the high-seed env-var knobs.
 3. **Playwright (drive the real app).** The Zustand store is exposed at `window.__store`, so
    Playwright can read **exact sim state** out of a running game (not just eyeball canvas
    charts). Good for verifying UI/interaction ("does moving the LTV slider actually change
@@ -150,6 +153,9 @@ Three tiers, cheapest first:
 
 For the full as-built model — the step pipeline, what's genuinely simulated vs. stubbed,
 calibration philosophy, invariants, and known weak spots — see **`docs/ARCHITECTURE.md`**.
+Before editing the sim, scan its **"Invariants you must not break"** checklist — those rules
+(RNG discipline, `× DT` scaling, frozen prev-frame reads, the spiral-stability gate) fail
+*silently* if broken.
 
 ## The docs
 
@@ -159,9 +165,10 @@ calibration philosophy, invariants, and known weak spots — see **`docs/ARCHITE
   forward-guidance system (legibility, reputation-as-track-record, crisis→credibility,
   guidance honesty/anti-farming, optional two-sided split). The shipped pieces (two-horizon
   expectations, the rate-path MVP) are as-built in `docs/ARCHITECTURE.md`.
-- **`docs/recessionary-bias-plan.md`** — recessionary-bias realism refinements; the core fixes
-  shipped, with only minor bias-coupled items pending (the FX/trade channel is now subsumed by
-  the multilateral-FX/trade rework).
+
+(The recessionary-bias refinements no longer have a standalone plan doc — the core fixes
+shipped and are as-built in `docs/ARCHITECTURE.md` → "Known weak spots"; the before/after gate
+for that near-unstable cluster is `src/sim/recessionary-bias.measure.test.ts`.)
 
 The foreign peers used to be a thin mean-field stub; that's no longer true. The
 **foreign-nations rework** (done 2026-06) made the 5 peers **full home-parity economies** —
