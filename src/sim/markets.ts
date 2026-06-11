@@ -272,9 +272,16 @@ export function stepEquity(
   const dRate = newRealLongRate - prevRealLongRate;
   // Long-run nominal drift = real earnings growth (≈ potential GDP growth) +
   // expected inflation pass-through + equity risk premium. Without this term
-  // the index has no anchor and slowly bleeds out after every shock.
+  // the index has no anchor and slowly bleeds out after every shock. The event-drag
+  // offset re-centres realized long-run returns on that anchor: the net-negative
+  // one-shot event multipliers permanently knock the level down (multiplicative, no
+  // rebound-to-trend), and without compensation the premium is paid in drift while
+  // the crashes are charged on top (see config.equityEventDragOffset).
   const driftAnnual =
-    config.potentialGrowthAnnual + inflationExpected + config.equityRiskPremium;
+    config.potentialGrowthAnnual +
+    inflationExpected +
+    config.equityRiskPremium +
+    config.equityEventDragOffset;
   const driftWeekly = driftAnnual / WEEKS_PER_YEAR;
   // Betas multiply per-step deltas (already weekly-sized). Noise σ is quarterly
   // — scale by √dt so cumulative variance over 13 weeks ≈ original σ².

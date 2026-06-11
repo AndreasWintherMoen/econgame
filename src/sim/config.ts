@@ -275,6 +275,18 @@ export interface SimConfig {
   /** Annual equity risk premium baked into long-run drift (above expected
    * nominal earnings growth ≈ realGrowth + expectedInflation). */
   equityRiskPremium: number;
+  /** Event-drag compensation added to the annual equity drift — the equity twin of
+   * commodityEventMeanOffset. World events apply NET-NEGATIVE one-shot equity
+   * multipliers by design (rare crashes far outweigh modest booms), and multiplicative
+   * compounding turns that into a permanent haircut on realized long-run returns
+   * (~1.4pp/yr world-average at the post-originate-at-any-nation catalog). Economically
+   * this is the crash-risk compensation a risk premium IS: without it the model pays
+   * the premium in drift AND charges the crashes on top, double-counting the downside.
+   * Like the commodity offset, this is an EMERGENT constant (event load × equity
+   * multipliers × frequencies), not a free knob — RE-MEASURE with
+   * equity-returns.measure.test.ts whenever the catalog changes. Sized to the LOW end
+   * (~80% of the common drag) so the event system stays slightly net-negative. */
+  equityEventDragOffset: number;
 
   initialInflation: number;
   initialInflationTarget: number;
@@ -775,6 +787,10 @@ export const DEFAULT_CONFIG: SimConfig = {
   equityRateBeta: 4.0,
   equityNoiseSigma: 0.04,
   equityRiskPremium: 0.04,
+  // Measured 2026-06 (100 seeds × 30y, equity-returns.measure.test.ts): common event
+  // drag ≈ 1.1–1.6pp/yr across nations (home carries ~1pp more on top from its larger
+  // POV domestic-event budget — deliberately NOT compensated here). Low-end sizing.
+  equityEventDragOffset: 0.012,
 
   initialInflation: 0.02,
   initialInflationTarget: 0.02,

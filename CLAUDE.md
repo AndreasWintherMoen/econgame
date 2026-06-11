@@ -179,10 +179,13 @@ per-nation on top of that. The **Phase 9 content sprint** (done 2026-06) then gr
 catalog **17 → 39 templates** (22 new — commodity boom / oil glut / bumper harvest two-sided
 commodity, a strike family, trade deal, external demand slump, FDI gigafactory & data-centre,
 sporting event, migration / brain-drain, rent shock, wage settlement, etc.), each archetype-
-flavoured via affinities, net-negative-leaning by design. See `docs/ARCHITECTURE.md` (→ "World
-events"). Remaining tails: the **originate-at-any-nation**
-refinement (international/global events are still rooted at home), and a full as-built rewrite of
-the ARCHITECTURE.md peer section.
+flavoured via affinities, net-negative-leaning by design. The **originate-at-any-nation**
+refinement (done 2026-06) then made the world layer symmetric too: any nation can host an
+international/global event (affinity-weighted owner draw), home can be a war belligerent or
+counterparty, global market triggers broadcast to every nation, and the net-negative event drag
+on equities is recentred by `equityEventDragOffset` (measured via
+`equity-returns.measure.test.ts`). See `docs/ARCHITECTURE.md` (→ "World events"). Remaining
+tail: a full as-built rewrite of the ARCHITECTURE.md peer section.
 
 ## Other notes
 

@@ -23,7 +23,7 @@ code wins — fix the row. Section names in the right column point elsewhere in 
 | **A new event / chaining / archetype affinity** | `events.ts`: the `EventTemplateId` catalog + `EVENT_TEMPLATES`, `aggregateCountryEffects`, `relevanceOf`/`nationEventLog`. Chain successors are spawned in `step.ts` (`maxChainDepth`, the `"chain:"+ownerId` sub-stream). See "What's genuinely simulated → World events". |
 | **The chair / traits / the confirmation vote** | `traits.ts` (`ChairTraitId` catalog + `ChairModifierEffects` + `combineModifiers`), `election.ts` (the pure `beginElection`/`castConfirmationVote`/`confirmReappointment`/`installChallenger` state machine), `chairmen.ts` (records/tenure). Peer governors reuse all of it via `governors.ts`. See "What's genuinely simulated → Chairmen, traits…". |
 | **The quarter loop / save / observer mode** | `store.ts`: `nextQuarter` (animated 13-tick loop + `animationToken` guard), `skipAnimation` (reuses the snapshotted `activeDecisions`), `viewedCountryId` + `useViewed.ts` (nation-POV read-only swap to a synthetic run), the four election action wrappers (`standForConfirmation`/`stepAside`/`pickCard`/`acknowledgeDefeat`). Serialization in `persistence.ts` (`SCHEMA_VERSION`). See "The state & UI layer". |
-| **"Is a run realistic?" (decades-long trajectories)** | The `*.measure.test.ts` harnesses — print-only diagnostics, run `--reporter=verbose`: `recessionary-bias` (spiral/drift), `extreme-policy`, `spiral-sweep` (`SWEEP_SEEDS=1000` gate), `phase9-content` (`MEAS_SEEDS=40 MEAS_YEARS=150`), `foreign-nations`, `trait-stability`. See "Verification → Measurement harnesses". |
+| **"Is a run realistic?" (decades-long trajectories)** | The `*.measure.test.ts` harnesses — print-only diagnostics, run `--reporter=verbose`: `recessionary-bias` (spiral/drift), `extreme-policy`, `spiral-sweep` (`SWEEP_SEEDS=1000` gate), `phase9-content` (`MEAS_SEEDS=40 MEAS_YEARS=150`), `foreign-nations`, `trait-stability`, `equity-returns` (per-nation equity CAGR vs drift). See "Verification → Measurement harnesses". |
 | **Tuning a number** | `config.ts` first (global `SimConfig`/`DEFAULT_CONFIG` "physics"). But per-*nation* statics live on `NationProfile` (`types.ts`), per-*sector* in `SectorParams` (`sectors.ts`), per-*tier* in `TierParams` (`households.ts`), and the CB reaction function in `CentralBankParams` (`founder.ts`). See "Calibration philosophy" and "Config & type navigation". |
 | **The rules before editing the sim** | "Invariants you must not break" — the per-tick RNG discipline, `× DT` weekly scaling, frozen prev-frame cross-nation reads, `noiseRng`-not-`rng` for releases, soft-limiters, and the spiral-stability gate. Read it before touching `step.ts` steps 6–8/11–12. |
 
@@ -210,7 +210,10 @@ These have real internal dynamics worth trusting and building on:
 - **Markets** (`src/sim/markets.ts`) — yield curve (short ≈ policy rate, plus a small
   neutral-reversion pull and the level shock; long = expected avg future short rate + term premium +
   a credibility-driven **inflation risk premium**), the term premium responding to QE (its compression
-  is soft-saturated), and the equity index (gap-beta + rate-beta + risk premium + noise). The
+  is soft-saturated), and the equity index (gap-beta + rate-beta + noise around an anchored drift =
+  potential growth + expected inflation + risk premium + `equityEventDragOffset`, the event-crash
+  compensation that keeps realized long-run returns on the anchor — measured by
+  `equity-returns.measure.test.ts`; see World events). The
   inflation risk premium (`inflationRiskPremium`) is zero while credibility is at/above its reference
   and widens as credibility erodes — gated to upside-inflation risk, so it vanishes in a deflation
   (which also keeps it off the deflation spiral's long-rate leg); it's folded into the reported 10y
@@ -224,10 +227,11 @@ These have real internal dynamics worth trusting and building on:
   under "Known weak spots & intended reworks".
 - **World events** (`src/sim/events.ts`) — a **two-layer, per-nation** system (the
   *events-system overhaul*, 2026-06), with a **39-template catalog** (the *Phase 9 content
-  sprint* grew it 17 → 39). The originals: bank failure, oil shock, pandemic, bubble pop, peer
-  war, peer coup, fiscal stimulus, productivity boom, sovereign crisis, natural disaster, trade
-  dispute, credit boom, currency crisis, crop failure, fiscal austerity, cyberattack, credit
-  crunch. Phase-9 additions (22, concrete thematic causes, net-negative-leaning): corporate
+  sprint* grew it 17 → 39). The originals: bank failure, oil shock, pandemic, bubble pop, war
+  (formerly "peer war"), political crisis (formerly the international "peer coup", now a
+  domestic template), fiscal stimulus, productivity boom, sovereign crisis, natural disaster,
+  trade dispute, credit boom, currency crisis, crop failure, fiscal austerity, cyberattack,
+  credit crunch. Phase-9 additions (22, concrete thematic causes, net-negative-leaning): corporate
   fraud, tech mania, **two-sided commodity** (commodity boom / oil glut / bumper harvest), trade
   deal, external demand slump, resource discovery, gigafactory, data-centre, sporting event,
   semiconductor shortage, migration wave, brain drain, wage settlement, rent shock, tourism
@@ -240,7 +244,8 @@ These have real internal dynamics worth trusting and building on:
     event** on an id-salted sub-stream — a fully symmetric world, **no privileged "home"**;
     plus **one** international/global roll on the world stream (global templates like pandemic
     can be born *only* here). The per-quarter budget is split across nations (the player's
-    nation gets a larger POV slice — a livelier feed, not an economic edge), so adding a nation
+    nation gets a larger POV slice — a livelier feed, though note it IS a real economic burden:
+    more events ≈ more net-negative shocks; see the equity-drag note below), so adding a nation
     never inflates total world load. `ActiveEvent` carries `ownerId` / `targets` / `scope`
     (`domestic`|`international`|`global`); `baseWeight` × **archetype affinity** sets the MIX
     (a petrostate skews toward oil shocks) while a vulnerability gate sets crisis COUNT, so a
@@ -270,20 +275,44 @@ These have real internal dynamics worth trusting and building on:
     boom above trend). This is what makes sector credit growth diverge from near-lockstep
     during crises — e.g. a banking crisis or housing bust collapses finance/housing credit
     specifically while leaving healthcare/government roughly untouched.
-  - **Per-nation news.** Each nation's news feed is *derived* from `activeEvents` history by
-    `eventRole` (`nationEventLog`) — home sees only what touches it, each peer its own world. The
-    dashboard's colour-graded "Active world events" strip is **POV-filtered to the same set** (it
-    uses the same `eventRole(ev, viewer) !== "none"` predicate), so a foreign nation's purely-
-    domestic events are NOT shown — switch into a nation's POV to see its domestic life. Both the
-    strip and the news feed classify each event by `relevanceOf` (sim/events.ts, POV-relative):
-    *domestic* (your own), *abroad* (an international event you're a party to), *worldwide*
-    (global), *irrelevant* (a foreign domestic affair — filtered out); the news feed shows it as a
-    small type tag, the strip as a coloured left-edge bar.
-  - **Known limitation:** international/global events are still rooted at home (`ownerId="home"`)
-    — "originate at any nation" is the next refinement, after which a peer-owned event could
-    target home and the strip's amber "involves you" grading would light up. (The **content
-    sprint** that was the deferred payoff is now DONE — Phase 9 grew the catalog to 39
-    templates.)
+  - **Originate at any nation** (2026-06): an international/global event's **owner** (its
+    epicentre *party* — a war belligerent, the tariff-imposer, a trade-deal signatory, the
+    worst-hit region of a global shock) is drawn **affinity-weighted across ALL nations** on the
+    world stream (id-sorted pool → order-independent; draw order: gate, template, owner, tier,
+    severity/duration, targets), and the counterparties are drawn from the rest — **home can now
+    be a belligerent/counterparty of a peer-originated event**. No nation is a privileged
+    observer-owner. Template semantics were re-authored to match: `peerWar` is owner-belligerent
+    + ONE target-belligerent with symmetric damage packages (FX/equity/output/inflation;
+    bystanders feel a war only via the world commodity price + world-demand channels); the old
+    international "peerCoup" became the **domestic `politicalCrisis`** (a coup is the couped
+    nation's own affair — EM-tilted via affinities); `tradeWar`/`tradeDeal` already had party
+    semantics. **Global events broadcast their market triggers** (equity / credibility / term
+    premium — NOT the relative-price FX trigger, which stays owner-only and which no global tier
+    authors) to every nation on the firing tick, mirroring the broadened real-economy flow; the
+    thin one-shot `peerTrigger` is suppressed for global scope (it would double-hit). The
+    boom/bust mutex now guards the world layer too (no global cropFailure + bumperHarvest
+    overlap).
+  - **Per-nation news.** Each nation's news feed is *derived* from `activeEvents` history
+    (`nationEventLog`) — and the dashboard's colour-graded "Active world events" strip is
+    **POV-filtered to the same set** via the shared `eventVisibleTo` predicate: a nation sees its
+    own events plus every international/global event (world news), and NOT a foreign nation's
+    purely-domestic affairs — switch into a nation's POV to see its domestic life. Both surfaces
+    classify each event by `relevanceOf` (sim/events.ts, POV-relative): *domestic* (your own),
+    *involved* (an international event you're a PARTY to — a war you're fighting, a deal you
+    signed), *abroad* (other nations' international affair — you watch it, and feel it only
+    through world channels), *worldwide* (global), *irrelevant* (a foreign domestic affair —
+    hidden); the news feed shows it as a small type tag, the strip as a coloured left-edge bar.
+  - **Event drag on equities is compensated in the drift** (see §14): the catalog's net-negative
+    one-shot equity multipliers permanently knock index levels down (multiplicative, no
+    rebound-to-trend), worth ≈1.4pp/yr world-average — `equityEventDragOffset` (the equity twin
+    of `commodityEventMeanOffset`, an emergent constant re-measured via
+    `equity-returns.measure.test.ts`) adds low-end compensation (~1.2pp) back into the drift so
+    realized long-run returns land near the designed anchor. **Home still runs ≈1pp/yr below its
+    anchor**: it deliberately takes the largest slice of the domestic-event budget
+    (`homeDomesticBudgetShare` — a POV-liveliness choice that IS a real economic burden, left
+    uncompensated by design; revisit with Andreas if home's markets should be fully symmetric).
+    (The **content sprint** that was the deferred payoff is DONE — Phase 9 grew the catalog to
+    39 templates.)
 - **Chairmen, traits & the confirmation vote** (`src/sim/traits.ts`, `src/sim/election.ts`,
   `src/sim/chairmen.ts`) — a **gamified reputation-progression** layer (rework 2026-06; plan in
   `planning/chairman-traits-progression-plan.md` *(gitignored — local workspace)*). The chair carries a LIST of **all-positive,
@@ -476,7 +505,7 @@ unlabelled. Index by subsystem:
 | Measurement noise | `cpiNoiseSigma`, `gdpNoiseSigma`, `unemploymentNoiseSigma`, `household*NoiseSigma`, `sectorContributionNoiseSigma` | release-time only (`publish.ts`, drawn from the dedicated `noiseRng`, not the economy `rng`) |
 | Term premium / markets | `termPremiumPerYear`, `cbBalanceSheetNeutral`, `qeTermPremiumElasticity`, `inflationRiskPremium{Scale,CredRef}`, `tpShock*`, `levelShock*`, `expectationsMeanReversionYears` | §14 (`markets.ts`) |
 | Forward guidance | `pathBelievabilityWeight`, `pathMaxEasingPull`, `pathEasingSlumpFloor`, `surpriseFloorWeight`, `surpriseCred{Scale,MaxNick}`, `shockForgiveness{Threshold,Ramp,Max}` | §2 (surprise→stress/cred), `markets.ts` (curve-follows-path) |
-| Equity | `equityGapBeta`, `equityRateBeta`, `equityNoiseSigma`, `equityRiskPremium` | §14 (`markets.ts`) |
+| Equity | `equityGapBeta`, `equityRateBeta`, `equityNoiseSigma`, `equityRiskPremium`, `equityEventDragOffset` (emergent — re-measure via `equity-returns.measure.test.ts` on catalog changes) | §14 (`markets.ts`) |
 | Initial conditions | `initial*` (Inflation, Unemployment, Credibility, PolicyRate, CbBalanceSheet, FxReserves, EquityIndex, …), `nominalRateFloor`, `default{HousingLtvCap,CapitalRatioMin,HouseholdDtiCap}`, `housingLtvReference`, `capitalRatioReference` | `init.ts` / `nations.ts`; defaults are lever zero-points |
 | Capital buffer | `capitalBufferAdjustSpeed`, `capitalBufferCushion{Gain,Floor}` | §10 financial-stress cushion |
 | FX / trade / commodity | `tradePeerGapElasticity`, `tradeFxElasticity`, `fxInterventionElasticity`, `fxRoutingElasticity`, `fxPppReversion`, `commodity*` (Shock/Cycle σ+persistence, OutputElasticity, CostPushElasticity, FxElasticity, WorldDemandGain, EventMeanOffset), `peerInit*Sigma` | §5 (`peerStep.ts`: `stepFx` / `computeNationTrade`), §4 commodity AR(1) |
@@ -648,6 +677,7 @@ nothing about whether a calibration change was good.
 | `foreign-nations.measure.test.ts` | Per-nation health under the Phase-6 governor personalities (inflation/gap/rate/FX/reserves bounds across the 6 nations) | `npx vitest run src/sim/foreign-nations.measure.test.ts --reporter=verbose` |
 | `phase9-content.measure.test.ts` | Commodity `gold>grey` ratio + mean (re-centring `commodityEventMeanOffset`); realized per-template events/decade | `MEAS_SEEDS=40 MEAS_YEARS=150 npx vitest run src/sim/phase9-content.measure.test.ts --reporter=verbose` |
 | `trait-stability.measure.test.ts` | Peers accumulating positive trait buffs over tenure don't destabilize the world; confirms the Phase-5 wiring fired | `npx vitest run src/sim/trait-stability.measure.test.ts --reporter=verbose` |
+| `equity-returns.measure.test.ts` | 30y equity CAGR per nation vs designed drift, events ON vs OFF — sizes `equityEventDragOffset` (re-run on any catalog change) | `EQUITY_SEEDS=100 npx vitest run src/sim/equity-returns.measure.test.ts --reporter=verbose` |
 
 **High-seed gate — the everyday default is too small to trust.** Two harnesses default to a LOW
 seed count so `make test` stays fast, and expose an env var to scale up for the actual calibration
@@ -746,11 +776,12 @@ behaviour; `DETERMINISTIC` in `spiral-sweep` is reserved for the single-seed "br
   **full simulation with home parity**: each runs the same `stepCountry` engine (real sectors,
   household tiers, markets, procedural governors), coupled by multilateral trade/FX/commodity
   contagion, with a read-only nation-POV UI. The events-system overhaul (2026-06) then made
-  events symmetric and per-nation on top of this, and the Phase 9 **content sprint** (2026-06)
-  grew the catalog to 39 archetype-flavoured templates. Remaining tails: (a) international/global
-  events still originate at home ("originate at any nation" is the next refinement); (c) a deeper
-  as-built writeup of the multilateral coupling internals (`stepFx` / `computeNationTrade`) — the
-  peer engine is now summarized under "What's genuinely simulated", but its coupling could use a
+  events symmetric and per-nation on top of this, the Phase 9 **content sprint** (2026-06) grew
+  the catalog to 39 archetype-flavoured templates, and **originate-at-any-nation (2026-06) made
+  the world layer symmetric too** (any nation can host an international/global event; home can
+  be a war belligerent / counterparty — see World events). Remaining tail: a deeper as-built
+  writeup of the multilateral coupling internals (`stepFx` / `computeNationTrade`) — the peer
+  engine is now summarized under "What's genuinely simulated", but its coupling could use a
   dedicated pipeline section. The old "don't tune the stub" warning no longer applies.
   - *FX drift (was: home currency slid one-way for decades) — partially addressed.* The peer
     FX update applied UIP carry drift with **no long-run anchor**, so any persistent
