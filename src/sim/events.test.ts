@@ -8,13 +8,17 @@ import {
   type EventTier,
   type EventTierSpec,
   DOMESTIC_TEMPLATES,
+  INTERNATIONAL_TEMPLATES,
   aggregateCountryEffects,
   cullExpired,
+  eventVisibleTo,
   flowEnvelope,
   isActive,
   nationEventLog,
+  relevanceOf,
   rollChainSuccessors,
   rollDomesticEvent,
+  rollInternationalEvent,
   templateById,
 } from "./events";
 import { mulberry32 } from "./rng";
@@ -513,12 +517,13 @@ describe("events — nationEventLog (per-nation news, Phase 7)", () => {
     snap(16, [intlEv]),
   ];
 
-  it("home sees only events that touch home (owned + targeted), in chronological order", () => {
+  it("home sees its own events + international world news, never a peer's domestic life", () => {
     const log = nationEventLog(history, "home");
     expect(log.map((e) => e.week)).toEqual([5, 15]); // home boom + intl trade war
     expect(log.every((e) => e.kind === "shock")).toBe(true);
     expect(log[0]!.text).toContain("home credit boom");
     expect(log[1]!.text).toContain("global trade war");
+    expect(log[1]!.relevance).toBe("involved"); // home is a named target — a party
     expect(log.some((e) => e.text.includes("peer-1"))).toBe(false); // not the peer's domestic life
   });
 
@@ -530,8 +535,14 @@ describe("events — nationEventLog (per-nation news, Phase 7)", () => {
     expect(log.some((e) => e.text.includes("home credit boom"))).toBe(false);
   });
 
-  it("a bystander nation that neither owns nor is targeted sees nothing", () => {
-    expect(nationEventLog(history, "peer-2")).toHaveLength(0);
+  it("a bystander sees international events as world news (\"abroad\") but no foreign domestic affairs", () => {
+    // peer-2 neither owns nor is targeted by anything here. The two domestic events stay
+    // invisible to it, but the trade war between peer-3 and home/peer-1 is world news —
+    // it reaches peer-2 through the world price/demand channels and shows as "abroad".
+    const log = nationEventLog(history, "peer-2");
+    expect(log.map((e) => e.week)).toEqual([15]);
+    expect(log[0]!.text).toContain("global trade war");
+    expect(log[0]!.relevance).toBe("abroad");
   });
 
   it("each event is logged exactly once even while it stays active for many ticks", () => {
@@ -775,5 +786,137 @@ describe("events — Phase 9 content (chains / mutex / two-sided commodity)", ()
     for (const id of ["commodityBoom", "oilGlut", "bumperHarvest", "techMania", "corporateFraud", "wageSettlement", "rentShock", "industrialStrike"] as const) {
       expect(domIds.has(id)).toBe(true);
     }
+  });
+});
+
+describe("events — originate-at-any-nation (world-layer ownership)", () => {
+  const NATIONS = [
+    { id: "home", archetypeId: "advancedServices" },
+    { id: "peer-1", archetypeId: "energyExporter" },
+    { id: "peer-2", archetypeId: "emergingAgrarian" },
+    { id: "peer-3", archetypeId: "financialHub" },
+    { id: "peer-4", archetypeId: "diversifiedEmerging" },
+    { id: "peer-5", archetypeId: "mfgHeavyweight" },
+  ] as const;
+
+  /** Roll until something fires; returns every fired event across seeds. */
+  function rollMany(count: number): ActiveEvent[] {
+    const out: ActiveEvent[] = [];
+    for (let seed = 1; seed <= count; seed++) {
+      const ev = rollInternationalEvent(mulberry32(seed), NATIONS, 0, 1.0);
+      if (ev) out.push(ev);
+    }
+    return out;
+  }
+
+  it("owners span many nations (home is no privileged observer), and home can be a TARGET", () => {
+    const events = rollMany(300);
+    const owners = new Set(events.map((e) => e.ownerId));
+    expect(owners.size).toBeGreaterThan(3); // spread across the world, not rooted anywhere
+    expect(events.some((e) => e.ownerId !== "home" && e.targets.includes("home"))).toBe(
+      true, // a peer-originated event can now hit home as a counterparty
+    );
+  });
+
+  it("is order-independent: reversing the nations array yields the identical event", () => {
+    for (const seed of [3, 17, 99]) {
+      const a = rollInternationalEvent(mulberry32(seed), NATIONS, 0, 1.0);
+      const b = rollInternationalEvent(mulberry32(seed), [...NATIONS].reverse(), 0, 1.0);
+      expect(b).toEqual(a);
+    }
+  });
+
+  it("a global event's targets are exactly everyone-but-the-owner", () => {
+    const globals = rollMany(300).filter((e) => e.scope === "global");
+    expect(globals.length).toBeGreaterThan(0);
+    for (const g of globals) {
+      expect(g.targets).toHaveLength(NATIONS.length - 1);
+      expect(g.targets).not.toContain(g.ownerId);
+    }
+  });
+
+  it("never rolls a global bumperHarvest while a global cropFailure is active (intl-layer mutex)", () => {
+    const cropActive = [
+      mkEvent({ templateId: "cropFailure", tier: 3, ownerId: "peer-2", scope: "global", durationWeeks: 60 }),
+    ];
+    const rolled = [];
+    for (let seed = 1; seed <= 400; seed++) {
+      const ev = rollInternationalEvent(mulberry32(seed), NATIONS, 0, 1.0, cropActive);
+      if (ev) rolled.push(ev.templateId);
+    }
+    expect(rolled).not.toContain("bumperHarvest");
+    expect(rolled).not.toContain("cropFailure"); // and no self-clone on the layer
+  });
+
+  it("politicalCrisis is domestic-only now; peerWar stays international-only", () => {
+    expect(DOMESTIC_TEMPLATES.some((t) => t.id === "politicalCrisis")).toBe(true);
+    expect(INTERNATIONAL_TEMPLATES.some((t) => t.id === "politicalCrisis")).toBe(false);
+    expect(INTERNATIONAL_TEMPLATES.some((t) => t.id === "peerWar")).toBe(true);
+    expect(DOMESTIC_TEMPLATES.some((t) => t.id === "peerWar")).toBe(false);
+  });
+
+  it("a GLOBAL event broadcasts its market trigger to every nation; FX stays owner-only", () => {
+    // Pandemic tier-3: equity ×0.65 + credibility −0.03 on the trigger, no FX.
+    const ev = mkEvent({
+      templateId: "pandemic",
+      tier: 3,
+      ownerId: "peer-4",
+      scope: "global",
+      targets: ["home", "peer-1", "peer-2", "peer-3", "peer-5"],
+      startWeek: 10,
+      durationWeeks: 156,
+    });
+    for (const n of NATIONS) {
+      const eff = aggregateCountryEffects([ev], n.id, 10);
+      expect(eff.equityShockMultiplier, n.id).toBeCloseTo(0.65, 5);
+      expect(eff.credibilityDelta, n.id).toBeCloseTo(-0.03, 5);
+      expect(eff.homeFxIndexMultiplier, n.id).toBe(1); // no global FX trigger exists
+    }
+    // …and only on the firing tick (no re-trigger a week later).
+    const later = aggregateCountryEffects([ev], "home", 11);
+    expect(later.equityShockMultiplier).toBe(1);
+  });
+
+  it("an INTERNATIONAL war hits both belligerents (owner rich, target thin) and no bystander", () => {
+    // peerWar tier-2: owner trigger equity ×0.92 / FX ×0.92; target peerTrigger the same.
+    const ev = mkEvent({
+      templateId: "peerWar",
+      tier: 2,
+      ownerId: "peer-2",
+      scope: "international",
+      targets: ["home"],
+      startWeek: 10,
+      durationWeeks: 78,
+    });
+    const owner = aggregateCountryEffects([ev], "peer-2", 10);
+    expect(owner.equityShockMultiplier).toBeCloseTo(0.92, 5);
+    expect(owner.homeFxIndexMultiplier).toBeCloseTo(0.92, 5);
+    const target = aggregateCountryEffects([ev], "home", 10); // home as a COMBATANT
+    expect(target.equityShockMultiplier).toBeCloseTo(0.92, 5);
+    expect(target.homeFxIndexMultiplier).toBeCloseTo(0.92, 5);
+    const bystander = aggregateCountryEffects([ev], "peer-5", 10);
+    expect(bystander.equityShockMultiplier).toBe(1);
+    expect(bystander.homeFxIndexMultiplier).toBe(1);
+    expect(bystander.demandShock).toBe(0); // feels it only via world price/demand channels
+  });
+
+  it("relevance: belligerents read \"involved\", bystanders \"abroad\", and all of them SEE it", () => {
+    const ev = mkEvent({
+      templateId: "peerWar",
+      tier: 2,
+      ownerId: "peer-2",
+      scope: "international",
+      targets: ["home"],
+      startWeek: 10,
+      durationWeeks: 78,
+    });
+    expect(relevanceOf(ev, "peer-2")).toBe("involved");
+    expect(relevanceOf(ev, "home")).toBe("involved");
+    expect(relevanceOf(ev, "peer-5")).toBe("abroad");
+    for (const n of NATIONS) expect(eventVisibleTo(ev, n.id)).toBe(true);
+    // A foreign DOMESTIC affair stays hidden.
+    const dom = mkEvent({ templateId: "creditBoom", tier: 2, ownerId: "peer-1" });
+    expect(eventVisibleTo(dom, "home")).toBe(false);
+    expect(eventVisibleTo(dom, "peer-1")).toBe(true);
   });
 });

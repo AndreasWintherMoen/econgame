@@ -1,5 +1,5 @@
 import { useGameStore } from "../state/store";
-import { eventRole, relevanceOf, templateById } from "../sim/events";
+import { eventVisibleTo, relevanceOf, templateById } from "../sim/events";
 import type { NationId } from "../sim/nations";
 import { WEEKS_PER_QUARTER } from "../sim/time";
 import { type EventRelevance, currentMacro } from "../sim/types";
@@ -8,12 +8,14 @@ import { useViewedNation } from "./useViewed";
 /** Colour + label for each relevance bucket. The CLASSIFICATION (relevanceOf) lives in
  * sim/events.ts, shared with the news-feed type tag; here we only style it. POV-relational, so
  * the same event reads differently from each seat (a peer's domestic event is "irrelevant" from
- * your POV but "domestic" from that peer's). The strip filters out "irrelevant" entirely, so that
- * grey only ever styles the boundary — switch to a nation's POV to see its domestic life. */
+ * your POV but "domestic" from that peer's; a war is "involved" for the belligerents and
+ * "abroad" for everyone watching). The strip filters out "irrelevant" entirely, so that grey
+ * only ever styles the boundary — switch to a nation's POV to see its domestic life. */
 const REL_META: Record<EventRelevance, { color: string; label: string }> = {
   worldwide: { color: "#b392f0", label: "worldwide" }, // violet — global, hits everyone
   domestic: { color: "#ffb84d", label: "domestic" }, // amber — your own economy
-  abroad: { color: "#4ea1ff", label: "abroad" }, // blue — international, you're a party
+  involved: { color: "#ff7a66", label: "involved" }, // coral — international, you're a party
+  abroad: { color: "#4ea1ff", label: "abroad" }, // blue — other nations' international affair
   irrelevant: { color: "#6b7682", label: "irrelevant" }, // grey — a foreign domestic affair
 };
 
@@ -80,14 +82,13 @@ export function ActiveEventsBar() {
   if (!run) return null;
   const cur = currentMacro(run);
 
-  // POV-filtered, exactly like the News & events tab: show only events that TOUCH the viewed
-  // nation (it owns them, is a named counterparty, or they're global). A foreign nation's
-  // purely-domestic events ("irrelevant") are NOT surfaced here — the only way to see another
-  // country's domestic life is to switch into its POV. `eventRole !== "none"` is the same
-  // predicate `nationEventLog` (the News feed) uses, so the two surfaces always agree.
-  const shown = cur.activeEvents.filter(
-    (ev) => eventRole(ev, viewer.id) !== "none",
-  );
+  // POV-filtered, exactly like the News & events tab: show the viewed nation's own events,
+  // every international/global event (world news — "involved" if it's a party, "abroad" if
+  // it's watching), and NOT a foreign nation's purely-domestic affairs ("irrelevant") — the
+  // only way to see another country's domestic life is to switch into its POV.
+  // `eventVisibleTo` is the same predicate `nationEventLog` (the News feed) uses, so the
+  // two surfaces always agree.
+  const shown = cur.activeEvents.filter((ev) => eventVisibleTo(ev, viewer.id));
 
   // Resolve a nation id to a display name, EXCLUDING the viewer itself (you're not listed as a
   // party to your own event). Home resolves to the home nation name; peers via the peer list.

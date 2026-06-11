@@ -18,12 +18,7 @@ import type { NationId } from "./nations";
 import type { RNG } from "./rng";
 import type { SectorId } from "./sectors";
 import { DT, WEEKS_PER_QUARTER } from "./time";
-import type {
-  CountryEconomy,
-  EventRelevance,
-  MacroState,
-  QuarterEvent,
-} from "./types";
+import type { EventRelevance, MacroState, QuarterEvent } from "./types";
 
 /** The event-template ids, as a literal union (instead of bare `string`) so the catalog,
  * the affinity table, and the crisis set are type-checked against typos. */
@@ -33,7 +28,7 @@ export type EventTemplateId =
   | "pandemic"
   | "bubblePop"
   | "peerWar"
-  | "peerCoup"
+  | "politicalCrisis"
   | "fiscalStimulus"
   | "productivityBoom"
   | "sovereignCrisis"
@@ -205,9 +200,10 @@ export interface ActiveEvent {
   /** Nations additionally affected by thin spillover (the event's targets /
    * counterparties). Excludes the owner. (Was `peerTargets`.) */
   targets: readonly NationId[];
-  /** The nation that originates / hosts the event and gets the RICH effects. International
-   * and global events are currently rooted at "home" (the observer-owner); the
-   * originate-at-any-nation refinement would let any nation host one. Replaces the old
+  /** The nation that originates / hosts the event and gets the RICH effects. Any nation
+   * can own any scope: domestic events roll per-nation, and an international/global
+   * event's owner (its epicentre party — a war belligerent, the tariff-imposer) is drawn
+   * affinity-weighted across ALL nations on the world layer. Replaces the old
    * `hostKind: "home"|"peer"` + `peerTargets` locus. */
   ownerId: NationId;
   /** domestic = self-contained at the owner; international = owner + named counterparties
@@ -391,6 +387,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         flavorText:
           "Regional pandemic outbreak forces partial lockdowns across multiple cities.",
         globalScope: true,
+        // The trigger BROADCASTS to every nation (global scope), so no peerTrigger is
+        // needed — every stock market takes the same hit at once.
         trigger: {
           equityShockMultiplier: 0.92,
           credibilityDelta: -0.01,
@@ -403,9 +401,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
             healthcare: { demand: 0.005 },
           },
         },
-        peerTrigger: {
-          equityShockMultiplier: 0.92,
-        },
+        // Inert for the global tier (the broad real-economy flow reaches every nation
+        // scaled by its own sectors); kept as documentation of the old thin proxy.
         peerPerQuarter: {
           outputGapShock: -0.008,
           inflationShock: 0.003,
@@ -420,10 +417,11 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         flavorText:
           "Global pandemic declared; broad lockdowns and supply-chain disruptions across all sectors.",
         globalScope: true,
+        // Trigger broadcasts to every nation; the old observer-only flight-to-safety FX
+        // pop was dropped (a worldwide shock has no single epicentre currency).
         trigger: {
           equityShockMultiplier: 0.65,
           credibilityDelta: -0.03,
-          homeFxIndexMultiplier: 1.06,
         },
         perQuarter: {
           demandShock: -0.022,
@@ -434,9 +432,7 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
             healthcare: { demand: 0.012 },
           },
         },
-        peerTrigger: {
-          equityShockMultiplier: 0.65,
-        },
+        // Inert for the global tier; documentation of the old thin proxy.
         peerPerQuarter: {
           outputGapShock: -0.022,
           inflationShock: 0.008,
@@ -536,20 +532,29 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
 
   // 5. War between peer countries
   {
+    // Originate-at-any-nation: PARTY semantics. The OWNER is one belligerent (the
+    // epicentre — the war is fought on its soil, so it carries the slightly richer
+    // sectoral war-economy effects), the single TARGET is the other belligerent with a
+    // matching damage package (FX collapse, equity crash, output loss, inflation).
+    // Bystanders get NO direct package — they feel the war through the world commodity
+    // price (owner-attributed commodityShock) and world-demand contagion, like reality.
+    // (Formerly home was a privileged "observer-owner" who ate a flight-to-safety/equity
+    // package on every war; that asymmetry is gone.)
     id: "peerWar",
-    name: "Peer war",
+    name: "War",
     baseWeight: 4,
     tiers: [
       {
         tier: 1,
         weight: 60,
         durationQuarters: 3,
-        flavorText:
-          "Border skirmishes reported between two foreign neighbours.",
+        flavorText: "Border skirmishes flare between two neighbouring powers.",
         perQuarter: {
           commodityShock: 0.003,
+          demandShock: -0.003,
+          supplyShock: 0.002,
         },
-        peerTargetCount: 2,
+        peerTargetCount: 1,
         peerPerQuarter: {
           outputGapShock: -0.003,
           inflationShock: 0.002,
@@ -561,25 +566,27 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         durationQuarters: 6,
         rampInQuarters: 1, // mobilization builds…
         rampOutQuarters: 2, // …then de-escalation unwinds the supply/defense disruption
-        flavorText:
-          "Regional war breaks out between two foreign powers; mobilization underway.",
+        flavorText: "Regional war breaks out; both belligerents mobilize.",
         trigger: {
-          equityShockMultiplier: 0.95,
-          homeFxIndexMultiplier: 1.03,
-          termPremiumDelta: 0.003,
+          equityShockMultiplier: 0.92,
+          homeFxIndexMultiplier: 0.92, // a combatant's currency sells off (war risk)
+          termPremiumDelta: 0.004,
+          credibilityDelta: -0.003,
         },
         perQuarter: {
           commodityShock: 0.008,
-          supplyShock: 0.002,
+          demandShock: -0.010,
+          supplyShock: 0.005,
           // Energy supply squeezed; defense orders lift durable manufacturing.
           sectorShocks: {
             energy: { supply: 0.004 },
-            mfgDurable: { demand: 0.004 },
+            mfgDurable: { demand: 0.005 },
           },
         },
-        peerTargetCount: 2,
+        peerTargetCount: 1,
         peerTrigger: {
           fxVsHomeMultiplier: 0.92,
+          equityShockMultiplier: 0.92,
         },
         peerPerQuarter: {
           outputGapShock: -0.010,
@@ -593,25 +600,26 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         rampInQuarters: 2, // a major war escalates over several quarters…
         rampOutQuarters: 3, // …and grinds down slowly as the front settles
         flavorText:
-          "Major-power war erupts overseas; refugee flows, sanctions, and broad disruption to global trade.",
+          "Major-power war erupts; refugee flows, sanctions, and broad disruption to global trade.",
         trigger: {
-          equityShockMultiplier: 0.85,
-          homeFxIndexMultiplier: 1.06,
-          termPremiumDelta: 0.006,
-          credibilityDelta: -0.005,
+          equityShockMultiplier: 0.80,
+          homeFxIndexMultiplier: 0.80,
+          termPremiumDelta: 0.008,
+          credibilityDelta: -0.01,
         },
         perQuarter: {
           commodityShock: 0.015,
-          supplyShock: 0.005,
-          demandShock: -0.003,
+          demandShock: -0.020,
+          supplyShock: 0.008,
           sectorShocks: {
             energy: { supply: 0.008 },
             mfgDurable: { demand: 0.008 },
           },
         },
-        peerTargetCount: 2,
+        peerTargetCount: 1,
         peerTrigger: {
           fxVsHomeMultiplier: 0.80,
+          equityShockMultiplier: 0.80,
         },
         peerPerQuarter: {
           outputGapShock: -0.020,
@@ -621,10 +629,14 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
     ],
   },
 
-  // 6. Coup / political instability (peer)
+  // 6. Political crisis (domestic — formerly the international "peerCoup"). A coup is
+  //    the couped nation's OWN affair: under originate-at-any-nation it rolls on the
+  //    domestic layer (EM-tilted via affinities), the owner eating what used to be split
+  //    between a privileged home observer-package and a thin target-package. Other
+  //    nations see it as "irrelevant" news and feel it only through trade/FX coupling.
   {
-    id: "peerCoup",
-    name: "Peer political crisis",
+    id: "politicalCrisis",
+    name: "Political crisis",
     baseWeight: 4,
     tiers: [
       {
@@ -632,11 +644,10 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         weight: 60,
         durationQuarters: 0,
         flavorText:
-          "Disputed election in a foreign country triggers brief market wobble.",
-        peerTargetCount: 1,
-        peerTrigger: {
-          fxVsHomeMultiplier: 0.96,
-          outputGapShock: -0.005,
+          "A disputed election rattles markets; the result is contested for weeks.",
+        trigger: {
+          equityShockMultiplier: 0.97,
+          homeFxIndexMultiplier: 0.96,
         },
       },
       {
@@ -645,18 +656,14 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         durationQuarters: 4,
         rampOutQuarters: 2, // the coup is sudden (instant on); uncertainty fades as the new government settles
         flavorText:
-          "Successful coup overseas; new government's intentions unclear to markets.",
+          "A coup topples the government; the new regime's intentions are unclear to markets.",
         trigger: {
-          equityShockMultiplier: 0.97,
+          equityShockMultiplier: 0.95,
+          homeFxIndexMultiplier: 0.85,
         },
-        peerTargetCount: 1,
-        peerTrigger: {
-          fxVsHomeMultiplier: 0.85,
-          outputGapShock: -0.015,
-        },
-        peerPerQuarter: {
-          outputGapShock: -0.005,
-          inflationShock: 0.005,
+        perQuarter: {
+          demandShock: -0.009,
+          supplyShock: 0.005,
         },
       },
       {
@@ -666,20 +673,15 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
         rampInQuarters: 1,
         rampOutQuarters: 3, // protracted turmoil subsides slowly
         flavorText:
-          "Foreign government collapses amid mass protests; international relations in turmoil.",
+          "The government collapses amid mass protests; months of turmoil follow.",
         trigger: {
-          equityShockMultiplier: 0.94,
-          termPremiumDelta: 0.003,
+          equityShockMultiplier: 0.90,
+          homeFxIndexMultiplier: 0.70,
+          termPremiumDelta: 0.004,
         },
-        peerTargetCount: 1,
-        peerTrigger: {
-          fxVsHomeMultiplier: 0.70,
-          outputGapShock: -0.030,
-          inflationShock: 0.010,
-        },
-        peerPerQuarter: {
-          outputGapShock: -0.010,
-          inflationShock: 0.008,
+        perQuarter: {
+          demandShock: -0.014,
+          supplyShock: 0.008,
         },
       },
     ],
@@ -1806,7 +1808,8 @@ export const EVENT_TEMPLATES: readonly EventTemplate[] = [
   // 23. Trade deal — the first POSITIVE international event. A liberalization pact lifts
   //     export-exposed sectors and nudges import prices DOWN (good-news disinflation);
   //     the named counterparties GAIN too (positive peer spillover, where every other
-  //     international event spills negative). Home-rooted on the international layer.
+  //     international event spills negative). The owner is just the lead signatory —
+  //     already party semantics, so originate-at-any-nation needed no re-authoring here.
   {
     id: "tradeDeal",
     name: "Trade deal",
@@ -2866,13 +2869,12 @@ export type EventRole = "owner" | "target" | "none";
 
 /** This nation's relationship to an event: "owner" (hosts it → rich effects),
  * "target" (a counterparty / spillover nation → thin effects), or "none". Mirrors
- * `aggregateCountryEffects`'s isHost/isTarget gating EXACTLY — ownerId → rich, targets → thin,
- * `scope` is NOT consulted — so a nation's NEWS visibility always matches where the event
- * actually has EFFECTS. Today every global event is home-owned with targets = all peers, so
- * the whole world sees it (as owner / as target). When the deferred "global = rich for every
- * nation" aggregator semantics land (or a global event is ever spawned with a non-home owner),
- * update this IN LOCKSTEP with the aggregator — never give news a global-visibility rule the
- * effect path doesn't share, or the feed would surface shocks a nation never actually feels.
+ * `aggregateCountryEffects`'s isHost/isTarget gating — ownerId → rich, targets → thin —
+ * with ONE scope caveat shared by both: a GLOBAL event is rich-for-everyone there (broad
+ * flow + the trigger broadcast), and its targets list is "all nations but the owner"
+ * anyway, so every nation has a role ≠ "none" on a global event by construction. Keep
+ * this and the aggregator IN LOCKSTEP — never give news a visibility rule the effect
+ * path doesn't share, or the feed would surface shocks a nation never actually feels.
  * Used by nationEventLog + the foreign overview. */
 export function eventRole(ev: ActiveEvent, nationId: NationId): EventRole {
   if (ev.ownerId === nationId) return "owner";
@@ -2881,27 +2883,41 @@ export function eventRole(ev: ActiveEvent, nationId: NationId): EventRole {
 }
 
 /** How an event relates to a nation, POV-relative (the classification the world-events strip
- * colours by and the news feed tags): "domestic" (its own DOMESTIC event), "abroad" (an
- * INTERNATIONAL event it's a party to — owner of a non-domestic event, or a named target),
- * "worldwide" (a GLOBAL event, hits everyone), or "irrelevant" (a foreign nation's own domestic
- * affair that doesn't touch it). Priority: global first, then the nation's role + the scope. The
- * SAME event reads differently from each seat — a peer's domestic event is "irrelevant" from
- * "irrelevant" from yours but "domestic" from the peer's. Pure; built on `eventRole`. */
+ * colours by and the news feed tags): "domestic" (its own DOMESTIC event), "involved" (an
+ * INTERNATIONAL event it is a PARTY to — the epicentre-owner or a named counterparty: a war
+ * it's fighting, a deal it signed), "abroad" (another nations' international affair — world
+ * news; it isn't a party, but the event still reaches it through the world commodity price
+ * and world-demand channels), "worldwide" (a GLOBAL event, hits everyone), or "irrelevant"
+ * (a foreign nation's own domestic affair — hidden from this nation's feed). Priority:
+ * global first, then the nation's role + the scope. The SAME event reads differently from
+ * each seat — a peer's domestic event is "irrelevant" from your seat but "domestic" from
+ * the peer's; a war is "involved" for the belligerents and "abroad" for everyone else.
+ * Pure; built on `eventRole`. */
 export function relevanceOf(ev: ActiveEvent, nationId: NationId): EventRelevance {
   if (ev.scope === "global") return "worldwide";
-  const role = eventRole(ev, nationId);
-  if (role === "owner") return ev.scope === "domestic" ? "domestic" : "abroad";
-  if (role === "target") return "abroad";
-  return "irrelevant";
+  if (ev.scope === "international") {
+    return eventRole(ev, nationId) === "none" ? "abroad" : "involved";
+  }
+  return eventRole(ev, nationId) === "owner" ? "domestic" : "irrelevant";
+}
+
+/** Whether an event belongs in this nation's NEWS (feed + strip): everything except
+ * another nation's purely-domestic affair. International/global events are world news for
+ * every nation — the belligerents/signatories as "involved", bystanders as "abroad"
+ * (they feel them via the world price/demand channels even without a direct role). The
+ * single visibility rule shared by nationEventLog and the dashboard strip. */
+export function eventVisibleTo(ev: ActiveEvent, nationId: NationId): boolean {
+  return relevanceOf(ev, nationId) !== "irrelevant";
 }
 
 /** Reconstruct a nation's EVENT news — the shocks/booms it actually lived through —
  * from the weekly history. Each ActiveEvent fires on exactly ONE tick (its startWeek),
  * so it appears in exactly one snapshot's `activeEvents` with `startWeek === week`; scan
- * those firing moments and keep only the events this nation OWNS or is a TARGET of
- * (`eventRole !== "none"`). This is the single, POV-symmetric source for per-nation event
- * news: home sees only what touches home, each peer sees only its own world — no nation is
- * privileged. (The dashboard's "Active world events" strip is the only all-nations view.)
+ * those firing moments and keep the events VISIBLE to this nation (`eventVisibleTo`:
+ * everything except another nation's purely-domestic affair — international/global events
+ * are world news for everyone). This is the single, POV-symmetric source for per-nation
+ * event news: no nation is privileged; each one's feed differs only in which domestic
+ * affairs are its own and which intl events it's a party to ("involved" vs "abroad").
  * Pure over (history, nationId); same shape the engine used to push home-centrically. */
 export function nationEventLog(
   history: readonly MacroState[],
@@ -2912,7 +2928,7 @@ export function nationEventLog(
   for (const snap of history) {
     for (const ev of snap.activeEvents) {
       if (ev.startWeek !== snap.week) continue; // only the tick it fired on
-      if (eventRole(ev, nationId) === "none") continue;
+      if (!eventVisibleTo(ev, nationId)) continue;
       // Identity-complete dedup key. A same-owner, same-template, same-week pair can be
       // genuinely DISTINCT across scope/tier: cropFailure is the one dual-palette template
       // (domestic tiers + a global tier), and a nation's domestic roll plus the world's global
@@ -2972,8 +2988,10 @@ export const INTERNATIONAL_TEMPLATES: readonly EventTemplate[] = EVENT_TEMPLATES
 // 1.0), mirroring ARCHETYPE_PERSONALITY. These tilt WHICH domestic events a nation tends
 // to roll (a petrostate sees more oil shocks, a financial hub more bank failures), NOT how
 // many: the per-tick gate sets the COUNT (archetype-independent), the weights only set the
-// MIX. So this is "mix not count" by construction — no normalization needed. Only domestic
-// templates matter (the international layer is home-rooted, un-tilted). Magnitudes:
+// MIX. So this is "mix not count" by construction — no normalization needed. The world
+// layer reuses the same table to pick an international/global event's OWNER (the epicentre
+// nation: an agrarian exporter is the likeliest origin of a global crop failure) — there
+// too it only tilts WHO hosts, never how often the world rolls. Magnitudes:
 // strong ≈ 2.5–3×, mild ≈ 1.3–1.6×, suppression ≈ 0.4–0.7× (conservative — redistribute,
 // don't add). The advanced-services archetype (Westoria/home today) is flat.
 export const ARCHETYPE_EVENT_AFFINITY: Record<
@@ -2985,6 +3003,7 @@ export const ARCHETYPE_EVENT_AFFINITY: Record<
     oilShock: 3.0,
     cropFailure: 1.4,
     currencyCrisis: 1.8, // commodity-revenue-dependent EM
+    politicalCrisis: 1.5, // resource-rent politics
     bankFailure: 0.5,
     bubblePop: 0.5,
     productivityBoom: 0.6,
@@ -3009,6 +3028,7 @@ export const ARCHETYPE_EVENT_AFFINITY: Record<
     currencyCrisis: 2.2,
     sovereignCrisis: 2.0,
     naturalDisaster: 1.8,
+    politicalCrisis: 2.5, // fragile institutions — coup-prone
     bankFailure: 0.6,
     bubblePop: 0.5,
     productivityBoom: 0.6,
@@ -3037,6 +3057,7 @@ export const ARCHETYPE_EVENT_AFFINITY: Record<
     oilShock: 0.6,
     currencyCrisis: 0.5,
     sovereignCrisis: 0.5,
+    politicalCrisis: 0.4, // stable rule-of-law jurisdictions
     // Phase 9: fraud, manias, data-centre capital, expensive housing, migrant magnet.
     corporateFraud: 1.8,
     techMania: 2.0,
@@ -3059,6 +3080,7 @@ export const ARCHETYPE_EVENT_AFFINITY: Record<
     sovereignCrisis: 1.4,
     cropFailure: 1.2,
     oilShock: 1.2,
+    politicalCrisis: 1.8, // EM political volatility
     // Phase 9: a broad EM gets a bit of everything, tilted to FDI + development events.
     gigafactory: 1.8,
     resourceDiscovery: 1.5,
@@ -3081,6 +3103,7 @@ export const ARCHETYPE_EVENT_AFFINITY: Record<
     cyberAttack: 1.3,
     oilShock: 0.7,
     cropFailure: 0.7,
+    politicalCrisis: 0.7, // entrenched state capacity
     // Phase 9: the factory economy — FDI plants, industrial action, chip dependence.
     gigafactory: 2.5,
     industrialStrike: 2.5,
@@ -3210,16 +3233,23 @@ export function rollDomesticEvent(
   };
 }
 
+/** The (id, archetype) handle the world-layer roll needs from a nation — satisfied
+ * structurally by both home's MacroState and a peer's CountryEconomy. */
+export interface NationRef {
+  id: NationId;
+  archetypeId: ArchetypeId;
+}
+
 /** Order-independent counterparty selection: draw `count` distinct nations from an
  * id-SORTED candidate pool (draw-without-replacement). Sorting first is what kills the
- * old peer-array order-dependence — reversing `peers` yields the same id-sorted pool and
- * therefore the same draws. */
+ * old peer-array order-dependence — reversing the input yields the same id-sorted pool
+ * and therefore the same draws. */
 function selectCounterparties(
   rng: RNG,
-  peers: readonly CountryEconomy[],
+  pool0: readonly NationId[],
   count: number,
 ): NationId[] {
-  const pool = peers.map((p) => p.id).sort();
+  const pool = [...pool0].sort();
   const n = Math.min(count, pool.length);
   const out: NationId[] = [];
   for (let i = 0; i < n; i++) {
@@ -3232,14 +3262,24 @@ function selectCounterparties(
 
 /** Roll the world's ONE international / global event for this week, on the world stream.
  * Global tiers (pandemic, world crash) can be born ONLY here, so six per-nation rollers
- * can't each spawn a pandemic. Phase 2 keeps these home-rooted: home is the observer-owner
- * that gets the rich "world reacts" effects, and the counterparties / all-peers get the
- * thin spillover — only the target SELECTION is made order-independent (id-sorted).
- * (Originate-at-any-nation belligerent semantics is a later refinement.) Excludes
- * templates already active on the international layer. */
+ * can't each spawn a pandemic.
+ *
+ * Originate-at-ANY-nation: the OWNER (the event's epicentre party — a war belligerent,
+ * the tariff-imposer, a trade-deal signatory, the worst-hit region of a global shock) is
+ * drawn from ALL nations, weighted by archetype affinity for the template (an agrarian
+ * exporter is the likeliest epicentre of a global crop failure), and the counterparties
+ * are drawn from the REST — so the player's nation can now be a counterparty to a peer-
+ * originated event (or the epicentre itself). No nation is a privileged observer-owner
+ * any more; bystanders feel world events only through the world channels (commodity
+ * price, world demand, global-trigger broadcast — see aggregateCountryEffects).
+ *
+ * Draw order per event (the determinism contract): gate, template, owner, tier,
+ * severity/duration, targets. Excludes templates already active on the international
+ * layer, and (like the domestic roller) a template whose boom/bust OPPOSITE is live
+ * there — a global crop failure can't coexist with a global bumper harvest. */
 export function rollInternationalEvent(
   rng: RNG,
-  peers: readonly CountryEconomy[],
+  nations: readonly NationRef[],
   currentWeek: number,
   weeklyProb: number,
   activeEvents: readonly ActiveEvent[] = [],
@@ -3248,24 +3288,34 @@ export function rollInternationalEvent(
   const activeIntlIds = new Set(
     activeEvents.filter((e) => e.scope !== "domestic").map((e) => e.templateId),
   );
-  const available = INTERNATIONAL_TEMPLATES.filter((t) => !activeIntlIds.has(t.id));
+  const available = INTERNATIONAL_TEMPLATES.filter(
+    (t) => !activeIntlIds.has(t.id) && !oppositeActive(t.id, activeIntlIds),
+  );
   if (available.length === 0) return null;
   const template = pickWeighted(rng, available, (t) => t.baseWeight);
   if (!template) return null;
+  // Owner = the epicentre nation, affinity-weighted over an id-SORTED pool (order-
+  // independent like every other nation iteration on the world layer).
+  const ownerPool = [...nations].sort((a, b) => (a.id < b.id ? -1 : 1));
+  const owner = pickWeighted(rng, ownerPool, (n) =>
+    archetypeEventWeight(n.archetypeId, template.id),
+  );
+  if (!owner) return null;
   const intlTiers = template.tiers.filter((ti) => tierScope(ti) !== "domestic");
   const tier = pickWeighted(rng, intlTiers, (t) => t.weight);
   if (!tier) return null;
+  const { severity, durationWeeks } = sampleSeverityDuration(rng, tier);
 
+  const others = nations.map((n) => n.id).filter((id) => id !== owner.id);
   let scope: EventScope;
   let targets: NationId[];
   if (tier.globalScope) {
     scope = "global";
-    targets = peers.map((p) => p.id).sort(); // sorted → order-independent
+    targets = [...others].sort(); // sorted → order-independent
   } else {
     scope = "international";
-    targets = selectCounterparties(rng, peers, tier.peerTargetCount ?? 0);
+    targets = selectCounterparties(rng, others, tier.peerTargetCount ?? 0);
   }
-  const { severity, durationWeeks } = sampleSeverityDuration(rng, tier);
   return {
     templateId: template.id,
     tier: tier.tier,
@@ -3273,7 +3323,7 @@ export function rollInternationalEvent(
     durationWeeks,
     flavorText: tier.flavorText,
     targets,
-    ownerId: "home",
+    ownerId: owner.id,
     scope,
     severity,
   };
@@ -3515,8 +3565,19 @@ export function aggregateCountryEffects(
   // replaces the old single-`newEvent` special case and stays correct when several
   // events fire on the same tick — only the just-started ones trigger. (Surviving
   // events always have startWeek < currentWeek, so they never re-fire.)
+  //
+  // GLOBAL BROADCAST: a globalScope event's market triggers (equity, credibility, term
+  // premium) fire on EVERY nation, not just the owner — a pandemic or a global trade war
+  // crashes every stock market at once, the mirror of the broadened real-economy flow
+  // below. The FX trigger stays OWNER-only: FX is a RELATIVE price, so a common-mode
+  // "everyone's currency moves the same way" broadcast would be incoherent (and a
+  // worldwide shock has no single epicentre currency — global tiers simply shouldn't
+  // author one).
   for (const ev of activeEvents) {
-    if (ev.startWeek !== currentWeek || !isHost(ev)) continue;
+    if (ev.startWeek !== currentWeek) continue;
+    const host = isHost(ev);
+    const globalBystander = !host && ev.scope === "global";
+    if (!host && !globalBystander) continue;
     const tier = tierSpecOf(ev);
     const sev = ev.severity;
     if (tier?.trigger) {
@@ -3525,7 +3586,7 @@ export function aggregateCountryEffects(
         acc.equityShockMultiplier *= scaleMul(t.equityShockMultiplier, sev);
       if (t.credibilityDelta !== undefined)
         acc.credibilityDelta += t.credibilityDelta * sev;
-      if (t.homeFxIndexMultiplier !== undefined)
+      if (host && t.homeFxIndexMultiplier !== undefined)
         acc.homeFxIndexMultiplier *= scaleMul(t.homeFxIndexMultiplier, sev);
       if (t.termPremiumDelta !== undefined)
         acc.termPremiumDelta += t.termPremiumDelta * sev;
@@ -3587,8 +3648,11 @@ export function aggregateCountryEffects(
     const tier = tierSpecOf(ev);
     if (!tier) continue;
     const sev = ev.severity;
-    // One-shot peer trigger, on the event's start week.
-    if (ev.startWeek === currentWeek && tier.peerTrigger) {
+    // One-shot peer trigger, on the event's start week. GLOBAL events are EXCLUDED:
+    // their market triggers already broadcast to every nation in the rich loop above
+    // (applying the thin peerTrigger too would double-hit the targets), mirroring the
+    // global flow exclusion below.
+    if (ev.startWeek === currentWeek && tier.peerTrigger && ev.scope !== "global") {
       const t = tier.peerTrigger;
       if (t.equityShockMultiplier !== undefined)
         acc.equityShockMultiplier *= scaleMul(t.equityShockMultiplier, sev);

@@ -380,10 +380,17 @@ export type EventKind = "decision" | "shock" | "release" | "milestone";
 
 /** How an event relates to the nation whose feed it appears in (POV-relative) — a presentation
  * classification derived from the event's scope + the viewer's role (see `relevanceOf` in
- * events.ts). "domestic" = its own domestic event; "abroad" = an international event it's a party to;
- * "worldwide" = a global event; "irrelevant" = a foreign nation's own domestic affair. Drives the
- * world-events strip colouring AND the news-feed type tag. */
-export type EventRelevance = "domestic" | "abroad" | "worldwide" | "irrelevant";
+ * events.ts). "domestic" = its own domestic event; "involved" = an international event it is a
+ * PARTY to (a war it's fighting, a trade deal it signed); "abroad" = another nations'
+ * international affair, visible as world news but not its own (it still feels it through world
+ * prices/demand); "worldwide" = a global event; "irrelevant" = a foreign nation's own domestic
+ * affair (hidden). Drives the world-events strip colouring AND the news-feed type tag. */
+export type EventRelevance =
+  | "domestic"
+  | "involved"
+  | "abroad"
+  | "worldwide"
+  | "irrelevant";
 
 export interface QuarterEvent {
   /** Week the event was logged. */

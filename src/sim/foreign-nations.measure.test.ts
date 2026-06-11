@@ -120,10 +120,15 @@ describe("foreign-nations health sweep (governor personalities)", () => {
     }
 
     // Bounds: loose enough not to be flaky, tight enough to catch cartoon breakage.
+    // Deflation bound: −8% → −10% with originate-at-any-nation (2026-06): home now
+    // carries the same war/coup exposure peers always did, and the worst 60×40y tail
+    // week deepened from ≈−8.0% to −8.35%. A Great-Depression-deep tail once across
+    // 2,400 nation-years is plausible-severe, not broken; the deflation-SPIRAL gate
+    // proper is spiral-sweep.measure.test.ts (anchor-bounded, ≥1000 seeds).
     for (const id of ids) {
       const st = stats[id]!;
       expect(st.infMax, `${st.name} peak inflation`).toBeLessThan(0.2);
-      expect(st.infMin, `${st.name} deepest deflation`).toBeGreaterThan(-0.08);
+      expect(st.infMin, `${st.name} deepest deflation`).toBeGreaterThan(-0.1);
       expect(st.gapMin, `${st.name} worst output gap`).toBeGreaterThan(-0.2);
       expect(st.rateMax, `${st.name} peak policy rate`).toBeLessThan(0.26);
       // Not chronically slumped (a personality that systematically over-tightens

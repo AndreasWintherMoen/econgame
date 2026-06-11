@@ -1270,9 +1270,12 @@ export function step(
     );
     if (pe) newEvents.push(pe);
   }
+  // World layer: ONE international/global roll, with the OWNER (epicentre) drawn
+  // affinity-weighted across ALL nations — home included — and counterparties from the
+  // rest. (Formerly hardcoded ownerId "home", the observer-owner asymmetry.)
   const intlEvt = rollInternationalEvent(
     worldRng,
-    prev.peers,
+    [prev, ...prev.peers],
     newWeek,
     intlWeekly,
     survivingEvents,
